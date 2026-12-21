@@ -1,0 +1,102 @@
+# InventryPro local environment: MySQL 8.4, the API, the web app and a mail catcher.
+# Start:  docker compose up -d --build      (from the repository root)
+# Stop:   docker compose down                (keeps all data; never add -v unless you mean to erase the database)
+name: inventrypro
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --log-bin-trust-function-creators=1
+      - --default-time-zone=+00:00
+      - --innodb-buffer-pool-size=256M
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-inventrypro}
+      MYSQL_USER: ${DB_USERNAME:-inventrypro}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-inventrypro_dev_password}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-inventrypro_dev_root_password}
+      TZ: UTC
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD -e 'SELECT 1' $$MYSQL_DATABASE >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-inventrypro}
+      DB_USERNAME: ${DB_USERNAME:-inventrypro}
+      DB_PASSWORD: ${DB_PASSWORD:-inventrypro_dev_password}
+      APP_WEB_URL: ${APP_WEB_URL:-http://localhost:5173}
+      APP_API_URL: ${APP_API_URL:-http://localhost:8080}
+      APP_CORS_ORIGINS: ${APP_CORS_ORIGINS:-http://localhost:5173}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-dev-only-jwt-secret-change-me-0123456789abcdef}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-dev-only-encryption-key-change-me-0123456789}
+      APP_PAYMENTS_SANDBOX_ENABLED: ${APP_PAYMENTS_SANDBOX_ENABLED:-true}
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:-admin@inventrypro.local}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:-ChangeMe-Dev-Admin-2026}
+      MAIL_ENABLED: ${MAIL_ENABLED:-true}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@inventrypro.local}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      STORAGE_LOCAL_PATH: /var/lib/inventrypro/storage
+      JAVA_TOOL_OPTIONS: ${API_JAVA_OPTS:--XX:MaxRAMPercentage=70}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - api-storage:/var/lib/inventrypro/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/docker/web.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_UPSTREAM: http://api:8080
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+    ports:
+      - "${WEB_PORT:-5173}:8080"
+
+volumes:
+  mysql-data:
+  api-storage:

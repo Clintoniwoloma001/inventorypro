@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/dev-dist
+**/target
+**/.vite
+**/.DS_Store
+**/*.log
+.git
+.claude
+.env
+.env.*
+!.env.example
+backups
+**/coverage

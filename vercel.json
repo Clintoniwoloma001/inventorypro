@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "builds": [
+    { "src": "apps/web/package.json", "use": "@vercel/static-build", "config": { "distDir": "dist" } }
+  ],
+  "routes": [
+    { "src": "/assets/(.*)", "dest": "/assets/$1" },
+    { "src": "/icons/(.*)", "dest": "/icons/$1" },
+    { "src": "/favicon.svg", "dest": "/favicon.svg" },
+    { "src": "/robots.txt", "dest": "/robots.txt" },
+    { "src": "/manifest.webmanifest", "dest": "/manifest.webmanifest" },
+    { "src": "/sw.js", "dest": "/sw.js" },
+    { "src": "/offline.html", "dest": "/offline.html" },
+    { "src": "/config.js", "dest": "/config.js" },
+    { "src": "/(.*)", "dest": "/index.html" }
+  ],
+  "framework": "vite",
+  "env": {
+    "VITE_API_PROXY": "@api_base_url"
+  }
+}

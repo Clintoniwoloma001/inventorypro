@@ -1,0 +1,13 @@
+# Local development. Plain HTTP on localhost, readable logs, and the local test checkout until Paystack keys are saved.
+app:
+  security:
+    cookie-secure: ${APP_COOKIE_SECURE:false}
+    cookie-same-site: ${APP_COOKIE_SAME_SITE:Lax}
+    bcrypt-strength: ${APP_BCRYPT_STRENGTH:10}
+  payments:
+    sandbox-enabled: ${APP_PAYMENTS_SANDBOX_ENABLED:true}
+  mail:
+    enabled: ${MAIL_ENABLED:true}
+logging:
+  level:
+    com.inventrypro: ${LOG_LEVEL:DEBUG}

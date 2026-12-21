@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-NG">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#101C32" />
+  <title>You are offline — InventryPro</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #F4F7FA; color: #172033;
+           font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 420px; margin: 24px; background: #fff; border-radius: 20px; padding: 32px; box-shadow: 0 10px 40px rgba(16,28,50,.08); text-align: center; }
+    img { width: 64px; height: 64px; }
+    h1 { font-size: 22px; margin: 16px 0 8px; color: #101C32; }
+    p { color: #64748B; line-height: 1.55; }
+    button { margin-top: 12px; background: #13B981; color: #fff; border: 0; border-radius: 12px; padding: 12px 20px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/favicon.svg" alt="" />
+    <h1>You are offline</h1>
+    <p>InventryPro needs an internet connection to load your business records. Nothing was recorded while you were offline,
+       and no sale or payment is saved until you see it confirmed online.</p>
+    <button onclick="location.reload()">Try again</button>
+  </main>
+</body>
+</html>

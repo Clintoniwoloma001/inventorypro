@@ -1,0 +1,14 @@
+# Production. Requires HTTPS in front (secure cookies), real secrets in the environment, and no local test checkout.
+springdoc:
+  api-docs:
+    enabled: ${APP_SWAGGER_ENABLED:false}
+  swagger-ui:
+    enabled: ${APP_SWAGGER_ENABLED:false}
+app:
+  payments:
+    sandbox-enabled: false
+  security:
+    cookie-secure: true
+logging:
+  level:
+    com.inventrypro: ${LOG_LEVEL:INFO}

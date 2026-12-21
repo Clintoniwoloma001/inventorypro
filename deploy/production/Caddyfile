@@ -1,0 +1,31 @@
+# InventryPro behind HTTPS. Caddy obtains and renews the certificate for $DOMAIN by itself.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# The API directly (Caddy passes the real client address and https to it); 25 MB for letterhead and other uploads.
+	handle /api/* {
+		request_body {
+			max_size 25MB
+		}
+		reverse_proxy api:8080
+	}
+
+	# The web app (nginx inside the web container serves the built PWA with the right caching).
+	handle {
+		reverse_proxy web:8080
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}
+
+# www.yourdomain goes to yourdomain (needs a DNS record for www too; harmless without one).
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

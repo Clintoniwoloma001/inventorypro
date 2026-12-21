@@ -1,0 +1,132 @@
+# InventryPro in production on one server: MySQL, the API, the web app, and Caddy for HTTPS.
+# Run from the repository root on the server:
+#   docker compose -f deploy/production/compose.yaml --env-file /opt/inventrypro/.env.production up -d --build
+# Data lives in named volumes (database, uploaded files, certificates). `docker compose down` keeps it; never add -v.
+name: inventrypro
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --log-bin-trust-function-creators=1
+      - --default-time-zone=+00:00
+      - --innodb-buffer-pool-size=${DB_BUFFER_POOL:-512M}
+      - --max-connections=120
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-inventrypro}
+      MYSQL_USER: ${DB_USERNAME:-inventrypro}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.production}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env.production}
+      TZ: UTC
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD -e 'SELECT 1' $$MYSQL_DATABASE >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: ${DB_MEMORY:-1g}
+    logging: *logging
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/api.Dockerfile
+    image: inventrypro-api:latest
+    restart: unless-stopped
+    depends_on:
+      mysql: { condition: service_healthy }
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-inventrypro}
+      DB_USERNAME: ${DB_USERNAME:-inventrypro}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-15}
+      APP_WEB_URL: https://${DOMAIN:?Set DOMAIN in .env.production}
+      APP_API_URL: https://${DOMAIN}
+      APP_CORS_ORIGINS: https://${DOMAIN}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET (48+ random characters)}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY (48+ random characters) and never change it}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:?Set PLATFORM_ADMIN_EMAIL}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?Set PLATFORM_ADMIN_PASSWORD (first sign-in only; you must change it)}
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+      APP_PAYMENTS_SANDBOX_ENABLED: "false"
+      MAIL_ENABLED: ${MAIL_ENABLED:-true}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      PUSH_ENABLED: ${PUSH_ENABLED:-true}
+      PUSH_CONTACT: ${PUSH_CONTACT:?Set PUSH_CONTACT (mailto:you@yourdomain)}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      STORAGE_LOCAL_PATH: /var/lib/inventrypro/storage
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_PATH_STYLE: ${S3_PATH_STYLE:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      JAVA_TOOL_OPTIONS: ${API_JAVA_OPTS:--XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError}
+    volumes:
+      - api-storage:/var/lib/inventrypro/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+    mem_limit: ${API_MEMORY:-1536m}
+    logging: *logging
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/web.Dockerfile
+    image: inventrypro-web:latest
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      API_UPSTREAM: http://api:8080
+      PUBLIC_API_URL: ""
+    mem_limit: 128m
+    logging: *logging
+
+  # HTTPS with automatic Let's Encrypt certificates. The only service reachable from the internet.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [web, api]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL (for certificate expiry notices)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 128m
+    logging: *logging
+
+volumes:
+  mysql-data:
+  api-storage:
+  caddy-data:
+  caddy-config:

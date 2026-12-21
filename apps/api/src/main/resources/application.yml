@@ -1,0 +1,127 @@
+# InventryPro API. Every environment-specific value comes from an environment variable; see docs/ENVIRONMENT_VARIABLES.md.
+spring:
+  application:
+    name: inventrypro-api
+  profiles:
+    default: dev
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:inventrypro}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8&useSSL=${DB_SSL:false}&allowPublicKeyRetrieval=${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:true}&rewriteBatchedStatements=true
+    username: ${DB_USERNAME:inventrypro}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:15}
+      transaction-isolation: TRANSACTION_READ_COMMITTED
+      connection-init-sql: SET time_zone = '+00:00'
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+        jdbc.batch_size: 50
+        order_inserts: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+  jackson:
+    default-property-inclusion: always
+    serialization:
+      write-dates-as-timestamps: false
+    deserialization:
+      fail-on-unknown-properties: false
+  servlet:
+    multipart:
+      max-file-size: ${APP_MAX_UPLOAD_SIZE:8MB}
+      max-request-size: ${APP_MAX_UPLOAD_SIZE:8MB}
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 15000
+
+server:
+  port: ${API_PORT:8080}
+  forward-headers-strategy: native
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  health:
+    # Email is queued and retried, so a mail server outage must not mark the API as down.
+    mail:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  info:
+    build:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: alpha
+    tags-sorter: alpha
+
+logging:
+  level:
+    root: INFO
+    com.inventrypro: ${LOG_LEVEL:INFO}
+
+app:
+  web-url: ${APP_WEB_URL:http://localhost:5173}
+  api-url: ${APP_API_URL:http://localhost:8080}
+  cors-origins: ${APP_CORS_ORIGINS:http://localhost:5173}
+  jobs-enabled: ${APP_JOBS_ENABLED:true}
+  security:
+    jwt-secret: ${APP_JWT_SECRET:}
+    encryption-key: ${APP_ENCRYPTION_KEY:}
+    access-token-ttl: ${APP_ACCESS_TOKEN_TTL:15m}
+    refresh-token-ttl: ${APP_REFRESH_TOKEN_TTL:12h}
+    cookie-secure: ${APP_COOKIE_SECURE:true}
+    cookie-same-site: ${APP_COOKIE_SAME_SITE:Strict}
+    bcrypt-strength: ${APP_BCRYPT_STRENGTH:12}
+    auth-requests-per-minute: ${APP_AUTH_RATE_LIMIT:20}
+    api-requests-per-minute: ${APP_API_RATE_LIMIT:600}
+  payments:
+    sandbox-enabled: ${APP_PAYMENTS_SANDBOX_ENABLED:false}
+    paystack:
+      # Optional. Keys entered in the platform admin panel take precedence; this is used only while none are saved there.
+      secret-key: ${PAYSTACK_SECRET_KEY:}
+      base-url: ${PAYSTACK_BASE_URL:https://api.paystack.co}
+  storage:
+    provider: ${STORAGE_PROVIDER:local}
+    local-path: ${STORAGE_LOCAL_PATH:./storage}
+    s3:
+      endpoint: ${S3_ENDPOINT:}
+      region: ${S3_REGION:us-east-1}
+      bucket: ${S3_BUCKET:}
+      access-key: ${S3_ACCESS_KEY:}
+      secret-key: ${S3_SECRET_KEY:}
+      path-style: ${S3_PATH_STYLE:false}
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    from: ${MAIL_FROM:no-reply@localhost}
+  push:
+    enabled: ${PUSH_ENABLED:true}
+    subject: ${PUSH_CONTACT:mailto:${MAIL_FROM:no-reply@localhost}}
+  bootstrap-admin:
+    email: ${PLATFORM_ADMIN_EMAIL:}
+    password: ${PLATFORM_ADMIN_PASSWORD:}

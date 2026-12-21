@@ -1,0 +1,5 @@
+# Lets `docker compose up -d --build` run from the repository root. The services live in infrastructure/docker-compose.yml.
+name: inventrypro
+
+include:
+  - infrastructure/docker-compose.yml

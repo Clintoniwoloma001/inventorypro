@@ -1,0 +1,18 @@
+# Automated tests. The database comes from Testcontainers; secrets below are test-only values.
+app:
+  jobs-enabled: false
+  security:
+    jwt-secret: test-only-jwt-secret-that-is-long-enough-for-hs256-0123456789
+    encryption-key: test-only-encryption-key-0123456789abcdef
+    cookie-secure: false
+    bcrypt-strength: 4
+    auth-requests-per-minute: 10000
+    api-requests-per-minute: 100000
+  payments:
+    sandbox-enabled: true
+  mail:
+    enabled: false
+logging:
+  level:
+    com.inventrypro: INFO
+    org.hibernate.SQL: WARN

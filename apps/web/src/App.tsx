@@ -1,0 +1,138 @@
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { Fragment, useState, type ReactNode } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { ApiError } from "./lib/api";
+import { AdminSessionProvider, UserSessionProvider, useAdminSession, useUserSession } from "./lib/session";
+import { ConnectionStatus } from "./pwa/ConnectionStatus";
+import { UpdatePrompt } from "./pwa/UpdatePrompt";
+import { AdminLogin } from "./pages/admin/AdminAuth";
+import { AdminDashboard } from "./pages/admin/AdminDashboard";
+import { AdminLayout } from "./pages/admin/AdminLayout";
+import { AdminSettings } from "./pages/admin/AdminSettings";
+import { Admins } from "./pages/admin/Admins";
+import { AuditLog } from "./pages/admin/AuditLog";
+import { Owners } from "./pages/admin/Owners";
+import { Payments } from "./pages/admin/Payments";
+import { Plans } from "./pages/admin/Plans";
+import { TenantDetail, Tenants } from "./pages/admin/Tenants";
+import { AppLayout } from "./pages/app/AppLayout";
+import { Billing } from "./pages/app/Billing";
+import { BillingReturn } from "./pages/app/BillingReturn";
+import { Accounting } from "./pages/app/Accounting";
+import { Home } from "./pages/app/Home";
+import { Inventory } from "./pages/app/Inventory";
+import { Notifications } from "./pages/app/Notifications";
+import { Customers, Suppliers } from "./pages/app/Parties";
+import { Pos } from "./pages/app/Pos";
+import { PurchaseOrderDetail, Purchasing } from "./pages/app/Purchasing";
+import { SaleDetail, Sales } from "./pages/app/Sales";
+import { Stock } from "./pages/app/Stock";
+import { Activity } from "./pages/app/Activity";
+import { Reports } from "./pages/app/Reports";
+import { Team } from "./pages/app/Team";
+import { Warehouse } from "./pages/app/Warehouse";
+import { Settings, SettingsHome } from "./pages/app/Settings";
+import { NotForLifetime } from "./pages/app/AppLayout";
+import { ForgotPassword, Login, Register, ResetPassword, VerifyEmail } from "./pages/public/Auth";
+import { Landing } from "./pages/public/Landing";
+import { SandboxCheckout } from "./pages/public/SandboxCheckout";
+
+export function makeQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 15_000,
+        refetchOnWindowFocus: true,
+        retry: (count, e) => !(e instanceof ApiError && e.status >= 400 && e.status < 500) && count < 2,
+      },
+      mutations: { retry: false },
+    },
+  });
+}
+
+const queryClient = makeQueryClient();
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="/sandbox-checkout" element={<SandboxCheckout />} />
+      <Route path="/app" element={<AppLayout />}>
+        <Route index element={<Home />} />
+        <Route path="pos" element={<Pos />} />
+        <Route path="sales" element={<Sales />} />
+        <Route path="sales/:id" element={<SaleDetail />} />
+        <Route path="customers" element={<Customers />} />
+        <Route path="inventory" element={<Inventory />} />
+        <Route path="stock" element={<Stock />} />
+        <Route path="warehouse" element={<Warehouse />} />
+        <Route path="settings" element={<SettingsHome />} />
+        <Route path="settings/documents" element={<Settings />} />
+        <Route path="purchasing" element={<Purchasing />} />
+        <Route path="purchasing/:id" element={<PurchaseOrderDetail />} />
+        <Route path="suppliers" element={<Suppliers />} />
+        <Route path="accounting" element={<Accounting />} />
+        <Route path="notifications" element={<Notifications />} />
+        <Route path="team" element={<Team />} />
+        <Route path="reports" element={<Reports />} />
+        <Route path="activity" element={<Activity />} />
+        <Route path="billing" element={<NotForLifetime><Billing /></NotForLifetime>} />
+        <Route path="billing/return" element={<NotForLifetime><BillingReturn /></NotForLifetime>} />
+      </Route>
+      <Route path="/admin/login" element={<AdminLogin />} />
+      <Route path="/admin" element={<AdminLayout />}>
+        <Route index element={<AdminDashboard />} />
+        <Route path="tenants" element={<Tenants />} />
+        <Route path="tenants/:id" element={<TenantDetail />} />
+        <Route path="owners" element={<Owners />} />
+        <Route path="plans" element={<Plans />} />
+        <Route path="payments" element={<Payments />} />
+        <Route path="settings" element={<AdminSettings />} />
+        <Route path="admins" element={<Admins />} />
+        <Route path="audit" element={<AuditLog />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+/**
+ * Everything the browser holds (cached lists, notifications, screen state) belongs to the person signed in. When that person
+ * changes (sign-out, sign-in as someone else, another business), it is all thrown away before anything is drawn, so nothing
+ * from one account or business can appear in another.
+ */
+function AccountScope({ children }: { children: ReactNode }) {
+  const { me } = useUserSession();
+  const { me: admin } = useAdminSession();
+  const qc = useQueryClient();
+  const key = `${me?.user.id ?? "-"}/${admin?.id ?? "-"}`;
+  const [seen, setSeen] = useState(key);
+  if (seen !== key) {
+    qc.clear();
+    setSeen(key);
+  }
+  return <Fragment key={key}>{children}</Fragment>;
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <UserSessionProvider>
+        <AdminSessionProvider>
+          <BrowserRouter>
+            <ConnectionStatus />
+            <AccountScope>
+              <AppRoutes />
+            </AccountScope>
+            <UpdatePrompt />
+          </BrowserRouter>
+        </AdminSessionProvider>
+      </UserSessionProvider>
+    </QueryClientProvider>
+  );
+}

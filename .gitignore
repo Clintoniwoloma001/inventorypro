@@ -1,0 +1,29 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+!.env.development
+!deploy/environment/*.example
+# Build output
+apps/api/target/
+apps/web/dist/
+apps/web/dev-dist/
+node_modules/
+*.class
+# Data that must never be committed
+backups/
+storage/
+*.sql.gz
+*.sql.gz.sha256
+*.dump
+# Test output
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/coverage/
+# Tooling
+.DS_Store
+.idea/
+.vscode/
+*.iml
+*.log
+.claude/settings.local.json

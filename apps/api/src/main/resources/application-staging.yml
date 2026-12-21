@@ -1,0 +1,7 @@
+# Staging: production settings with test payment keys. Runs behind HTTPS.
+springdoc:
+  swagger-ui:
+    enabled: ${APP_SWAGGER_ENABLED:true}
+app:
+  payments:
+    sandbox-enabled: false
