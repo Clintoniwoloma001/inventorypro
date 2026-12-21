@@ -17,6 +17,6 @@
   ],
   "framework": "vite",
   "env": {
-    "VITE_API_PROXY": "@api_base_url"
+    "VITE_API_PROXY": "https://inventorypro.com/"
   }
 }
