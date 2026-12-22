@@ -41,8 +41,8 @@ public class PeriodService {
                 throw closed(start);
             }
             db.update("""
-                    INSERT IGNORE INTO accounting_periods (tenant_id, period_start, period_end, fiscal_year, status, created_at, updated_at)
-                    VALUES (:tenantId, :s, :e, :fy, 'OPEN', :now, :now)""",
+                    INSERT INTO accounting_periods (tenant_id, period_start, period_end, fiscal_year, status, created_at, updated_at)
+                    VALUES (:tenantId, :s, :e, :fy, 'OPEN', :now, :now) ON CONFLICT DO NOTHING""",
                     map("s", start, "e", end, "fy", fiscalYear(date, settings.current().getFiscalYearStartMonth()), "now", Clock.now()));
         }
         Row p = db.require("Accounting period", "SELECT * FROM accounting_periods WHERE tenant_id = :tenantId AND period_start = :s FOR SHARE", map("s", start));

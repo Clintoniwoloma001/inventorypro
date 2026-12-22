@@ -60,7 +60,7 @@ public class LedgerService {
     public List<Row> accounts(LocalDate asOf) {
         List<Row> rows = db.list("""
                 SELECT a.id, a.code, a.name, a.type, a.normal_balance, a.parent_id, a.is_postable AS postable, a.is_active AS active, a.system_key, a.description,
-                       COALESCE(SUM(IF(j.entry_date <= :d, l.debit, 0)), 0) AS debit, COALESCE(SUM(IF(j.entry_date <= :d, l.credit, 0)), 0) AS credit
+                       COALESCE(SUM(CASE WHEN j.entry_date <= :d THEN l.debit ELSE 0 END), 0) AS debit, COALESCE(SUM(CASE WHEN j.entry_date <= :d THEN l.credit ELSE 0 END), 0) AS credit
                   FROM accounts a LEFT JOIN journal_lines l ON l.tenant_id = a.tenant_id AND l.account_id = a.id
                   LEFT JOIN journal_entries j ON j.tenant_id = l.tenant_id AND j.id = l.journal_entry_id
                  WHERE a.tenant_id = :tenantId GROUP BY a.id ORDER BY a.code""", map("d", asOf));
@@ -112,9 +112,9 @@ public class LedgerService {
                 u.full_name AS posted_by_name, j.posted_at,
                 EXISTS (SELECT 1 FROM journal_entries r WHERE r.tenant_id = j.tenant_id AND r.reversal_of_id = j.id) AS reversed""", """
                 FROM journal_entries j LEFT JOIN users u ON u.tenant_id = j.tenant_id AND u.id = j.posted_by
-                 WHERE j.tenant_id = :tenantId AND (:like IS NULL OR j.entry_no LIKE :like OR j.memo LIKE :like OR j.source_number LIKE :like)
-                   AND (:from IS NULL OR j.entry_date >= :from) AND (:to IS NULL OR j.entry_date <= :to) AND (:src IS NULL OR j.source_type = :src)
-                   AND (:acc IS NULL OR EXISTS (SELECT 1 FROM journal_lines l WHERE l.tenant_id = j.tenant_id AND l.journal_entry_id = j.id AND l.account_id = :acc))""",
+                 WHERE j.tenant_id = :tenantId AND (CAST(:like AS text) IS NULL OR j.entry_no ILIKE :like OR j.memo ILIKE :like OR j.source_number ILIKE :like)
+                   AND (CAST(:from AS date) IS NULL OR j.entry_date >= :from) AND (CAST(:to AS date) IS NULL OR j.entry_date <= :to) AND (CAST(:src AS text) IS NULL OR j.source_type = :src)
+                   AND (CAST(:acc AS bigint) IS NULL OR EXISTS (SELECT 1 FROM journal_lines l WHERE l.tenant_id = j.tenant_id AND l.journal_entry_id = j.id AND l.account_id = :acc))""",
                 "j.entry_date DESC, j.id DESC", map("like", like, "from", from, "to", to, "src", source == null || source.isBlank() ? null : source, "acc", accountId), page, size);
     }
 
@@ -195,7 +195,7 @@ public class LedgerService {
                   FROM accounts a JOIN journal_lines l ON l.tenant_id = a.tenant_id AND l.account_id = a.id
                   JOIN journal_entries j ON j.tenant_id = l.tenant_id AND j.id = l.journal_entry_id
                  WHERE a.tenant_id = :tenantId AND a.type IN ('REVENUE','COGS','EXPENSE') AND j.entry_date BETWEEN :f AND :t AND j.entry_type <> 'CLOSING'
-                 GROUP BY a.id HAVING amount <> 0 ORDER BY a.code""", map("f", from, "t", to));
+                 GROUP BY a.id HAVING SUM(l.credit - l.debit) <> 0 ORDER BY a.code""", map("f", from, "t", to));
         List<Row> revenue = new ArrayList<>(), cogs = new ArrayList<>(), expenses = new ArrayList<>();
         BigDecimal rev = Money.ZERO, cost = Money.ZERO, exp = Money.ZERO;
         for (Row r : rows) {
@@ -216,7 +216,7 @@ public class LedgerService {
                 SELECT a.id, a.code, a.name, a.type, a.normal_balance, COALESCE(SUM(l.debit - l.credit), 0) AS net
                   FROM accounts a JOIN journal_lines l ON l.tenant_id = a.tenant_id AND l.account_id = a.id
                   JOIN journal_entries j ON j.tenant_id = l.tenant_id AND j.id = l.journal_entry_id
-                 WHERE a.tenant_id = :tenantId AND j.entry_date <= :d GROUP BY a.id HAVING net <> 0 ORDER BY a.code""", map("d", asOf));
+                 WHERE a.tenant_id = :tenantId AND j.entry_date <= :d GROUP BY a.id HAVING SUM(l.debit - l.credit) <> 0 ORDER BY a.code""", map("d", asOf));
         List<Row> assets = new ArrayList<>(), liabilities = new ArrayList<>(), equity = new ArrayList<>();
         BigDecimal a = Money.ZERO, l = Money.ZERO, e = Money.ZERO, earnings = Money.ZERO;
         for (Row r : rows) {
@@ -238,7 +238,7 @@ public class LedgerService {
         return db.page("""
                 l.id, j.id AS journal_id, j.entry_no, j.entry_date, j.memo, j.source_type, j.source_number, l.debit, l.credit, l.description""", """
                 FROM journal_lines l JOIN journal_entries j ON j.tenant_id = l.tenant_id AND j.id = l.journal_entry_id
-                 WHERE l.tenant_id = :tenantId AND l.account_id = :a AND (:from IS NULL OR j.entry_date >= :from) AND (:to IS NULL OR j.entry_date <= :to)""",
+                 WHERE l.tenant_id = :tenantId AND l.account_id = :a AND (CAST(:from AS date) IS NULL OR j.entry_date >= :from) AND (CAST(:to AS date) IS NULL OR j.entry_date <= :to)""",
                 "j.entry_date DESC, l.id DESC", map("a", accountId, "from", from, "to", to), page, size);
     }
 }

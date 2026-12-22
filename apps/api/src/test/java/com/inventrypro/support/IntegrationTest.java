@@ -14,7 +14,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.mysql.MySQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 /**
- * Full application against a real MySQL 8.4 in a container (shared by all test classes) and a fake Paystack. Each test
+ * Full application against a real PostgreSQL 17 (as on Supabase) in a container (shared by all test classes) and a fake Paystack. Each test
  * creates its own businesses, so tests do not depend on one another.
  */
 @SpringBootTest
@@ -37,19 +37,17 @@ public abstract class IntegrationTest {
     public static final String OWNER_PASSWORD = "Owner-Password-2026!";
     private static final AtomicInteger SEQ = new AtomicInteger();
 
-    static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.4")
-            .withCommand("--log-bin-trust-function-creators=1", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci")
-            .withReuse(false);
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine").withReuse(false);
 
     static {
-        MYSQL.start();
+        POSTGRES.start();
     }
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
-        r.add("spring.datasource.url", () -> MYSQL.getJdbcUrl() + "?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true");
-        r.add("spring.datasource.username", MYSQL::getUsername);
-        r.add("spring.datasource.password", MYSQL::getPassword);
+        r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        r.add("spring.datasource.username", POSTGRES::getUsername);
+        r.add("spring.datasource.password", POSTGRES::getPassword);
         r.add("app.payments.paystack.base-url", () -> FakePaystack.get().baseUrl());
         r.add("app.bootstrap-admin.email", () -> ADMIN_EMAIL);
         r.add("app.bootstrap-admin.password", () -> ADMIN_FIRST_PASSWORD);

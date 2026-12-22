@@ -5,26 +5,36 @@ spring:
   profiles:
     default: dev
   datasource:
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:inventrypro}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8&useSSL=${DB_SSL:false}&allowPublicKeyRetrieval=${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:true}&rewriteBatchedStatements=true
-    username: ${DB_USERNAME:inventrypro}
+    # PostgreSQL (Supabase in staging/production). On Supabase use the Session pooler host and port 5432
+    # (aws-0-<region>.pooler.supabase.com, user postgres.<project-ref>): the direct db.<ref>.supabase.co host is IPv6 only.
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:postgres}?sslmode=${DB_SSLMODE:prefer}&ApplicationName=inventrypro-api
+    username: ${DB_USERNAME:postgres}
     password: ${DB_PASSWORD:}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:15}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
       transaction-isolation: TRANSACTION_READ_COMMITTED
-      connection-init-sql: SET time_zone = '+00:00'
+      # Every table lives in its own schema (not public), so Supabase's Data API never exposes it.
+      connection-init-sql: SELECT set_config('search_path', '${DB_SCHEMA:inventrypro}', false), set_config('TimeZone', 'UTC', false)
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
     properties:
       hibernate:
+        default_schema: ${DB_SCHEMA:inventrypro}
         jdbc.time_zone: UTC
         jdbc.batch_size: 50
         order_inserts: true
+        # Timestamps are TIMESTAMP(6) holding UTC, written and read as Instants.
+        type.preferred_instant_jdbc_type: TIMESTAMP
   flyway:
     enabled: true
     locations: classpath:db/migration
     validate-on-migrate: true
+    schemas: ${DB_SCHEMA:inventrypro}
+    default-schema: ${DB_SCHEMA:inventrypro}
+    create-schemas: true
   jackson:
     default-property-inclusion: always
     serialization:
@@ -84,6 +94,8 @@ logging:
   level:
     root: INFO
     com.inventrypro: ${LOG_LEVEL:INFO}
+    # type.preferred_instant_jdbc_type (above) is marked incubating; Hibernate repeats that warning for every entity.
+    org.hibernate.orm.incubating: ERROR
 
 app:
   web-url: ${APP_WEB_URL:http://localhost:5173}
@@ -119,9 +131,13 @@ app:
   mail:
     enabled: ${MAIL_ENABLED:false}
     from: ${MAIL_FROM:no-reply@localhost}
+  whatsapp:
+    allow-private-hosts: ${WHATSAPP_ALLOW_PRIVATE_HOSTS:false}
   push:
     enabled: ${PUSH_ENABLED:true}
     subject: ${PUSH_CONTACT:mailto:${MAIL_FROM:no-reply@localhost}}
   bootstrap-admin:
     email: ${PLATFORM_ADMIN_EMAIL:}
     password: ${PLATFORM_ADMIN_PASSWORD:}
+    reset: ${PLATFORM_ADMIN_RESET:false}
+    must-change-password: ${PLATFORM_ADMIN_MUST_CHANGE_PASSWORD:true}

@@ -75,7 +75,7 @@ class PaystackSettingsTest extends IntegrationTest {
         assertThat(page).doesNotContain(FakePaystack.TEST_SECRET);
         String stored = jdbc.queryForObject("SELECT test_secret_key FROM payment_gateway_settings WHERE provider = 'PAYSTACK'", Map.of(), String.class);
         assertThat(stored).isNotBlank().doesNotContain("sk_test_");
-        String audit = jdbc.queryForObject("SELECT GROUP_CONCAT(COALESCE(details, '') , summary) FROM platform_audit_logs WHERE action = 'PAYMENT_SETTINGS_UPDATED'", Map.of(), String.class);
+        String audit = jdbc.queryForObject("SELECT string_agg(COALESCE(details::text, '') || summary, ',') FROM platform_audit_logs WHERE action = 'PAYMENT_SETTINGS_UPDATED'", Map.of(), String.class);
         assertThat(audit).doesNotContain(FakePaystack.TEST_SECRET);
 
         // Leaving the key field blank on a later save keeps the stored key.

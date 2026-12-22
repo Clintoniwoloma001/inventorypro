@@ -52,7 +52,7 @@ public class OpenItems {
     }
 
     public BigDecimal balance(Party party, long partyId) {
-        return db.decimal("SELECT COALESCE(SUM(IF(side = 'CHARGE', open_amount, -open_amount)), 0) FROM open_items WHERE tenant_id = :tenantId AND "
+        return db.decimal("SELECT COALESCE(SUM(CASE WHEN side = 'CHARGE' THEN open_amount ELSE -open_amount END), 0) FROM open_items WHERE tenant_id = :tenantId AND "
                 + party.column + " = :p", map("p", partyId));
     }
 
@@ -66,7 +66,7 @@ public class OpenItems {
         reduce(settlementId, "SETTLEMENT", amount);
         if (db.count("""
                 SELECT COUNT(*) FROM open_items c JOIN open_items s ON s.tenant_id = c.tenant_id AND s.id = :s
-                 WHERE c.tenant_id = :tenantId AND c.id = :c AND c.customer_id <=> s.customer_id AND c.supplier_id <=> s.supplier_id""",
+                 WHERE c.tenant_id = :tenantId AND c.id = :c AND c.customer_id IS NOT DISTINCT FROM s.customer_id AND c.supplier_id IS NOT DISTINCT FROM s.supplier_id""",
                 map("c", chargeId, "s", settlementId)) != 1) {
             throw ApiException.rule("PARTY_MISMATCH", "A payment can only settle documents of the same customer or supplier.");
         }

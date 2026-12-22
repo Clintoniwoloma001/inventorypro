@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ImagePlus, RotateCcw, Save, Trash2, Upload } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { PdfButtons } from "../../components/PdfButtons";
 import { PdfPreview } from "../../components/PdfPreview";
-import { Tabs, useDebounced, useToast } from "../../components/kit";
+import { Tabs, ToastProvider, useDebounced, useToast } from "../../components/kit";
 import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Toggle } from "../../components/ui";
-import { ApiError, api, apiFile, errorMessage, get, upload } from "../../lib/api";
+import { ApiError, api, apiFile, errorMessage, get, upload, type Realm } from "../../lib/api";
 import { pdfBlob, type PdfSource } from "../../lib/pdf";
 
 // ------------------------------------------------------------------ types (mirror the server's PrintSettings)
@@ -39,18 +39,29 @@ const DOC_LABELS: Record<string, string> = {
   INVOICE: "Invoices", RECEIPT: "Receipts", SALES_REPORT: "Sales reports", PURCHASE_ORDER: "Purchase orders", QUOTATION: "Quotations",
   STATEMENT: "Statements", FINANCIAL_REPORT: "Financial reports", OTHER: "Other documents (stock lists, transfer notes)",
 };
-const MAX_UPLOAD = 8 * 1024 * 1024;
+/** Hosting accepts request bodies up to 4.5 MB. */
+const MAX_UPLOAD = 4 * 1024 * 1024;
+
+/** Whose settings these are: the signed-in business, or one business opened by the super administrator. */
+const Source = createContext<{ base: string; realm: Realm }>({ base: "/api", realm: "user" });
+
+/** The same screen for a business, inside its page in the platform admin. */
+export function TenantBranding({ tenantId }: { tenantId: number }) {
+  return <Source.Provider value={{ base: `/api/platform/tenants/${tenantId}`, realm: "admin" }}><ToastProvider><Settings embedded /></ToastProvider></Source.Provider>;
+}
 
 /** Settings → Business settings → Document branding & print. For the owner and business administrators. */
-export function Settings() {
+export function Settings({ embedded = false }: { embedded?: boolean }) {
+  const { base, realm } = useContext(Source);
+  const param = embedded ? "section" : "tab";
   const qc = useQueryClient();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const view = useQuery({ queryKey: ["document-settings"], queryFn: () => get<View>("/api/document-settings") });
+  const view = useQuery({ queryKey: ["document-settings", base], queryFn: () => get<View>(`${base}/document-settings`, realm) });
   const [draft, setDraft] = useState<PrintSettings | null>(null);
   const [pending, setPending] = useState<LetterheadFile | null>(null);
-  const tab = (params.get("tab") as Tab) || "letterhead";
-  const setTab = (t: Tab) => setParams(t === "letterhead" ? {} : { tab: t }, { replace: true });
+  const tab = (params.get(param) as Tab) || "letterhead";
+  const setTab = (t: Tab) => setParams((p) => { if (t === "letterhead") p.delete(param); else p.set(param, t); return p; }, { replace: true });
   const [previewKind, setPreviewKind] = useState<Kind>("INVOICE");
   const [manyLines, setManyLines] = useState(false);
 
@@ -71,9 +82,9 @@ export function Settings() {
   }, [dirty]);
 
   const save = useMutation({
-    mutationFn: () => api<View>("PUT", "/api/document-settings", { body: draft }),
+    mutationFn: () => api<View>("PUT", `${base}/document-settings`, { body: draft, realm }),
     onSuccess: (v) => {
-      qc.setQueryData(["document-settings"], v);
+      qc.setQueryData(["document-settings", base], v);
       toast({ tone: "success", title: "Print settings saved", body: "New invoices, receipts and reports use them from now on." });
     },
   });
@@ -82,8 +93,8 @@ export function Settings() {
   const lines = manyLines && tab === "preview" ? (kind === "REPORT" ? 120 : 40) : undefined;
   const debounced = useDebounced(JSON.stringify(draft), 500);
   const sample = useQuery({
-    queryKey: ["document-sample", kind, lines, debounced],
-    queryFn: () => pdfBlob(sampleSource(kind, JSON.parse(debounced) as PrintSettings, lines)),
+    queryKey: ["document-sample", base, kind, lines, debounced],
+    queryFn: () => pdfBlob(sampleSource(base, realm, kind, JSON.parse(debounced) as PrintSettings, lines)),
     enabled: !!draft && debounced !== "null",
     placeholderData: (prev) => prev,
     retry: false,
@@ -103,7 +114,7 @@ export function Settings() {
 
   return (
     <>
-      <p className="mb-1 text-sm text-slate"><Link to="/app/settings" className="hover:text-navy">Settings</Link> › Business settings</p>
+      {!embedded && <p className="mb-1 text-sm text-slate"><Link to="/app/settings" className="hover:text-navy">Settings</Link> › Business settings</p>}
       <PageHeader title="Document branding & print" description="Your letterhead, and the paper each document prints on. Applies to every invoice, receipt, order, statement and report this business produces."
         actions={<>
           {dirty ? <Badge tone="gold">Unsaved changes</Badge> : <Badge tone="green">All changes saved</Badge>}
@@ -144,7 +155,7 @@ export function Settings() {
                 <Summary label="Letterhead" value={!draft.letterheadFileId ? "None" : draft.letterhead.enabled ? (draft.letterhead.everyPage ? "On, every page" : "On, first page") : "Off"} />
               </dl>
               <div className="mt-5 flex flex-wrap gap-2">
-                <PdfButtons source={() => sampleSource(previewKind, draft, lines)} printLabel="Test print" />
+                <PdfButtons source={() => sampleSource(base, realm, previewKind, draft, lines)} printLabel="Test print" />
               </div>
               {dirty && <p className="mt-3 text-sm text-[#9a6b00]">These settings are not saved yet. Real documents keep using the saved ones until you save.</p>}
             </Card>
@@ -161,8 +172,8 @@ export function Settings() {
   );
 }
 
-function sampleSource(kind: Kind, settings: PrintSettings, lines?: number): PdfSource {
-  return { method: "POST", path: "/api/documents/sample", body: { kind, lines, settings }, filename: `sample-${kind.toLowerCase()}.pdf` };
+function sampleSource(base: string, realm: Realm, kind: Kind, settings: PrintSettings, lines?: number): PdfSource {
+  return { method: "POST", path: `${base}/documents/sample`, realm, body: { kind, lines, settings }, filename: `sample-${kind.toLowerCase()}.pdf` };
 }
 
 function Summary({ label, value }: { label: string; value: string }) {
@@ -174,23 +185,24 @@ type Update = (fn: (d: PrintSettings) => void) => void;
 // ------------------------------------------------------------------ letterhead
 
 function LetterheadTab({ draft, update, file, onUploaded }: { draft: PrintSettings; update: Update; file: LetterheadFile | null; onUploaded: (f: LetterheadFile) => void }) {
+  const { base, realm } = useContext(Source);
   const input = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = useMutation({
-    mutationFn: (f: File) => upload<LetterheadFile>("/api/document-settings/letterhead", f),
+    mutationFn: (f: File) => upload<LetterheadFile>(`${base}/document-settings/letterhead`, f, "file", realm),
     onSuccess: (f) => { setError(null); onUploaded(f); },
     onError: (e) => setError(errorMessage(e)),
   });
   const pick = (f: File | undefined) => {
     if (!f) return;
     if (!/^image\/(png|jpeg|webp)$/.test(f.type) && !/\.(png|jpe?g|webp)$/i.test(f.name)) return setError("Use a PNG, JPG or WebP image.");
-    if (f.size > MAX_UPLOAD) return setError(`The file is ${(f.size / 1024 / 1024).toFixed(1)} MB. Use one of 8 MB or less.`);
+    if (f.size > MAX_UPLOAD) return setError(`The file is ${(f.size / 1024 / 1024).toFixed(1)} MB. Use one of 4 MB or less.`);
     send.mutate(f);
   };
   const image = useQuery({
-    queryKey: ["letterhead-image", draft.letterheadFileId],
-    queryFn: async () => URL.createObjectURL((await apiFile("GET", `/api/document-settings/letterhead/${draft.letterheadFileId}`)).blob),
+    queryKey: ["letterhead-image", base, draft.letterheadFileId],
+    queryFn: async () => URL.createObjectURL((await apiFile("GET", `${base}/document-settings/letterhead/${draft.letterheadFileId}`, { realm })).blob),
     enabled: draft.letterheadFileId != null,
     staleTime: Infinity,
   });
@@ -213,7 +225,7 @@ function LetterheadTab({ draft, update, file, onUploaded }: { draft: PrintSettin
                 {file && file.fileId !== undefined && draft.letterheadFileId !== null && <p className="text-xs text-slate">Its proportions are kept: it is scaled to the page width, never stretched or cropped.</p>}
               </>
             ) : <p className="text-slate">No letterhead. Documents use your business name and address as their heading.</p>}
-            <p className="text-slate">Drag an image here, or choose one. PNG, JPG or WebP, up to 8 MB, at least 600 pixels wide. For A4, 2,480 × 3,508 pixels (300 dpi) prints sharply.</p>
+            <p className="text-slate">Drag an image here, or choose one. PNG, JPG or WebP, up to 4 MB, at least 600 pixels wide. For A4, 2,480 × 3,508 pixels (300 dpi) prints sharply.</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" loading={send.isPending} onClick={() => input.current?.click()}><Upload className="size-4" />{draft.letterheadFileId ? "Replace" : "Upload letterhead"}</Button>
               {draft.letterheadFileId && <Button variant="ghost" className="text-danger" onClick={() => update((d) => { d.letterheadFileId = null; })}><Trash2 className="size-4" />Remove</Button>}
@@ -426,6 +438,11 @@ export function SettingsHome(): ReactNode {
           <p className="text-xs font-semibold uppercase tracking-wide text-slate">Business settings</p>
           <p className="mt-1 font-semibold text-navy">Document branding & print</p>
           <p className="mt-1 text-sm text-slate">Letterhead, paper sizes for invoices and receipts, margins, and what each document shows.</p>
+        </Link>
+        <Link to="/app/settings/orders" className="card block p-5 transition hover:ring-navy/30">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate">Business settings</p>
+          <p className="mt-1 font-semibold text-navy">Online orders</p>
+          <p className="mt-1 text-sm text-slate">The account customers pay into when they order from a WhatsApp message.</p>
         </Link>
         <Link to="/app/team" className="card block p-5 transition hover:ring-navy/30">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate">Business settings</p>

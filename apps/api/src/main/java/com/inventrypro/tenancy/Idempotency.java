@@ -51,8 +51,8 @@ public class Idempotency {
         String hash = Tokens.sha256(write(request));
         var id = map("op", operation, "k", key);
         int inserted = db.update("""
-                INSERT IGNORE INTO idempotency_keys (tenant_id, operation, idem_key, request_hash, created_at)
-                VALUES (:tenantId, :op, :k, :hash, :now)""", map("op", operation, "k", key, "hash", hash, "now", Clock.now()));
+                INSERT INTO idempotency_keys (tenant_id, operation, idem_key, request_hash, created_at)
+                VALUES (:tenantId, :op, :k, :hash, :now) ON CONFLICT DO NOTHING""", map("op", operation, "k", key, "hash", hash, "now", Clock.now()));
         if (inserted == 0) {
             Row prior = db.require("Request", """
                     SELECT request_hash, response_body FROM idempotency_keys

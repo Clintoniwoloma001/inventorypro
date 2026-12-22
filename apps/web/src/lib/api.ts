@@ -43,7 +43,8 @@ export function refresh(realm: Realm): Promise<boolean> {
     headers: { "X-Requested-With": "XMLHttpRequest" },
   })
     .then(async (r) => {
-      if (!r.ok) {
+      // 204: nobody is signed in on this browser.
+      if (!r.ok || r.status === 204) {
         tokens[realm] = null;
         return false;
       }
@@ -125,18 +126,18 @@ export async function apiFile(method: string, path: string, opts: RequestOptions
 }
 
 /** Sends a file as multipart form data (uploads). */
-export async function upload<T>(path: string, file: File, field = "file"): Promise<T> {
+export async function upload<T>(path: string, file: File, field = "file", realm: Realm = "user"): Promise<T> {
   const doSend = () => {
     const form = new FormData();
     form.append(field, file);
     const headers: Record<string, string> = { "X-Requested-With": "XMLHttpRequest", Accept: "application/json" };
-    if (tokens.user) headers.Authorization = `Bearer ${tokens.user}`;
+    if (tokens[realm]) headers.Authorization = `Bearer ${tokens[realm]}`;
     return fetch(`${API_URL}${path}`, { method: "POST", headers, credentials: "include", body: form });
   };
   let res: Response;
   try {
     res = await doSend();
-    if (res.status === 401 && (await refresh("user"))) res = await doSend();
+    if (res.status === 401 && (await refresh(realm))) res = await doSend();
   } catch {
     throw new ApiError(0, "NETWORK", "Cannot reach InventryPro. Check your internet connection; nothing was saved.");
   }

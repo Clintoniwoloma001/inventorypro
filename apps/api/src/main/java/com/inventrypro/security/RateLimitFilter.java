@@ -39,14 +39,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 || u.contains("/auth/password/") || u.endsWith("/auth/verify-email"));
     }
 
+    /** Orders and payment pictures from customers, who are not signed in. */
+    private static boolean shop(HttpServletRequest r) {
+        return "POST".equals(r.getMethod()) && (r.getRequestURI().startsWith("/api/public/shop/") || r.getRequestURI().startsWith("/api/public/orders/"));
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {
         long minute = System.currentTimeMillis() / 60_000;
-        boolean auth = sensitive(req);
-        Window w = windows.compute((auth ? "auth|" : "api|") + req.getRemoteAddr(),
+        boolean auth = sensitive(req), shop = shop(req);
+        Window w = windows.compute((auth ? "auth|" : shop ? "shop|" : "api|") + req.getRemoteAddr(),
                 (k, v) -> v == null || v.minute != minute ? new Window(minute, new AtomicInteger()) : v);
         if (windows.size() > 50_000) windows.values().removeIf(x -> x.minute != minute);
-        if (w.count.incrementAndGet() > (auth ? authLimit : apiLimit)) {
+        if (w.count.incrementAndGet() > (auth || shop ? authLimit : apiLimit)) {
             res.setStatus(429);
             res.setHeader("Retry-After", String.valueOf(60 - (System.currentTimeMillis() / 1000) % 60));
             res.setContentType(MediaType.APPLICATION_JSON_VALUE);

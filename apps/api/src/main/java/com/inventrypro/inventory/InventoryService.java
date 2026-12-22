@@ -71,7 +71,7 @@ public class InventoryService {
                   LEFT JOIN stock_balances b ON b.tenant_id = p.tenant_id AND b.product_id = p.id AND b.warehouse_id = w.id
                   LEFT JOIN product_categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
                  WHERE p.tenant_id = :tenantId AND p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.is_stocked
-                   AND (:like IS NULL OR p.name LIKE :like OR p.sku LIKE :like OR p.barcode = :q) AND (:cat IS NULL OR p.category_id = :cat)""";
+                   AND (CAST(:like AS text) IS NULL OR p.name ILIKE :like OR p.sku ILIKE :like OR p.barcode = :q) AND (CAST(:cat AS bigint) IS NULL OR p.category_id = :cat)""";
         if ("low".equals(filter)) where += " AND p.reorder_level > 0 AND " + level + " > 0 AND " + level + " <= p.reorder_level";
         else if ("out".equals(filter)) where += " AND " + level + " <= 0";
         else if ("attention".equals(filter)) where += " AND (" + level + " <= 0 OR (p.reorder_level > 0 AND " + level + " <= p.reorder_level))";
@@ -79,7 +79,7 @@ public class InventoryService {
                 p.id AS product_id, p.sku, p.barcode, p.name, c.name AS category_name, u.code AS unit_code, p.reorder_level, p.reorder_quantity,
                 p.selling_price, p.purchase_price, w.id AS warehouse_id, w.name AS warehouse_name,
                 COALESCE(b.quantity, 0) AS quantity, COALESCE(b.reserved_quantity, 0) AS reserved, COALESCE(b.quantity - b.reserved_quantity, 0) AS available,
-                COALESCE(b.total_value, 0) AS value, IF(COALESCE(b.quantity, 0) > 0, b.total_value / b.quantity, p.purchase_price) AS average_cost,
+                COALESCE(b.total_value, 0) AS value, CASE WHEN COALESCE(b.quantity, 0) > 0 THEN b.total_value / b.quantity ELSE p.purchase_price END AS average_cost,
                 CASE WHEN COALESCE(b.quantity, 0) <= 0 THEN 'OUT' WHEN p.reorder_level > 0 AND b.quantity <= p.reorder_level THEN 'LOW' ELSE 'OK' END AS stock_status,
                 (SELECT COALESCE(SUM(l.base_quantity - l.received_quantity), 0) FROM purchase_order_lines l JOIN purchase_orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id
                   WHERE l.tenant_id = p.tenant_id AND l.product_id = p.id AND o.warehouse_id = w.id AND o.status IN ('DRAFT','APPROVED','PARTIALLY_RECEIVED')) AS on_order""",
@@ -100,8 +100,8 @@ public class InventoryService {
         requireVisible(warehouseId);
         Row s = db.require("Stock", """
                 SELECT COUNT(*) AS products,
-                       COALESCE(SUM(COALESCE(b.quantity, 0) <= 0), 0) AS out_of_stock,
-                       COALESCE(SUM(p.reorder_level > 0 AND COALESCE(b.quantity, 0) > 0 AND b.quantity <= p.reorder_level), 0) AS low_stock,
+                       COALESCE(COUNT(*) FILTER (WHERE COALESCE(b.quantity, 0) <= 0), 0) AS out_of_stock,
+                       COALESCE(COUNT(*) FILTER (WHERE p.reorder_level > 0 AND COALESCE(b.quantity, 0) > 0 AND b.quantity <= p.reorder_level), 0) AS low_stock,
                        COALESCE(SUM(b.total_value), 0) AS value
                   FROM products p LEFT JOIN stock_balances b ON b.tenant_id = p.tenant_id AND b.product_id = p.id AND b.warehouse_id = :w
                  WHERE p.tenant_id = :tenantId AND p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.is_stocked""", map("w", warehouseId));
@@ -129,8 +129,8 @@ public class InventoryService {
                   JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.base_unit_id
                   JOIN warehouses w ON w.tenant_id = m.tenant_id AND w.id = m.warehouse_id
                   LEFT JOIN users us ON us.tenant_id = m.tenant_id AND us.id = m.created_by
-                 WHERE m.tenant_id = :tenantId AND (:p IS NULL OR m.product_id = :p) AND (:w IS NULL OR m.warehouse_id = :w)
-                   AND (:t IS NULL OR m.movement_type = :t) AND (:from IS NULL OR m.movement_date >= :from) AND (:to IS NULL OR m.movement_date <= :to)"""
+                 WHERE m.tenant_id = :tenantId AND (CAST(:p AS bigint) IS NULL OR m.product_id = :p) AND (CAST(:w AS bigint) IS NULL OR m.warehouse_id = :w)
+                   AND (CAST(:t AS text) IS NULL OR m.movement_type = :t) AND (CAST(:from AS date) IS NULL OR m.movement_date >= :from) AND (CAST(:to AS date) IS NULL OR m.movement_date <= :to)"""
                         + com.inventrypro.common.BranchScope.clause("m.branch_id") + Locations.visible("w"),
                 "m.id DESC", com.inventrypro.common.BranchScope.params(map("p", productId, "w", warehouseId, "t", type == null || type.isBlank() ? null : type, "from", from, "to", to)), page, size);
         if (!com.inventrypro.security.Principals.can("products.view_cost")) {

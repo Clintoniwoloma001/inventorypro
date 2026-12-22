@@ -18,6 +18,7 @@ public record AppProperties(
         Mail mail,
         BootstrapAdmin bootstrapAdmin,
         @DefaultValue Push push,
+        @DefaultValue Whatsapp whatsapp,
         @DefaultValue("true") boolean jobsEnabled) {
 
     public record Security(
@@ -46,7 +47,12 @@ public record AppProperties(
 
     public record Mail(@DefaultValue("false") boolean enabled, @DefaultValue("no-reply@localhost") String from) {}
 
-    public record BootstrapAdmin(String email, String password) {}
+    /**
+     * The platform owner's sign-in. {@code reset} puts the password back to the configured one on the next start (for a
+     * forgotten password); {@code mustChangePassword} asks for a new password at first sign-in.
+     */
+    public record BootstrapAdmin(String email, String password, @DefaultValue("false") boolean reset,
+                                 @DefaultValue("true") boolean mustChangePassword) {}
 
     /**
      * Web Push. {@code subject} is the contact push services use for abuse reports: a mailto: or https: URL (Apple
@@ -58,4 +64,10 @@ public record AppProperties(
             @DefaultValue("mailto:no-reply@localhost") String subject,
             @DefaultValue({"fcm.googleapis.com", "android.googleapis.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com"})
             List<String> allowedHosts) {}
+
+    /**
+     * WhatsApp gateways. Businesses type in their gateway's address, so only public HTTPS addresses are called unless
+     * {@code allowPrivateHosts} is on (development, for a gateway running on the same machine).
+     */
+    public record Whatsapp(@DefaultValue("false") boolean allowPrivateHosts) {}
 }

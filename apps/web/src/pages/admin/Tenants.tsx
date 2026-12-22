@@ -1,12 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Crown, Plus, Search } from "lucide-react";
+import { Crown, Plus, Search, Stamp, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api, get } from "../../lib/api";
 import { date, dateTime, money, titleCase } from "../../lib/format";
 import { useAdminSession } from "../../lib/session";
 import { Alert, Badge, Button, Card, Dialog, Empty, Input, PageHeader, Select, Spinner, statusTone } from "../../components/ui";
+import { ImportDialog } from "../../components/ImportDialog";
+import { Tabs } from "../../components/kit";
+import { TenantBranding } from "../app/Settings";
 import type { Plan } from "./Plans";
+import { RECORD_TABS, TenantOverview, TenantRecords, type RecordTab } from "./TenantRecords";
 
 interface Page<T> {
   items: T[];
@@ -200,7 +204,10 @@ export function TenantDetail() {
   const { me } = useAdminSession();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin", "tenant", id], queryFn: () => get<TenantDetailData>(`/api/platform/tenants/${id}`, "admin") });
-  const [dialog, setDialog] = useState<"plan" | "suspend" | "reactivate" | null>(null);
+  const [dialog, setDialog] = useState<"plan" | "suspend" | "reactivate" | "delete" | "import" | null>(null);
+  const [params, setParams] = useSearchParams();
+  const seesRecords = me?.role === "SUPER_ADMIN" || me?.role === "SUPPORT";
+  const stores = useQuery({ queryKey: ["admin", "stores", id], queryFn: () => get<{ id: number; name: string }[]>(`/api/platform/tenants/${id}/import/stores`, "admin"), enabled: dialog === "import" });
   if (q.isLoading) return <Spinner />;
   if (!q.data) return <Alert tone="error">Business not found.</Alert>;
   const d = q.data;
@@ -208,22 +215,32 @@ export function TenantDetail() {
   const canEdit = me?.role === "SUPER_ADMIN" || me?.role === "BILLING";
   const lifetime = s.billingCycle === "LIFETIME";
   const refresh = () => qc.invalidateQueries({ queryKey: ["admin"] });
+  const wanted = params.get("tab");
+  const branding = me?.role === "SUPER_ADMIN" && wanted === "letterhead";
+  const tab: "account" | "letterhead" | RecordTab = branding ? "letterhead" : seesRecords ? (RECORD_TABS.find((t) => t.value === wanted)?.value ?? (wanted === "account" ? "account" : "overview")) : "account";
   return (
     <>
       <PageHeader
         title={d.tenant.name}
         description={<>Business #{d.tenant.id} · joined {date(d.tenant.createdAt)} · {d.tenant.createdVia === "PLATFORM" ? "created by InventryPro" : "self-registered"}</>}
-        actions={canEdit && (
+        actions={(canEdit || seesRecords) && (
           <>
-            <Button onClick={() => setDialog("plan")}><Crown className="size-4" aria-hidden /> Change plan</Button>
-            {d.tenant.status === "ACTIVE"
+            {seesRecords && <Button variant="secondary" onClick={() => setDialog("import")}><Upload className="size-4" aria-hidden /> Upload products or stock</Button>}
+            {me?.role === "SUPER_ADMIN" && <Button variant="secondary" onClick={() => setParams({ tab: "letterhead" }, { replace: true })}><Stamp className="size-4" aria-hidden /> Set letterhead</Button>}
+            {canEdit && <Button onClick={() => setDialog("plan")}><Crown className="size-4" aria-hidden /> Change plan</Button>}
+            {canEdit && (d.tenant.status === "ACTIVE"
               ? <Button variant="secondary" onClick={() => setDialog("suspend")}>Suspend</Button>
-              : <Button variant="secondary" onClick={() => setDialog("reactivate")}>Reactivate</Button>}
+              : <Button variant="secondary" onClick={() => setDialog("reactivate")}>Reactivate</Button>)}
+            {me?.role === "SUPER_ADMIN" && <Button variant="danger" onClick={() => setDialog("delete")}><Trash2 className="size-4" aria-hidden /> Delete</Button>}
           </>
         )}
       />
       {d.tenant.status === "SUSPENDED" && <div className="mb-6"><Alert tone="error" title="Suspended">{d.tenant.statusReason}</Alert></div>}
-      <div className="grid gap-6 lg:grid-cols-3">
+      {seesRecords && <Tabs value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={[...RECORD_TABS, { value: "letterhead" as const, label: "Letterhead", hidden: me?.role !== "SUPER_ADMIN" }, { value: "account" as const, label: "Plan and account" }]} />}
+      {tab === "overview" && <TenantOverview tenantId={d.tenant.id} onOpen={(t) => setParams({ tab: t })} />}
+      {tab === "letterhead" && <TenantBranding tenantId={d.tenant.id} />}
+      {tab !== "overview" && tab !== "account" && tab !== "letterhead" && <TenantRecords key={tab} tenantId={d.tenant.id} section={tab} />}
+      {tab === "account" && <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Subscription" className="lg:col-span-2">
           <div className="grid gap-4 sm:grid-cols-3">
             <Info label="Plan" value={<span className="flex items-center gap-2">{s.planName} {subscriptionBadge(s.status, s.billingCycle)}</span>} />
@@ -280,7 +297,10 @@ export function TenantDetail() {
             ))}
           </ul>
         </Card>
-      </div>
+      </div>}
+      {dialog === "delete" && <DeleteDialog tenantId={d.tenant.id} name={d.tenant.name} onClose={() => setDialog(null)} />}
+      {dialog === "import" && stores.data && <ImportDialog base={`/api/platform/tenants/${d.tenant.id}/import`} realm="admin" stores={stores.data} onClose={() => setDialog(null)} onDone={refresh} />}
+      {dialog === "import" && stores.isError && <Dialog open onClose={() => setDialog(null)} title="Upload products or stock"><Alert tone="error">{(stores.error as ApiError).message}</Alert></Dialog>}
       <AssignPlanDialog open={dialog === "plan"} onClose={() => setDialog(null)} tenantId={d.tenant.id} current={s} onDone={refresh} />
       <ReasonDialog open={dialog === "suspend" || dialog === "reactivate"} action={dialog === "suspend" ? "suspend" : "reactivate"} tenantId={d.tenant.id} onClose={() => setDialog(null)} onDone={refresh} />
     </>
@@ -333,6 +353,32 @@ function AssignPlanDialog({ open, onClose, tenantId, current, onDone }: { open: 
           </>
         )}
         <Input label="Reason (recorded in the audit log)" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Founding customer agreement" />
+        {m.error && <Alert tone="error">{(m.error as ApiError).message}</Alert>}
+      </div>
+    </Dialog>
+  );
+}
+
+function DeleteDialog({ tenantId, name, onClose }: { tenantId: number; name: string; onClose: () => void }) {
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const [typed, setTyped] = useState("");
+  const [reason, setReason] = useState("");
+  const m = useMutation({
+    mutationFn: () => api("POST", `/api/platform/tenants/${tenantId}/delete`, { realm: "admin", body: { confirmName: typed, reason } }),
+    onSuccess: () => {
+      nav("/admin/tenants", { replace: true });
+      qc.removeQueries({ queryKey: ["admin", "tenant", String(tenantId)] });
+      qc.invalidateQueries({ queryKey: ["admin", "tenants"] });
+    },
+  });
+  return (
+    <Dialog open onClose={onClose} title="Delete this business"
+      footer={<><Button variant="secondary" onClick={onClose}>Keep it</Button><Button variant="danger" loading={m.isPending} disabled={typed.trim() !== name.trim() || reason.trim().length < 3} onClick={() => m.mutate()}>Delete for good</Button></>}>
+      <div className="space-y-4">
+        <Alert tone="error" title="This cannot be undone">Everything {name} has recorded is erased: sales, stock, customers, staff, accounts, messages and files. Everyone there loses access at once. To stop access but keep the records, suspend the business instead.</Alert>
+        <Input label={`Type "${name}" to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        <Input label="Reason (kept in the InventryPro audit log)" value={reason} onChange={(e) => setReason(e.target.value)} />
         {m.error && <Alert tone="error">{(m.error as ApiError).message}</Alert>}
       </div>
     </Dialog>

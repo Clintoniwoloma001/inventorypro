@@ -86,6 +86,32 @@ public class DocumentService {
         return new Pdf(render(doc, "DOCUMENTS", letterheadType, ps, o, generatedBy(ps)), slug(doc.title()) + ".pdf");
     }
 
+    /** What a customer gets for an online order: their receipt, on the business's letterhead. */
+    @Transactional(readOnly = true)
+    public Pdf orderReceipt(Row order) {
+        Row o = sales.organisationHeader();
+        PrintSettings ps = settings.current();
+        Doc d = DocumentTemplates.orderReceipt(order, ps.receiptFooter(), fmt(o));
+        return new Pdf(render(d, "RECEIPT", "RECEIPT", ps, o, null), "receipt-" + order.str("orderNo") + ".pdf");
+    }
+
+    /** The top of the letterhead, when receipts use it; null when they do not. */
+    @Transactional(readOnly = true)
+    public byte[] receiptLetterhead() {
+        PrintSettings ps = settings.current();
+        return ps.letterheadOn("RECEIPT") ? LetterheadImages.topBand(settings.letterheadBytes(ps.letterheadFileId()), band(ps)) : null;
+    }
+
+    private static double band(PrintSettings ps) {
+        double[] mm = ps.invoicePaper().mm();
+        double band = mm[1] > 0 ? ps.invoice().margins().top().doubleValue() / mm[1] : 0.18;
+        return Math.max(0.06, Math.min(0.45, band));
+    }
+
+    public Pdf sample(DocumentController.SampleRequest r) {
+        return sample(r.kind(), r.lines() == null ? (r.kind().equals("REPORT") ? 40 : 4) : r.lines(), r.settings());
+    }
+
     /** A sample with settings that may not be saved yet, for the preview and test print. */
     @Transactional(readOnly = true)
     public Pdf sample(String kind, int lines, PrintSettings unsaved) {
@@ -140,9 +166,7 @@ public class DocumentService {
             // Margins this deep are there for the letterhead's artwork; without it, use ordinary ones.
             margins = new PrintSettings.Margins(min(margins.top(), 15), margins.right(), min(margins.bottom(), 15), margins.left());
         }
-        double[] invoiceMm = ps.invoicePaper().mm();
-        double band = invoiceMm[1] > 0 ? ps.invoice().margins().top().doubleValue() / invoiceMm[1] : 0.18;
-        band = Math.max(0.06, Math.min(0.45, band));
+        double band = band(ps);
         boolean showBusiness = !on || ps.letterhead().showBusinessDetails();
         if ("RECEIPT".equals(group) && !ps.receipt().showBusinessHeader()) showBusiness = false;
         return PdfRenderer.render(new PdfRenderer.Job(doc, paper, margins, letterhead, ps.letterhead().everyPage(), band, showBusiness,

@@ -90,7 +90,7 @@ public class PushService {
             List<Row> rows = jdbc.query("SELECT public_key, private_key_sealed FROM web_push_keys WHERE id = 1", Map.of(), SqlRows.MAPPER);
             if (rows.isEmpty()) {
                 KeyPair pair = WebPushCrypto.generateKeyPair();
-                jdbc.update("INSERT IGNORE INTO web_push_keys (id, public_key, private_key_sealed, created_at) VALUES (1, :p, :s, :now)",
+                jdbc.update("INSERT INTO web_push_keys (id, public_key, private_key_sealed, created_at) VALUES (1, :p, :s, :now) ON CONFLICT DO NOTHING",
                         SqlRows.bind(map("p", WebPushCrypto.b64(WebPushCrypto.rawPublic((ECPublicKey) pair.getPublic())),
                                 "s", secrets.seal(WebPushCrypto.b64(WebPushCrypto.rawPrivate((ECPrivateKey) pair.getPrivate()))), "now", Clock.now())));
                 rows = jdbc.query("SELECT public_key, private_key_sealed FROM web_push_keys WHERE id = 1", Map.of(), SqlRows.MAPPER);
@@ -116,7 +116,7 @@ public class PushService {
         db.update("""
                 INSERT INTO push_subscriptions (tenant_id, user_id, endpoint, endpoint_hash, p256dh, auth_secret, device_label, created_at)
                 VALUES (:tenantId, :u, :e, :h, :p, :a, :l, :now)
-                ON DUPLICATE KEY UPDATE tenant_id = :tenantId, user_id = :u, endpoint = :e, p256dh = :p, auth_secret = :a,
+                ON CONFLICT (endpoint_hash) DO UPDATE SET tenant_id = :tenantId, user_id = :u, endpoint = :e, p256dh = :p, auth_secret = :a,
                                         device_label = :l, failure_count = 0, last_error = NULL""",
                 map("u", Principals.userIdOrNull(), "e", endpoint, "h", hash(endpoint), "p", p256dh, "a", auth, "l", label, "now", Clock.now()));
     }
@@ -207,7 +207,7 @@ public class PushService {
         if (!props.push().enabled()) return 0;
         Instant now = Clock.now();
         jdbc.update("""
-                UPDATE notifications n SET n.push_due_at = NULL
+                UPDATE notifications n SET push_due_at = NULL
                  WHERE n.push_due_at IS NOT NULL AND n.push_due_at <= :now
                    AND (n.read_at IS NOT NULL OR n.created_at < :stale
                         OR NOT EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.tenant_id = n.tenant_id AND s.user_id = n.user_id))""",

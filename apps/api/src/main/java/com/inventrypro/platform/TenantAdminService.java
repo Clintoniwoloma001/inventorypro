@@ -25,8 +25,8 @@ import java.util.Map;
 import static com.inventrypro.common.SqlRows.map;
 
 /**
- * Cross-tenant views and actions for platform staff. These read account and subscription data only; a business's
- * ledgers, sales and stock are reachable solely through a support session the business itself approves.
+ * Cross-tenant views and actions for platform staff: accounts and subscriptions. A business's own records (sales, stock,
+ * customers, messages) are read through {@link TenantDataService}, which records each visit.
  */
 @Service
 @RequiredArgsConstructor
@@ -54,11 +54,11 @@ public class TenantAdminService {
         Instant monthAgo = now.minus(Duration.ofDays(30));
         Map<String, Object> out = new LinkedHashMap<>();
         Row t = one("""
-                SELECT COUNT(*) AS total, SUM(t.status = 'ACTIVE') AS active, SUM(t.status = 'SUSPENDED') AS suspended,
-                       SUM(t.created_at >= :since) AS new_last30_days FROM tenants t""", map("since", monthAgo));
-        Row s = one("SELECT SUM(s.status = 'TRIALING') AS trialing, SUM(s.status = 'ACTIVE' AND s.billing_cycle <> 'LIFETIME') AS paying, "
-                + "SUM(s.status = 'PAST_DUE') AS past_due, SUM(s.status = 'EXPIRED') AS expired, SUM(s.status = 'CANCELLED') AS cancelled, "
-                + "SUM(s.status = 'PENDING_PAYMENT') AS pending_payment, SUM(s.billing_cycle = 'LIFETIME') AS lifetime, "
+                SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE t.status = 'ACTIVE') AS active, COUNT(*) FILTER (WHERE t.status = 'SUSPENDED') AS suspended,
+                       COUNT(*) FILTER (WHERE t.created_at >= :since) AS new_last30_days FROM tenants t""", map("since", monthAgo));
+        Row s = one("SELECT COUNT(*) FILTER (WHERE s.status = 'TRIALING') AS trialing, COUNT(*) FILTER (WHERE s.status = 'ACTIVE' AND s.billing_cycle <> 'LIFETIME') AS paying, "
+                + "COUNT(*) FILTER (WHERE s.status = 'PAST_DUE') AS past_due, COUNT(*) FILTER (WHERE s.status = 'EXPIRED') AS expired, COUNT(*) FILTER (WHERE s.status = 'CANCELLED') AS cancelled, "
+                + "COUNT(*) FILTER (WHERE s.status = 'PENDING_PAYMENT') AS pending_payment, COUNT(*) FILTER (WHERE s.billing_cycle = 'LIFETIME') AS lifetime, "
                 + MRR + " AS mrr FROM subscriptions s", Map.of());
         BigDecimal mrr = s.get("mrr") == null ? BigDecimal.ZERO : s.dec("mrr");
         long churned = jdbc.queryForObject("""
@@ -73,10 +73,10 @@ public class TenantAdminService {
         out.put("churnRatePercent", paying + churned == 0 ? BigDecimal.ZERO
                 : BigDecimal.valueOf(churned * 100).divide(BigDecimal.valueOf(paying + churned), 1, java.math.RoundingMode.HALF_UP));
         out.put("revenueLast30Days", one("""
-                SELECT COALESCE(SUM(IF(test_mode, 0, amount)), 0) AS live, COALESCE(SUM(IF(test_mode, amount, 0)), 0) AS test
+                SELECT COALESCE(SUM(CASE WHEN test_mode THEN 0 ELSE amount END), 0) AS live, COALESCE(SUM(CASE WHEN test_mode THEN amount ELSE 0 END), 0) AS test
                   FROM payment_transactions WHERE status = 'SUCCESS' AND verified_at >= :since""", map("since", monthAgo)));
         out.put("growth", q("""
-                SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, COUNT(*) AS new_tenants FROM tenants
+                SELECT to_char(created_at, 'YYYY-MM') AS month, COUNT(*) AS new_tenants FROM tenants
                  WHERE created_at >= :since GROUP BY month ORDER BY month""", map("since", now.minus(Duration.ofDays(365)))));
         out.put("recentPayments", payments("SUCCESS", 8));
         out.put("failedPayments", payments("FAILED", 8));
@@ -105,7 +105,7 @@ public class TenantAdminService {
         int s = Math.min(Math.max(size, 1), 100);
         String where = """
                 FROM payment_transactions pt JOIN tenants t ON t.id = pt.tenant_id JOIN subscription_invoices i ON i.tenant_id = pt.tenant_id AND i.id = pt.invoice_id
-                WHERE (:status = '' OR pt.status = :status) AND (:q = '' OR pt.reference LIKE :like OR t.name LIKE :like)""";
+                WHERE (:status = '' OR pt.status = :status) AND (:q = '' OR pt.reference ILIKE :like OR t.name ILIKE :like)""";
         Map<String, Object> p = map("status", nz(status), "q", nz(q), "like", "%" + nz(q) + "%", "limit", s, "offset", Math.max(page, 0) * s);
         long total = jdbc.queryForObject("SELECT COUNT(*) " + where, SqlRows.bind(p), Long.class);
         return new PageResult(q("""
@@ -128,7 +128,7 @@ public class TenantAdminService {
         String where = """
                 FROM tenants t LEFT JOIN organisations o ON o.tenant_id = t.id LEFT JOIN subscriptions s ON s.tenant_id = t.id
                 LEFT JOIN subscription_plans p ON p.id = s.plan_id
-                WHERE (:q = '' OR t.name LIKE :like OR o.email LIKE :like OR o.phone LIKE :like OR CAST(t.id AS CHAR) = :q)
+                WHERE (:q = '' OR t.name ILIKE :like OR o.email ILIKE :like OR o.phone ILIKE :like OR CAST(t.id AS TEXT) = :q)
                   AND (:status = '' OR t.status = :status OR s.status = :status OR (:status = 'LIFETIME' AND s.billing_cycle = 'LIFETIME'))""";
         Map<String, Object> p = map("q", nz(q), "like", "%" + nz(q) + "%", "status", nz(status), "limit", s, "offset", Math.max(page, 0) * s);
         long total = jdbc.queryForObject("SELECT COUNT(*) " + where, SqlRows.bind(p), Long.class);
@@ -147,9 +147,9 @@ public class TenantAdminService {
         requireTenant(tenantId);
         List<Row> users = q("""
                 SELECT u.id, u.full_name, u.email, u.phone, u.status, u.is_owner AS owner, u.all_branches, u.last_login_at, u.created_at,
-                       (SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ', ') FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+                       (SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
                          WHERE ur.tenant_id = u.tenant_id AND ur.user_id = u.id) AS roles,
-                       (SELECT GROUP_CONCAT(b.name ORDER BY b.name SEPARATOR ', ') FROM user_branches ub JOIN branches b ON b.tenant_id = ub.tenant_id AND b.id = ub.branch_id
+                       (SELECT string_agg(b.name, ', ' ORDER BY b.name) FROM user_branches ub JOIN branches b ON b.tenant_id = ub.tenant_id AND b.id = ub.branch_id
                          WHERE ub.tenant_id = u.tenant_id AND ub.user_id = u.id) AS branches
                   FROM users u WHERE u.tenant_id = :t ORDER BY u.is_owner DESC, u.full_name""", map("t", tenantId));
         return users;
@@ -174,7 +174,7 @@ public class TenantAdminService {
                 jdbc.update("UPDATE users SET is_owner = TRUE, all_branches = TRUE, updated_at = :now WHERE tenant_id = :t AND id = :u",
                         SqlRows.bind(map("now", Clock.now(), "t", tenantId, "u", userId)));
                 if (ownerRole != null) {
-                    jdbc.update("INSERT IGNORE INTO user_roles (tenant_id, user_id, role_id) VALUES (:t, :u, :r)", SqlRows.bind(map("t", tenantId, "u", userId, "r", ownerRole)));
+                    jdbc.update("INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (:t, :u, :r) ON CONFLICT DO NOTHING", SqlRows.bind(map("t", tenantId, "u", userId, "r", ownerRole)));
                 }
             } else {
                 long others = all.stream().filter(x -> x.lng("id") != userId && x.bool("isOwner") && !"DISABLED".equals(x.str("status"))).count();
@@ -243,7 +243,7 @@ public class TenantAdminService {
         requireTenant(id);
         tx.executeWithoutResult(s -> {
             int n = jdbc.update("""
-                    UPDATE tenants SET status = :to, status_reason = :r, suspended_at = IF(:to = 'SUSPENDED', :now, NULL), updated_at = :now
+                    UPDATE tenants SET status = :to, status_reason = :r, suspended_at = CASE WHEN :to = 'SUSPENDED' THEN :now ELSE NULL END, updated_at = :now
                      WHERE id = :id AND status = :from""", SqlRows.bind(map("to", suspend ? "SUSPENDED" : "ACTIVE", "from", suspend ? "ACTIVE" : "SUSPENDED",
                     "r", reason, "now", Clock.now(), "id", id)));
             if (n != 1) throw ApiException.conflict("STATUS_UNCHANGED", suspend ? "That business is not active." : "That business is not suspended.");

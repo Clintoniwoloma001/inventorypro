@@ -43,11 +43,11 @@ public class NotificationService {
                        COALESCE(p.push, p.in_app, :inApp) AS push
                   FROM users u
                   LEFT JOIN notification_preferences p ON p.tenant_id = u.tenant_id AND p.user_id = u.id AND p.event_type = :event
-                 WHERE u.tenant_id = :tenantId AND u.status = 'ACTIVE' AND (:except IS NULL OR u.id <> :except)
+                 WHERE u.tenant_id = :tenantId AND u.status = 'ACTIVE' AND (CAST(:except AS bigint) IS NULL OR u.id <> :except)
                    AND (u.is_owner OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp
                           ON rp.tenant_id = ur.tenant_id AND rp.role_id = ur.role_id
                          WHERE ur.tenant_id = u.tenant_id AND ur.user_id = u.id AND rp.permission_code = :perm))
-                   AND (:branch IS NULL OR u.is_owner OR u.all_branches OR EXISTS (
+                   AND (CAST(:branch AS bigint) IS NULL OR u.is_owner OR u.all_branches OR EXISTS (
                          SELECT 1 FROM user_branches b WHERE b.tenant_id = u.tenant_id AND b.user_id = u.id AND b.branch_id = :branch))""",
                 map("inApp", event.inAppDefault, "email", event.emailDefault, "event", event, "perm", event.permission, "branch", branchId, "except", exceptUser));
         var message = new NotificationChannel.Message(event, severity, title, body, link, dedupeKey);
@@ -65,7 +65,7 @@ public class NotificationService {
 
     @Transactional
     public void markRead(Long id) {
-        db.update("UPDATE notifications SET read_at = :now, push_due_at = NULL WHERE tenant_id = :tenantId AND user_id = :u AND read_at IS NULL AND (:id IS NULL OR id = :id)",
+        db.update("UPDATE notifications SET read_at = :now, push_due_at = NULL WHERE tenant_id = :tenantId AND user_id = :u AND read_at IS NULL AND (CAST(:id AS bigint) IS NULL OR id = :id)",
                 map("now", Clock.now(), "u", Principals.userIdOrNull(), "id", id));
     }
 
@@ -88,7 +88,7 @@ public class NotificationService {
     public void savePreference(NotificationEvent event, boolean inApp, boolean email, Boolean push) {
         db.update("""
                 INSERT INTO notification_preferences (tenant_id, user_id, event_type, in_app, email, push) VALUES (:tenantId, :u, :e, :i, :m, :p)
-                ON DUPLICATE KEY UPDATE in_app = :i, email = :m, push = :p""",
+                ON CONFLICT (tenant_id, user_id, event_type) DO UPDATE SET in_app = :i, email = :m, push = :p""",
                 map("u", Principals.userIdOrNull(), "e", event, "i", inApp, "m", email, "p", push));
     }
 }

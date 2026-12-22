@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { Barcode, Download, FolderPlus, ImageDown, Pencil, Plus, Printer, Tags, Wand2 } from "lucide-react";
+import { Barcode, Download, FolderPlus, ImageDown, Pencil, Plus, Printer, Tags, Upload, Wand2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BarcodeView, Pager, SearchBox, Table, Th, useCan, useDebounced, useToast } from "../../components/kit";
+import { ImportDialog } from "../../components/ImportDialog";
+import { BarcodeView, Pager, SearchBox, Table, Th, useCan, useDebounced, useToast, useWarehouse } from "../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Spinner, Toggle, statusTone } from "../../components/ui";
 import { api, errorMessage, get, post, put } from "../../lib/api";
 import { downloadLabelPng, downloadLabelSvg, encodable, labelSvg, type LabelData } from "../../lib/barcode";
@@ -40,6 +41,8 @@ export function Inventory() {
   const [labelFor, setLabelFor] = useState<Product | null>(null);
   const [bulk, setBulk] = useState(false);
   const [cats, setCats] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [store, , stores] = useWarehouse();
   const term = useDebounced(q, 250);
   const refs = useCatalogRefs();
   const manage = can("products.manage");
@@ -73,6 +76,7 @@ export function Inventory() {
         actions={<>
           {manage && <Button variant="secondary" onClick={() => setCats(true)}><FolderPlus className="size-4" />Categories</Button>}
           {manage && <Button variant="secondary" onClick={() => missing.mutate()} loading={missing.isPending}><Wand2 className="size-4" />Fill missing barcodes</Button>}
+          {manage && <Button variant="secondary" onClick={() => setImporting(true)}><Upload className="size-4" />Import list</Button>}
           {manage && <Button onClick={() => setEditing("new")}><Plus className="size-4" />Add product</Button>}
         </>} />
 
@@ -136,6 +140,7 @@ export function Inventory() {
         {list.data && <Pager page={page} size={SIZE} total={list.data.total} onChange={setPage} />}
       </Card>
 
+      {importing && <ImportDialog base="/api/catalog/import" stores={stores} storeId={store?.id} onClose={() => setImporting(false)} onDone={() => qc.invalidateQueries()} />}
       {editing && <ProductDialog product={editing === "new" ? null : editing} onClose={() => { setEditing(null); if (params.get("new")) setParams({}); }}
         onSaved={(p, created) => { setEditing(null); qc.invalidateQueries({ queryKey: ["products"] }); if (created) setLabelFor(p); }} />}
       <LabelDialog product={labelFor} onClose={() => setLabelFor(null)} />

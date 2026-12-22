@@ -41,8 +41,8 @@ public class WebhookService {
         String key = id.isEmpty() ? Tokens.sha256(body) : type + ":" + id;
 
         jdbc.update("""
-                INSERT IGNORE INTO payment_webhook_events (provider, event_key, event_type, reference, payload, status, received_at)
-                VALUES (:p, :k, :t, :r, :b, 'RECEIVED', :now)""",
+                INSERT INTO payment_webhook_events (provider, event_key, event_type, reference, payload, status, received_at)
+                VALUES (:p, :k, :t, :r, :b, 'RECEIVED', :now) ON CONFLICT DO NOTHING""",
                 SqlRows.bind(map("p", gateway.name(), "k", key, "t", type, "r", reference, "b", new String(body, StandardCharsets.UTF_8), "now", Clock.now())));
         Row stored = jdbc.query("SELECT id, status FROM payment_webhook_events WHERE provider = :p AND event_key = :k",
                 Map.of("p", gateway.name(), "k", key), SqlRows.MAPPER).getFirst();

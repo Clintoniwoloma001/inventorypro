@@ -54,11 +54,11 @@ public class PartyService {
     @Transactional(readOnly = true)
     public PageResult customers(String q, String status, boolean owing, int page, int size) {
         String like = q == null || q.isBlank() ? null : "%" + q.trim() + "%";
-        String balance = "COALESCE((SELECT SUM(IF(o.side = 'CHARGE', o.open_amount, -o.open_amount)) FROM open_items o WHERE o.tenant_id = c.tenant_id AND o.customer_id = c.id), 0)";
+        String balance = "COALESCE((SELECT SUM(CASE WHEN o.side = 'CHARGE' THEN o.open_amount ELSE -o.open_amount END) FROM open_items o WHERE o.tenant_id = c.tenant_id AND o.customer_id = c.id), 0)";
         String where = """
                 FROM customers c LEFT JOIN customer_categories cc ON cc.tenant_id = c.tenant_id AND cc.id = c.category_id
-                 WHERE c.tenant_id = :tenantId AND (:like IS NULL OR c.name LIKE :like OR c.code LIKE :like OR c.phone LIKE :like OR c.email LIKE :like)
-                   AND (:status IS NULL OR c.status = :status)""" + (owing ? " AND " + balance + " > 0" : "");
+                 WHERE c.tenant_id = :tenantId AND (CAST(:like AS text) IS NULL OR c.name ILIKE :like OR c.code ILIKE :like OR c.phone ILIKE :like OR c.email ILIKE :like)
+                   AND (CAST(:status AS text) IS NULL OR c.status = :status)""" + (owing ? " AND " + balance + " > 0" : "");
         PageResult r = db.page("""
                 c.id, c.code, c.name, c.category_id, cc.name AS category_name, cc.price_tier, c.contact_person, c.email, c.phone, c.address_line, c.city, c.state,
                 c.tax_identification_number, c.credit_limit, c.payment_terms_days, c.status, c.notes, c.created_at,
@@ -77,7 +77,7 @@ public class PartyService {
                 SELECT c.*, cc.name AS category_name, cc.price_tier FROM customers c LEFT JOIN customer_categories cc ON cc.tenant_id = c.tenant_id AND cc.id = c.category_id
                  WHERE c.tenant_id = :tenantId AND c.id = :id""", map("id", id));
         if (Principals.can("customers.balances")) {
-            c.with("balance", db.decimal("SELECT COALESCE(SUM(IF(side = 'CHARGE', open_amount, -open_amount)), 0) FROM open_items WHERE tenant_id = :tenantId AND customer_id = :id", map("id", id)));
+            c.with("balance", db.decimal("SELECT COALESCE(SUM(CASE WHEN side = 'CHARGE' THEN open_amount ELSE -open_amount END), 0) FROM open_items WHERE tenant_id = :tenantId AND customer_id = :id", map("id", id)));
             c.with("openItems", db.list("""
                     SELECT id, side, doc_type, doc_id, doc_number, doc_date, due_date, amount, open_amount, memo, due_date < :today AND side = 'CHARGE' AS overdue
                       FROM open_items WHERE tenant_id = :tenantId AND customer_id = :id AND open_amount > 0 ORDER BY due_date, id""", map("id", id, "today", settings.today())));
@@ -139,11 +139,11 @@ public class PartyService {
         PageResult r = db.page("""
                 s.id, s.code, s.name, s.contact_person, s.email, s.phone, s.address_line, s.city, s.state, s.tax_identification_number, s.vat_registered,
                 s.payment_terms_days, s.bank_name, s.bank_account_name, s.bank_account_number, s.status, s.notes, s.created_at,
-                COALESCE((SELECT SUM(IF(o.side = 'CHARGE', o.open_amount, -o.open_amount)) FROM open_items o WHERE o.tenant_id = s.tenant_id AND o.supplier_id = s.id), 0) AS balance,
+                COALESCE((SELECT SUM(CASE WHEN o.side = 'CHARGE' THEN o.open_amount ELSE -o.open_amount END) FROM open_items o WHERE o.tenant_id = s.tenant_id AND o.supplier_id = s.id), 0) AS balance,
                 COALESCE((SELECT SUM(o.open_amount) FROM open_items o WHERE o.tenant_id = s.tenant_id AND o.supplier_id = s.id AND o.side = 'CHARGE' AND o.due_date <= :soon), 0) AS due_soon,
                 (SELECT COUNT(*) FROM purchase_orders po WHERE po.tenant_id = s.tenant_id AND po.supplier_id = s.id AND po.status IN ('DRAFT','APPROVED','PARTIALLY_RECEIVED')) AS open_orders""", """
-                FROM suppliers s WHERE s.tenant_id = :tenantId AND (:like IS NULL OR s.name LIKE :like OR s.code LIKE :like OR s.phone LIKE :like OR s.email LIKE :like)
-                   AND (:status IS NULL OR s.status = :status)""", "s.name",
+                FROM suppliers s WHERE s.tenant_id = :tenantId AND (CAST(:like AS text) IS NULL OR s.name ILIKE :like OR s.code ILIKE :like OR s.phone ILIKE :like OR s.email ILIKE :like)
+                   AND (CAST(:status AS text) IS NULL OR s.status = :status)""", "s.name",
                 map("like", like, "status", blank(status) ? null : status, "soon", settings.today().plusDays(7)), page, size);
         return r;
     }
@@ -151,7 +151,7 @@ public class PartyService {
     @Transactional(readOnly = true)
     public Row supplier(long id) {
         Row s = db.require("Supplier", "SELECT * FROM suppliers WHERE tenant_id = :tenantId AND id = :id", map("id", id));
-        s.with("balance", db.decimal("SELECT COALESCE(SUM(IF(side = 'CHARGE', open_amount, -open_amount)), 0) FROM open_items WHERE tenant_id = :tenantId AND supplier_id = :id", map("id", id)));
+        s.with("balance", db.decimal("SELECT COALESCE(SUM(CASE WHEN side = 'CHARGE' THEN open_amount ELSE -open_amount END), 0) FROM open_items WHERE tenant_id = :tenantId AND supplier_id = :id", map("id", id)));
         s.with("openItems", db.list("""
                 SELECT id, side, doc_type, doc_id, doc_number, doc_date, due_date, amount, open_amount, memo, due_date < :today AND side = 'CHARGE' AS overdue
                   FROM open_items WHERE tenant_id = :tenantId AND supplier_id = :id AND open_amount > 0 ORDER BY due_date, id""", map("id", id, "today", settings.today())));

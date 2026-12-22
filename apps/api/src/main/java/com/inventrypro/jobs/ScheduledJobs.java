@@ -7,6 +7,7 @@ import com.inventrypro.common.Clock;
 import com.inventrypro.common.JobLock;
 import com.inventrypro.notification.EmailOutbox;
 import com.inventrypro.tenancy.TenantContext;
+import com.inventrypro.whatsapp.WhatsAppService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -18,7 +19,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-/** Background work. Each job holds a MySQL named lock, so running several API instances is safe. */
+/** Background work. Each job holds a PostgreSQL advisory lock, so running several API instances is safe. */
 @Component
 @ConditionalOnProperty(name = "app.jobs-enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
@@ -30,6 +31,7 @@ public class ScheduledJobs {
     private final NamedParameterJdbcTemplate jdbc;
     private final AlertService alerts;
     private final PushService pushes;
+    private final WhatsAppService whatsapp;
 
     /** Trials ending, renewals, grace periods and expiry. Lifetime subscriptions are skipped. */
     @Scheduled(initialDelayString = "PT1M", fixedDelayString = "${app.jobs.subscription-interval:PT15M}")
@@ -81,5 +83,21 @@ public class ScheduledJobs {
     @Scheduled(initialDelayString = "PT20S", fixedDelayString = "${app.jobs.email-interval:PT30S}")
     public void email() {
         lock.run("email-outbox", outbox::sendDue);
+    }
+
+    /** Bulk WhatsApp messages keep going while nobody has the screen open, each spaced by the business's delay. */
+    @Scheduled(initialDelayString = "PT30S", fixedDelayString = "${app.jobs.whatsapp-interval:PT5S}")
+    public void whatsapp() {
+        lock.run("whatsapp-bulk", () -> {
+            List<Map<String, Object>> due = jdbc.queryForList(WhatsAppService.DUE_CAMPAIGNS, Map.of("now", java.time.LocalDateTime.ofInstant(Clock.now(), java.time.ZoneOffset.UTC)));
+            for (Map<String, Object> c : due) {
+                long tenant = ((Number) c.get("tenant_id")).longValue(), id = ((Number) c.get("id")).longValue();
+                try {
+                    TenantContext.runAs(tenant, () -> whatsapp.sendNext(id));
+                } catch (RuntimeException e) {
+                    log.error("WhatsApp bulk send failed for campaign {} of tenant {}", id, tenant, e);
+                }
+            }
+        });
     }
 }

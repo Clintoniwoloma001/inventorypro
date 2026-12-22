@@ -105,8 +105,8 @@ public class ProvisioningService {
 
         // The id is drawn first, in its own transaction, because Hibernate binds the tenant when the session opens.
         long tenantId = tx.execute(s -> {
-            jdbc.update("UPDATE platform_sequences SET next_value = LAST_INSERT_ID(next_value) + 1 WHERE name = 'TENANT'", Map.of());
-            return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Map.of(), Long.class);
+            return jdbc.queryForObject("UPDATE platform_sequences SET next_value = next_value + 1 WHERE name = 'TENANT' RETURNING next_value - 1",
+                    Map.of(), Long.class);
         });
         return TenantContext.callAs(tenantId, () -> tx.execute(s -> build(tenantId, r, email, invite, plan, createdVia)));
     }

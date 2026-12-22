@@ -15,6 +15,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -44,12 +45,14 @@ public class PlatformAuthController {
 
     @PostMapping("/refresh")
     @PublicEndpoint
-    AuthController.TokenResponse refresh(HttpServletRequest req, HttpServletResponse res) {
-        String token = cookies.read(req, AuthCookies.ADMIN).orElseThrow(() -> ApiException.unauthorized("NOT_SIGNED_IN", "Sign in to continue."));
+    ResponseEntity<AuthController.TokenResponse> refresh(HttpServletRequest req, HttpServletResponse res) {
+        // No session cookie means no administrator is signed in on this browser: a normal answer (204), not an error.
+        String token = cookies.read(req, AuthCookies.ADMIN).orElse(null);
+        if (token == null) return ResponseEntity.noContent().build();
         try {
             var s = sessions.refresh(token, AuthPrincipal.Type.PLATFORM_ADMIN);
             if (s.refreshToken() != null) cookies.set(res, AuthCookies.ADMIN, s.refreshToken());
-            return new AuthController.TokenResponse(s.accessToken(), s.expiresInSeconds());
+            return ResponseEntity.ok(new AuthController.TokenResponse(s.accessToken(), s.expiresInSeconds()));
         } catch (ApiException e) {
             cookies.clear(res, AuthCookies.ADMIN);
             throw e;

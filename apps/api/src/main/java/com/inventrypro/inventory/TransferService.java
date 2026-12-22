@@ -121,7 +121,7 @@ public class TransferService {
                   LEFT JOIN stock_balances b ON b.tenant_id = p.tenant_id AND b.product_id = p.id AND b.warehouse_id = :w
                  WHERE p.tenant_id = :tenantId AND p.deleted_at IS NULL AND p.is_stocked AND p.status = 'ACTIVE'
                    AND (b.id IS NOT NULL OR COALESCE(p.warehouse_reorder_level, 0) > 0)
-                   AND (:like IS NULL OR p.name LIKE :like OR p.sku LIKE :like OR p.barcode = :q)
+                   AND (CAST(:like AS text) IS NULL OR p.name ILIKE :like OR p.sku ILIKE :like OR p.barcode = :q)
                  ORDER BY p.name LIMIT 1000""", map("w", warehouseId, "like", like, "q", q == null ? null : q.trim()));
         int low = 0, out = 0;
         BigDecimal units = Money.ZERO, value = Money.ZERO;
@@ -430,9 +430,9 @@ public class TransferService {
                   LEFT JOIN users rq ON rq.tenant_id = t.tenant_id AND rq.id = t.requested_by
                   LEFT JOIN users ds ON ds.tenant_id = t.tenant_id AND ds.id = t.dispatched_by
                   LEFT JOIN users rc ON rc.tenant_id = t.tenant_id AND rc.id = t.received_by
-                 WHERE t.tenant_id = :tenantId AND (:status IS NULL OR t.status = :status) AND (:shop IS NULL OR t.to_warehouse_id = :shop)"""
+                 WHERE t.tenant_id = :tenantId AND (CAST(:status AS text) IS NULL OR t.status = :status) AND (CAST(:shop AS bigint) IS NULL OR t.to_warehouse_id = :shop)"""
                         + (owner ? "" : " AND tw.kind = 'SHOP'") + BranchScope.clause("t.to_branch_id"),
-                "FIELD(t.status, 'REQUESTED', 'IN_TRANSIT', 'RECEIVED', 'CANCELLED'), t.id DESC",
+                "CASE t.status WHEN 'REQUESTED' THEN 1 WHEN 'IN_TRANSIT' THEN 2 WHEN 'RECEIVED' THEN 3 WHEN 'CANCELLED' THEN 4 ELSE 5 END, t.id DESC",
                 BranchScope.params(map("status", status == null || status.isBlank() ? null : status, "shop", shopId)), page, size);
         if (!Principals.can("products.view_cost")) r.items().forEach(TransferService::hideValues);
         return r;

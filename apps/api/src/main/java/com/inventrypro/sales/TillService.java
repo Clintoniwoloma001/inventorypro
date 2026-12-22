@@ -100,7 +100,7 @@ public class TillService {
         Row t = db.require("Till", """
                 SELECT t.id, t.branch_id, t.user_id, t.status, t.opened_at, t.opening_float, u.full_name FROM till_sessions t
                   JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
-                 WHERE t.tenant_id = :tenantId AND t.id = :id FOR UPDATE""", map("id", id));
+                 WHERE t.tenant_id = :tenantId AND t.id = :id FOR UPDATE OF t""", map("id", id));
         Principals.requireBranch(t.lng("branchId"));
         boolean mine = Objects.equals(t.lng("userId"), Principals.userIdOrNull());
         if (!mine && !Principals.can("sales.view_all")) throw ApiException.forbidden("NOT_PERMITTED", "Only a manager can close someone else's till.");
@@ -144,9 +144,9 @@ public class TillService {
         Instant end = t.instant("closedAt") == null ? Clock.now() : t.instant("closedAt");
         Map<String, Object> p = map("u", t.lng("userId"), "b", t.lng("branchId"), "from", t.instant("openedAt"), "to", end);
         Row in = db.require("Cash", """
-                SELECT COALESCE(SUM(IF(y.kind = 'SALE_TENDER' AND y.status = 'POSTED', y.amount, 0)), 0) AS sales,
-                       COALESCE(SUM(IF(y.kind <> 'SALE_TENDER' AND y.status = 'POSTED', y.amount, 0)), 0) AS received,
-                       COALESCE(SUM(IF(y.kind = 'SALE_TENDER' AND y.status = 'REVERSED', y.amount, 0)), 0) AS cancelled
+                SELECT COALESCE(SUM(CASE WHEN y.kind = 'SALE_TENDER' AND y.status = 'POSTED' THEN y.amount ELSE 0 END), 0) AS sales,
+                       COALESCE(SUM(CASE WHEN y.kind <> 'SALE_TENDER' AND y.status = 'POSTED' THEN y.amount ELSE 0 END), 0) AS received,
+                       COALESCE(SUM(CASE WHEN y.kind = 'SALE_TENDER' AND y.status = 'REVERSED' THEN y.amount ELSE 0 END), 0) AS cancelled
                   FROM payments y WHERE y.tenant_id = :tenantId AND y.direction = 'IN' AND y.method = 'CASH' AND y.created_by = :u
                    AND y.branch_id = :b AND y.created_at >= :from AND y.created_at <= :to""", p);
         BigDecimal out = db.decimal("""
@@ -171,8 +171,8 @@ public class TillService {
                 FROM till_sessions t JOIN branches b ON b.tenant_id = t.tenant_id AND b.id = t.branch_id
                   JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
                   LEFT JOIN users c ON c.tenant_id = t.tenant_id AND c.id = t.closed_by
-                 WHERE t.tenant_id = :tenantId AND (t.status = 'OPEN' OR (t.opened_at < DATE_ADD(:to, INTERVAL 1 DAY) AND COALESCE(t.closed_at, t.opened_at) >= :from))
-                   AND (:b IS NULL OR t.branch_id = :b) AND (:u IS NULL OR t.user_id = :u) AND (:status IS NULL OR t.status = :status)
+                 WHERE t.tenant_id = :tenantId AND (t.status = 'OPEN' OR (t.opened_at < (CAST(:to AS date) + 1) AND COALESCE(t.closed_at, t.opened_at) >= :from))
+                   AND (CAST(:b AS bigint) IS NULL OR t.branch_id = :b) AND (CAST(:u AS bigint) IS NULL OR t.user_id = :u) AND (CAST(:status AS text) IS NULL OR t.status = :status)
                    AND (:all OR t.user_id = :me)""" + BranchScope.clause("t.branch_id"),
                 "t.status = 'OPEN' DESC, t.opened_at DESC",
                 BranchScope.params(map("from", from, "to", to, "b", branchId, "u", userId, "status", status, "all", all, "me", me)), page, size);

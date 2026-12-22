@@ -12,6 +12,8 @@ app:
     sandbox-enabled: true
   mail:
     enabled: false
+  whatsapp:
+    allow-private-hosts: true
 logging:
   level:
     com.inventrypro: INFO

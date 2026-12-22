@@ -80,10 +80,10 @@ public class GlobalExceptionHandler {
     ResponseEntity<ErrorBody> integrity(DataIntegrityViolationException e) {
         String cause = String.valueOf(e.getMostSpecificCause().getMessage());
         log.warn("Integrity violation: {}", cause);
-        if (cause.contains("Duplicate entry")) {
+        if (cause.contains("duplicate key value")) {
             return body(HttpStatus.CONFLICT, "DUPLICATE", "A record with the same details already exists.", Map.of(), Map.of());
         }
-        if (cause.contains("foreign key constraint fails")) {
+        if (cause.contains("foreign key constraint")) {
             return body(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_REFERENCE",
                     "A linked record does not exist or is still in use.", Map.of(), Map.of());
         }

@@ -318,8 +318,8 @@ public class PurchaseService {
                 FROM purchase_orders o JOIN suppliers s ON s.tenant_id = o.tenant_id AND s.id = o.supplier_id
                   JOIN warehouses w ON w.tenant_id = o.tenant_id AND w.id = o.warehouse_id
                   LEFT JOIN users u ON u.tenant_id = o.tenant_id AND u.id = o.created_by
-                 WHERE o.tenant_id = :tenantId AND (:like IS NULL OR o.order_no LIKE :like OR s.name LIKE :like)
-                   AND (:status IS NULL OR o.status = :status) AND (:sup IS NULL OR o.supplier_id = :sup)""" + BranchScope.clause("o.branch_id")
+                 WHERE o.tenant_id = :tenantId AND (CAST(:like AS text) IS NULL OR o.order_no ILIKE :like OR s.name ILIKE :like)
+                   AND (CAST(:status AS text) IS NULL OR o.status = :status) AND (CAST(:sup AS bigint) IS NULL OR o.supplier_id = :sup)""" + BranchScope.clause("o.branch_id")
                         + com.inventrypro.inventory.Locations.visible("w"),
                 "o.id DESC", BranchScope.params(map("like", like, "status", status == null || status.isBlank() ? null : status, "sup", supplierId, "today", settings.today())), page, size);
     }

@@ -60,17 +60,14 @@ public class DocumentController {
     @GetMapping("/document-settings/letterhead/{fileId}")
     @Can("org.manage")
     ResponseEntity<byte[]> letterhead(@PathVariable long fileId) {
-        byte[] bytes = settings.letterheadBytes(fileId);
-        String type = LetterheadImages.sniff(bytes) == null ? "application/octet-stream" : "jpeg".equals(LetterheadImages.sniff(bytes)) ? "image/jpeg" : "image/png";
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(type))
-                .header("X-Content-Type-Options", "nosniff").body(bytes);
+        return image(settings.letterheadBytes(fileId));
     }
 
     /** A sample invoice, receipt or report with the settings on screen, saved or not. */
     @PostMapping("/documents/sample")
     @Can("org.manage")
     ResponseEntity<byte[]> sample(@Valid @RequestBody SampleRequest r) {
-        return pdf(documents.sample(r.kind(), r.lines() == null ? (r.kind().equals("REPORT") ? 40 : 4) : r.lines(), r.settings()), false);
+        return pdf(documents.sample(r), false);
     }
 
     // ------------------------------------------------------------------ documents
@@ -99,7 +96,14 @@ public class DocumentController {
         return pdf(documents.report(doc), false);
     }
 
-    private static ResponseEntity<byte[]> pdf(DocumentService.Pdf p, boolean download) {
+    /** A stored image, never cached. */
+    public static ResponseEntity<byte[]> image(byte[] bytes) {
+        String type = LetterheadImages.sniff(bytes) == null ? "application/octet-stream" : "jpeg".equals(LetterheadImages.sniff(bytes)) ? "image/jpeg" : "image/png";
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType(type))
+                .header("X-Content-Type-Options", "nosniff").body(bytes);
+    }
+
+    public static ResponseEntity<byte[]> pdf(DocumentService.Pdf p, boolean download) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF).cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.CONTENT_DISPOSITION, (download ? ContentDisposition.attachment() : ContentDisposition.inline()).filename(p.filename()).build().toString())
                 .header("X-Content-Type-Options", "nosniff").body(p.bytes());

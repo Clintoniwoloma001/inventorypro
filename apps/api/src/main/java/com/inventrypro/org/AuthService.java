@@ -58,8 +58,8 @@ public class AuthService {
         if (!encoder.matches(password, u.str("passwordHash"))) {
             TenantContext.runAs(tenant, () -> tx.executeWithoutResult(s -> {
                 jdbc.update("""
-                        UPDATE users SET locked_until = IF(failed_attempts + 1 >= :max, :until, locked_until),
-                               failed_attempts = IF(failed_attempts + 1 >= :max, 0, failed_attempts + 1) WHERE tenant_id = :t AND id = :id""",
+                        UPDATE users SET locked_until = CASE WHEN failed_attempts + 1 >= :max THEN :until ELSE locked_until END,
+                               failed_attempts = CASE WHEN failed_attempts + 1 >= :max THEN 0 ELSE failed_attempts + 1 END WHERE tenant_id = :t AND id = :id""",
                         SqlRows.bind(map("max", MAX_FAILURES, "until", Clock.now().plus(LOCK), "t", tenant, "id", u.lng("id"))));
                 audit.recordFor(u.lng("id"), u.str("fullName"), u.lng("defaultBranchId"), "LOGIN_FAILED", "Failed sign-in for " + u.str("email"));
                 Boolean nowLocked = jdbc.queryForObject("SELECT locked_until IS NOT NULL AND locked_until > :now FROM users WHERE tenant_id = :t AND id = :id",
@@ -134,7 +134,7 @@ public class AuthService {
             Row t = consume(token, "PASSWORD_RESET", "INVITE");
             PasswordPolicy.check(password, t.str("email"));
             jdbc.update("""
-                    UPDATE users SET password_hash = :h, status = IF(status = 'INVITED', 'ACTIVE', status), must_change_password = FALSE,
+                    UPDATE users SET password_hash = :h, status = CASE WHEN status = 'INVITED' THEN 'ACTIVE' ELSE status END, must_change_password = FALSE,
                            failed_attempts = 0, locked_until = NULL, password_changed_at = :now,
                            email_verified_at = COALESCE(email_verified_at, :now), updated_at = :now WHERE tenant_id = :t AND id = :u""",
                     SqlRows.bind(map("h", encoder.encode(password), "now", Clock.now(), "t", t.lng("tenantId"), "u", t.lng("userId"))));

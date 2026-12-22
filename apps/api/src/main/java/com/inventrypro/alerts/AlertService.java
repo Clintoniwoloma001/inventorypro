@@ -98,7 +98,7 @@ public class AlertService {
         }
         if (Principals.can("supplier_payments.create") || Principals.can("suppliers.view")) {
             Row p = db.require("Payables", """
-                    SELECT COUNT(*) AS n, COALESCE(SUM(o.open_amount), 0) AS amount, COALESCE(SUM(o.due_date < :today), 0) AS late FROM open_items o
+                    SELECT COUNT(*) AS n, COALESCE(SUM(o.open_amount), 0) AS amount, COALESCE(COUNT(*) FILTER (WHERE o.due_date < :today), 0) AS late FROM open_items o
                      WHERE o.tenant_id = :tenantId AND o.party_type = 'SUPPLIER' AND o.side = 'CHARGE' AND o.open_amount > 0 AND o.due_date <= :soon""" + BranchScope.clause("o.branch_id"), scope);
             if (p.lng("n") > 0) out.add(alert("SUPPLIER_PAYMENT_DUE", p.dec("late").signum() > 0 ? "CRITICAL" : "WARNING",
                     p.lng("n") + " supplier bill(s) due within 7 days",
@@ -299,8 +299,8 @@ public class AlertService {
                  WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date >= :month""" + scope + " GROUP BY p.id ORDER BY revenue DESC LIMIT 5", p));
         if (Principals.can("inventory.view")) {
             Row st = db.require("Stock", """
-                    SELECT COUNT(*) AS products, COALESCE(SUM(COALESCE(t.qty, 0) <= 0 AND (p.reorder_level > 0 OR t.product_id IS NOT NULL)), 0) AS out_of_stock,
-                           COALESCE(SUM(p.reorder_level > 0 AND t.qty > 0 AND t.qty <= p.reorder_level), 0) AS low_stock, COALESCE(SUM(t.value), 0) AS value
+                    SELECT COUNT(*) AS products, COALESCE(COUNT(*) FILTER (WHERE COALESCE(t.qty, 0) <= 0 AND (p.reorder_level > 0 OR t.product_id IS NOT NULL)), 0) AS out_of_stock,
+                           COALESCE(COUNT(*) FILTER (WHERE p.reorder_level > 0 AND t.qty > 0 AND t.qty <= p.reorder_level), 0) AS low_stock, COALESCE(SUM(t.value), 0) AS value
                       FROM products p LEFT JOIN (SELECT b.product_id, SUM(b.quantity) AS qty, SUM(b.total_value) AS value FROM stock_balances b
                                                    JOIN warehouses w ON w.tenant_id = b.tenant_id AND w.id = b.warehouse_id
                                                   WHERE b.tenant_id = :tenantId""" + BranchScope.clause("w.branch_id") + com.inventrypro.inventory.Locations.shopsOnly("w") + """
@@ -319,14 +319,14 @@ public class AlertService {
         }
         if (financial || Principals.can("customers.balances")) {
             out.put("receivables", db.require("Receivables", """
-                    SELECT COALESCE(SUM(IF(o.side = 'CHARGE', o.open_amount, -o.open_amount)), 0) AS total,
-                           COALESCE(SUM(IF(o.side = 'CHARGE' AND o.due_date < :today, o.open_amount, 0)), 0) AS overdue
+                    SELECT COALESCE(SUM(CASE WHEN o.side = 'CHARGE' THEN o.open_amount ELSE -o.open_amount END), 0) AS total,
+                           COALESCE(SUM(CASE WHEN o.side = 'CHARGE' AND o.due_date < :today THEN o.open_amount ELSE 0 END), 0) AS overdue
                       FROM open_items o WHERE o.tenant_id = :tenantId AND o.party_type = 'CUSTOMER'""" + BranchScope.clause("o.branch_id"), p));
         }
         if (financial || Principals.can("suppliers.view")) {
             out.put("payables", db.require("Payables", """
-                    SELECT COALESCE(SUM(IF(o.side = 'CHARGE', o.open_amount, -o.open_amount)), 0) AS total,
-                           COALESCE(SUM(IF(o.side = 'CHARGE' AND o.due_date <= :soon, o.open_amount, 0)), 0) AS due_soon
+                    SELECT COALESCE(SUM(CASE WHEN o.side = 'CHARGE' THEN o.open_amount ELSE -o.open_amount END), 0) AS total,
+                           COALESCE(SUM(CASE WHEN o.side = 'CHARGE' AND o.due_date <= :soon THEN o.open_amount ELSE 0 END), 0) AS due_soon
                       FROM open_items o WHERE o.tenant_id = :tenantId AND o.party_type = 'SUPPLIER'""" + BranchScope.clause("o.branch_id"), p));
         }
         boolean wholeBusiness = Principals.current().map(AuthPrincipal::allBranches).orElse(true);

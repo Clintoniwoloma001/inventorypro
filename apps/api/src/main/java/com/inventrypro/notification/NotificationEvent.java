@@ -7,6 +7,7 @@ public enum NotificationEvent {
     BATCH_EXPIRY("Batch nearing expiry", "inventory.view", true, true),
     STOCK_ADJUSTED("Stock adjusted or written off", "inventory.adjust", true, false),
     SALE_COMPLETED("Successful sale", "sales.view_all", true, false),
+    ONLINE_ORDER("Online order with a payment receipt", "sales.create", true, true),
     SALE_CANCELLED("Sale cancelled", "sales.view_all", true, true),
     INVOICE_ISSUED("Credit invoice issued", "customers.balances", true, false),
     CUSTOMER_PAYMENT("Customer payment received", "customers.balances", true, false),

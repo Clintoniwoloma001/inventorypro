@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { HandCoins, Pencil, Plus, Send } from "lucide-react";
+import { HandCoins, MessageCircle, Pencil, Plus, Send } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Pager, SearchBox, Table, Th, today, useCan, useDebounced, useToast } from "../../components/kit";
@@ -9,6 +9,7 @@ import { api, errorMessage, get, post, put } from "../../lib/api";
 import { date, money, newKey, titleCase } from "../../lib/format";
 import type { Customer, DocRef, OpenItem, Page, Supplier } from "../../lib/types";
 import { PaymentDialog, useMoneyAccounts } from "./Sales";
+import { WhatsAppCustomerDialog } from "./WhatsApp";
 
 interface CustomerDetail extends Customer {
   openItems?: (OpenItem & { overdue: number })[];
@@ -65,12 +66,14 @@ export function Customers() {
 function CustomerView({ id, onClose, onEdit }: { id: number; onClose: () => void; onEdit: (c: Customer) => void }) {
   const can = useCan();
   const [pay, setPay] = useState(false);
+  const [chat, setChat] = useState(false);
   const c = useQuery({ queryKey: ["customer", id], queryFn: () => get<CustomerDetail>(`/api/customers/${id}`) });
   const d = c.data;
   return (
     <Dialog open onClose={onClose} title={d?.name ?? "Customer"} size="xl"
       footer={d && <>
         {can("customers.manage") && <Button variant="secondary" onClick={() => onEdit(d)}><Pencil className="size-4" />Edit</Button>}
+        {can("whatsapp.send") && d.phone && <Button variant="secondary" onClick={() => setChat(true)}><MessageCircle className="size-4" />WhatsApp</Button>}
         {can("sales.create") && <Link to="/app/sales?new=1"><Button variant="secondary">New invoice</Button></Link>}
         {can("receipts.create") && Number(d.balance) > 0 && <Button onClick={() => setPay(true)}><HandCoins className="size-4" />Receive payment</Button>}
       </>}>
@@ -124,6 +127,7 @@ function CustomerView({ id, onClose, onEdit }: { id: number; onClose: () => void
         </div>
       )}
       {pay && d && <PaymentDialog customerId={d.id} customerName={d.name} balance={Number(d.balance)} onClose={() => setPay(false)} />}
+      {chat && d && <WhatsAppCustomerDialog customer={d} onClose={() => setChat(false)} />}
     </Dialog>
   );
 }

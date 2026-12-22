@@ -14,14 +14,14 @@ public enum RoleTemplate {
             "suppliers.view", "suppliers.manage", "requisitions.create", "requisitions.approve", "purchases.view", "purchases.create",
             "purchases.approve", "purchases.receive", "purchases.invoice", "purchases.return", "supplier_payments.create",
             "accounting.view", "tax.view", "banking.view", "expenses.view", "expenses.create", "reports.sales", "reports.inventory",
-            "reports.procurement", "reports.accounting", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage")),
+            "reports.procurement", "reports.accounting", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage", "whatsapp.send", "whatsapp.bulk")),
     STORE_MANAGER("Store Manager", "Runs a branch: sales, stock, ordering and the activity of the staff in the branches they are given.", List.of(
             "dashboard.view", "dashboard.financial", "products.view", "products.view_cost", "inventory.view", "inventory.movements",
             "inventory.adjust", "inventory.transfer", "inventory.stocktake", "inventory.stocktake_approve", "sales.create", "sales.view_own",
             "sales.view_all", "sales.credit", "sales.discount_override", "sales.negotiate", "sales.cancel", "quotations.manage", "returns.create", "returns.approve",
             "customers.view", "customers.manage", "customers.balances", "receipts.create", "suppliers.view", "requisitions.create",
             "requisitions.approve", "purchases.view", "purchases.create", "purchases.receive", "expenses.view", "expenses.create",
-            "reports.sales", "reports.inventory", "reports.procurement", "audit.view")),
+            "reports.sales", "reports.inventory", "reports.procurement", "audit.view", "whatsapp.send", "whatsapp.bulk")),
     INVENTORY_MANAGER("Inventory Manager", "Looks after products, prices, stock counts, transfers and re-ordering.", List.of(
             "dashboard.view", "products.view", "products.view_cost", "products.manage", "inventory.view", "inventory.movements",
             "inventory.adjust", "inventory.transfer", "inventory.stocktake", "inventory.stocktake_approve", "inventory.import",
@@ -36,10 +36,10 @@ public enum RoleTemplate {
             "reports.procurement", "reports.accounting", "audit.view")),
     SALES_REPRESENTATIVE("Sales Representative", "Sells, quotes and registers customers.", List.of(
             "dashboard.view", "products.view", "inventory.view", "sales.create", "sales.view_own", "sales.negotiate", "quotations.manage",
-            "returns.create", "customers.view", "customers.manage")),
+            "returns.create", "customers.view", "customers.manage", "whatsapp.send")),
     CASHIER("Cashier", "Takes payment at the counter.", List.of(
             "dashboard.view", "products.view", "inventory.view", "sales.create", "sales.view_own", "sales.negotiate", "returns.create",
-            "customers.view", "receipts.create")),
+            "customers.view", "receipts.create", "whatsapp.send")),
     STOREKEEPER("Storekeeper", "Receives, moves and counts stock.", List.of(
             "products.view", "inventory.view", "inventory.movements", "inventory.transfer", "inventory.stocktake", "inventory.import",
             "purchases.view", "purchases.receive", "requisitions.create", "reports.inventory")),

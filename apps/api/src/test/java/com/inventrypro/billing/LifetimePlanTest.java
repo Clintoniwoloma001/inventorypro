@@ -116,7 +116,7 @@ class LifetimePlanTest extends IntegrationTest {
         assertThat(sub.get("plan_code")).isEqualTo("PROFESSIONAL");
         assertThat(sub.get("billing_cycle")).isEqualTo("MONTHLY");
         assertThat(sub.get("status")).isEqualTo("ACTIVE");
-        assertThat(((java.time.LocalDateTime) sub.get("current_period_end"))).isAfter(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).plusDays(6));
+        assertThat(((java.sql.Timestamp) sub.get("current_period_end")).toLocalDateTime()).isAfter(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).plusDays(6));
         assertThat(get("/api/billing", b.token()).body().path("subscription").path("lifetime").asBoolean()).isFalse();
     }
 

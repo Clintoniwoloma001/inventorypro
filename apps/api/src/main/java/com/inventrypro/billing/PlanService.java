@@ -128,6 +128,6 @@ public class PlanService {
     private void entitle(long plan, String key, boolean enabled, Long limit) {
         jdbc.update("""
                 INSERT INTO plan_entitlements (plan_id, entitlement_key, enabled, limit_value) VALUES (:p, :k, :e, :l)
-                ON DUPLICATE KEY UPDATE enabled = :e, limit_value = :l""", map("p", plan, "k", key, "e", enabled, "l", limit));
+                ON CONFLICT (plan_id, entitlement_key) DO UPDATE SET enabled = :e, limit_value = :l""", map("p", plan, "k", key, "e", enabled, "l", limit));
     }
 }

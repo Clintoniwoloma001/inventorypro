@@ -85,7 +85,7 @@ public class PlatformAdminController {
         out.put("application", build.getIfAvailable() == null ? null : build.getIfAvailable().getVersion());
         out.put("email", jdbc.query("SELECT status, COUNT(*) AS count FROM email_outbox GROUP BY status", SqlRows.MAPPER));
         out.put("webhooksFailedLast7Days", jdbc.queryForObject(
-                "SELECT COUNT(*) FROM payment_webhook_events WHERE status = 'FAILED' AND received_at >= UTC_TIMESTAMP(6) - INTERVAL 7 DAY", Map.of(), Long.class));
+                "SELECT COUNT(*) FROM payment_webhook_events WHERE status = 'FAILED' AND received_at >= LOCALTIMESTAMP - INTERVAL '7 days'", Map.of(), Long.class));
         out.put("paystack", Map.of("active", paystackGateway.configured(), "testMode", paystackGateway.testMode()));
         return out;
     }
@@ -275,7 +275,7 @@ public class PlatformAdminController {
     PageResult auditLogs(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
         int s = Math.min(Math.max(size, 1), 200);
         Map<String, Object> p = map("q", q.trim(), "like", "%" + q.trim() + "%", "limit", s, "offset", Math.max(page, 0) * s);
-        String where = " FROM platform_audit_logs l LEFT JOIN tenants t ON t.id = l.tenant_id WHERE (:q = '' OR l.summary LIKE :like OR l.action LIKE :like OR t.name LIKE :like)";
+        String where = " FROM platform_audit_logs l LEFT JOIN tenants t ON t.id = l.tenant_id WHERE (:q = '' OR l.summary ILIKE :like OR l.action ILIKE :like OR t.name ILIKE :like)";
         long total = jdbc.queryForObject("SELECT COUNT(*)" + where, p, Long.class);
         return new PageResult(jdbc.query("SELECT l.id, l.actor_name, l.action, l.tenant_id, t.name AS tenant_name, l.entity_type, l.entity_id, l.summary, l.ip_address, l.created_at"
                 + where + " ORDER BY l.id DESC LIMIT :limit OFFSET :offset", p, SqlRows.MAPPER), total, Math.max(page, 0), s);

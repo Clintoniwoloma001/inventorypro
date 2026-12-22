@@ -27,3 +27,5 @@ apps/web/coverage/
 *.iml
 *.log
 .claude/settings.local.json
+.vercel
+.env*

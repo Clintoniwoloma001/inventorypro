@@ -19,6 +19,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -65,10 +66,12 @@ public class AuthController {
 
     @PostMapping("/refresh")
     @PublicEndpoint
-    TokenResponse refresh(HttpServletRequest req, HttpServletResponse res) {
-        String token = cookies.read(req, AuthCookies.USER).orElseThrow(() -> ApiException.unauthorized("NOT_SIGNED_IN", "Sign in to continue."));
+    ResponseEntity<TokenResponse> refresh(HttpServletRequest req, HttpServletResponse res) {
+        // No session cookie means nobody is signed in on this browser: a normal answer (204), not an error.
+        String token = cookies.read(req, AuthCookies.USER).orElse(null);
+        if (token == null) return ResponseEntity.noContent().build();
         try {
-            return respond(sessions.refresh(token, AuthPrincipal.Type.USER), res);
+            return ResponseEntity.ok(respond(sessions.refresh(token, AuthPrincipal.Type.USER), res));
         } catch (ApiException e) {
             cookies.clear(res, AuthCookies.USER);
             throw e;
@@ -153,7 +156,7 @@ public class AuthController {
         out.put("entitlements", entitlements.summary());
         out.put("announcements", db.list("""
                 SELECT id, title, body, severity FROM platform_announcements
-                 WHERE (tenant_id IS NULL OR tenant_id = :tenantId) AND starts_at <= UTC_TIMESTAMP(6) AND (ends_at IS NULL OR ends_at > UTC_TIMESTAMP(6))
+                 WHERE (tenant_id IS NULL OR tenant_id = :tenantId) AND starts_at <= LOCALTIMESTAMP AND (ends_at IS NULL OR ends_at > LOCALTIMESTAMP)
                  ORDER BY id DESC LIMIT 5"""));
         return out;
     }
@@ -164,7 +167,7 @@ public class AuthController {
         AuthPrincipal p = Principals.require();
         return db.list("""
                 SELECT id, ip_address, user_agent, created_at, last_used_at, id = :cur AS current_session FROM auth_sessions
-                 WHERE tenant_id = :tenantId AND user_id = :u AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(6) ORDER BY last_used_at DESC""",
+                 WHERE tenant_id = :tenantId AND user_id = :u AND revoked_at IS NULL AND expires_at > LOCALTIMESTAMP ORDER BY last_used_at DESC""",
                 map("cur", p.sessionId(), "u", p.userId()));
     }
 

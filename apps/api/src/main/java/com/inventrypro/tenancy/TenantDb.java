@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
  * The only route to hand-written SQL on tenant data.
  *
  * <p>Every statement must reference {@code :tenantId}; the value always comes from {@link TenantContext} and callers
- * cannot supply it. Statements without it are rejected before reaching MySQL. Inserts are stamped automatically.
+ * cannot supply it. Statements without it are rejected before reaching the database. Inserts are stamped automatically.
  */
 @Component
 @RequiredArgsConstructor
@@ -93,7 +93,10 @@ public class TenantDb {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update("INSERT INTO " + table + " (" + cols + ") VALUES (" + vals + ")",
                 new MapSqlParameterSource(SqlRows.bind(all)), keys);
-        return keys.getKeyList().isEmpty() ? 0 : keys.getKey().longValue();
+        // PostgreSQL returns the whole inserted row as "generated keys"; tables without an id column give 0.
+        if (keys.getKeyList().isEmpty()) return 0;
+        Object id = keys.getKeyList().getFirst().get("id");
+        return id instanceof Number n ? n.longValue() : 0;
     }
 
     /** Insert for business documents, adding created_by / created_at / updated_at. */

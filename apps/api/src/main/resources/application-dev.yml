@@ -8,6 +8,8 @@ app:
     sandbox-enabled: ${APP_PAYMENTS_SANDBOX_ENABLED:true}
   mail:
     enabled: ${MAIL_ENABLED:true}
+  whatsapp:
+    allow-private-hosts: ${WHATSAPP_ALLOW_PRIVATE_HOSTS:true}
 logging:
   level:
     com.inventrypro: ${LOG_LEVEL:DEBUG}

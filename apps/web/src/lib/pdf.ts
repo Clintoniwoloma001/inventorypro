@@ -1,4 +1,4 @@
-import { apiFile } from "./api";
+import { apiFile, type Realm } from "./api";
 
 /**
  * Business documents are PDFs made by the server with the business's paper size, margins and letterhead. Printing and
@@ -17,7 +17,7 @@ export interface DocBlock {
 /** A report or statement laid out on screen; the server adds the business heading and letterhead. */
 export interface DocSpec { kind: DocKind; title: string; subtitle?: string; reference?: string; orientation?: "PORTRAIT" | "LANDSCAPE"; blocks: DocBlock[] }
 
-export interface PdfSource { method: "GET" | "POST"; path: string; body?: unknown; filename: string }
+export interface PdfSource { method: "GET" | "POST"; path: string; body?: unknown; filename: string; realm?: Realm }
 
 /** A document the server builds from a record (receipt, invoice, purchase order, transfer note). */
 export const recordPdf = (path: string, filename: string): PdfSource => ({ method: "GET", path, filename });
@@ -28,7 +28,7 @@ type Source = PdfSource | Promise<PdfSource>;
 
 async function load(source: Source) {
   const src = await source;
-  const r = await apiFile(src.method, src.path, { body: src.body });
+  const r = await apiFile(src.method, src.path, { body: src.body, realm: src.realm });
   return { blob: r.blob, filename: r.filename ?? src.filename };
 }
 

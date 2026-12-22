@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import {
-  BarChart3, Bell, BookOpenCheck, Boxes, Settings as SettingsIcon, Building2, History, CreditCard, LayoutDashboard, LogOut, Menu, Package, ReceiptText, ScanBarcode, ShoppingCart, Truck, Users, Warehouse, X,
+  BarChart3, Bell, BookOpenCheck, Boxes, Settings as SettingsIcon, Building2, History, CreditCard, LayoutDashboard, LogOut, Menu, MessageCircle, Package, ReceiptText, ScanBarcode, ShoppingBag, ShoppingCart, Truck, Users, Warehouse, X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
@@ -28,7 +28,9 @@ const SECTIONS: { title?: string; items: Item[] }[] = [
     items: [
       { to: "/app/pos", label: "Point of sale", icon: ScanBarcode, any: ["sales.create"] },
       { to: "/app/sales", label: "Sales & invoices", icon: ReceiptText, any: ["sales.view_own", "sales.view_all"] },
+      { to: "/app/orders", label: "Online orders", icon: ShoppingBag, any: ["sales.create", "sales.view_all"] },
       { to: "/app/customers", label: "Customers", icon: Users, any: ["customers.view"] },
+      { to: "/app/whatsapp", label: "WhatsApp", icon: MessageCircle, any: ["whatsapp.send", "whatsapp.bulk"] },
     ],
   },
   {

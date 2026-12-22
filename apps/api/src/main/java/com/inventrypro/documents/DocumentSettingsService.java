@@ -135,9 +135,9 @@ public class DocumentSettingsService {
         }
     }
 
-    private String write(Object o) {
+    private Object write(Object o) {
         try {
-            return json.writeValueAsString(o);
+            return com.inventrypro.common.SqlRows.jsonb(json.writeValueAsString(o));
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }

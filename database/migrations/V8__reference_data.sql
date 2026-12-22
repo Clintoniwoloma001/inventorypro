@@ -68,9 +68,9 @@ INSERT INTO permissions (code, module, description, sort_order) VALUES
  ('support.manage',            'Settings',    'Contact support and approve support access', 135);
 
 INSERT INTO subscription_plans (code, name, description, monthly_price, annual_price, currency, trial_days, is_public, status, sort_order, created_at, updated_at) VALUES
- ('STARTER',      'Starter',      'For a single shop getting off paper.',                                     19900.00, 199000.00, 'NGN', 14, TRUE, 'ACTIVE', 10, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
- ('PROFESSIONAL', 'Professional', 'For growing traders who need full books and more than one location.',      39900.00, 399000.00, 'NGN', 14, TRUE, 'ACTIVE', 20, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
- ('BUSINESS',     'Business',     'For multi-branch businesses that need deeper reporting and control.',      79900.00, 799000.00, 'NGN', 14, TRUE, 'ACTIVE', 30, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6));
+ ('STARTER',      'Starter',      'For a single shop getting off paper.',                                     19900.00, 199000.00, 'NGN', 14, TRUE, 'ACTIVE', 10, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC')),
+ ('PROFESSIONAL', 'Professional', 'For growing traders who need full books and more than one location.',      39900.00, 399000.00, 'NGN', 14, TRUE, 'ACTIVE', 20, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC')),
+ ('BUSINESS',     'Business',     'For multi-branch businesses that need deeper reporting and control.',      79900.00, 799000.00, 'NGN', 14, TRUE, 'ACTIVE', 30, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC'));
 
 INSERT INTO plan_entitlements (plan_id, entitlement_key, enabled, limit_value)
 SELECT p.id, e.k, e.enabled, e.lim
@@ -94,10 +94,10 @@ SELECT p.id, e.k, e.enabled, e.lim
   ) e ON e.code = p.code;
 
 INSERT INTO platform_settings (setting_key, setting_value, description, updated_at) VALUES
- ('billing.grace_days',            '7',   'Days a tenant keeps full access after a missed renewal', UTC_TIMESTAMP(6)),
- ('billing.renewal_notice_days',   '7',   'Days before period end that the renewal invoice is issued', UTC_TIMESTAMP(6)),
- ('billing.reminder_days',         '7,3,1', 'Days before expiry on which renewal reminders are sent', UTC_TIMESTAMP(6)),
- ('brand.support_email',           'support@inventrypro.example', 'Support address shown to tenants', UTC_TIMESTAMP(6)),
- ('brand.support_phone',           '',    'Support phone shown to tenants', UTC_TIMESTAMP(6)),
- ('email.sender_name',             'InventryPro', 'Display name on outgoing email', UTC_TIMESTAMP(6)),
- ('registration.enabled',          'true', 'Allow self-service business registration', UTC_TIMESTAMP(6));
+ ('billing.grace_days',            '7',   'Days a tenant keeps full access after a missed renewal', (now() AT TIME ZONE 'UTC')),
+ ('billing.renewal_notice_days',   '7',   'Days before period end that the renewal invoice is issued', (now() AT TIME ZONE 'UTC')),
+ ('billing.reminder_days',         '7,3,1', 'Days before expiry on which renewal reminders are sent', (now() AT TIME ZONE 'UTC')),
+ ('brand.support_email',           'support@inventrypro.example', 'Support address shown to tenants', (now() AT TIME ZONE 'UTC')),
+ ('brand.support_phone',           '',    'Support phone shown to tenants', (now() AT TIME ZONE 'UTC')),
+ ('email.sender_name',             'InventryPro', 'Display name on outgoing email', (now() AT TIME ZONE 'UTC')),
+ ('registration.enabled',          'true', 'Allow self-service business registration', (now() AT TIME ZONE 'UTC'));

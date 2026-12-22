@@ -47,6 +47,31 @@ public final class LetterheadImages {
         };
     }
 
+    /** A customer's picture of a payment: small ones are fine, and it is saved afresh so nothing but the picture is kept. */
+    public static Prepared screenshot(byte[] bytes) {
+        if (sniff(bytes) == null) throw bad("UNSUPPORTED_IMAGE", "Upload a screenshot or photo as a PNG, JPG or WebP image.");
+        int[] size = dimensions(bytes);
+        if (size[0] < 150 || size[1] < 150) throw bad("IMAGE_TOO_SMALL", "That picture is too small to read. Upload the full screenshot.");
+        if ((long) size[0] * size[1] > MAX_PIXELS) throw bad("IMAGE_TOO_LARGE", "That picture is too large. Upload a screenshot instead.");
+        BufferedImage img = decode(bytes);
+        if (img == null) throw bad("UNREADABLE_IMAGE", "That picture could not be read. Take the screenshot again.");
+        // Scaled down and saved as JPEG: a phone photo would otherwise be many megabytes.
+        double scale = Math.min(1, 2000.0 / Math.max(img.getWidth(), img.getHeight()));
+        int w = (int) Math.round(img.getWidth() * scale), h = (int) Math.round(img.getHeight() * scale);
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        var g = out.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.drawImage(img, 0, 0, w, h, java.awt.Color.WHITE, null);
+        g.dispose();
+        try {
+            var bytesOut = new java.io.ByteArrayOutputStream();
+            ImageIO.write(out, "jpg", bytesOut);
+            return new Prepared(bytesOut.toByteArray(), "image/jpeg", "jpg", w, h);
+        } catch (java.io.IOException e) {
+            throw bad("UNREADABLE_IMAGE", "That picture could not be read. Take the screenshot again.");
+        }
+    }
+
     /** The top part of a letterhead (its printed header) for narrow documents such as receipts. */
     public static byte[] topBand(byte[] bytes, double fraction) {
         BufferedImage img = decode(bytes);
@@ -54,6 +79,7 @@ public final class LetterheadImages {
         // A wide, short image is already just a header (a banner or logo strip): use all of it.
         if ((double) img.getHeight() / img.getWidth() < 0.4) return bytes;
         int h = Math.max(1, Math.min(img.getHeight(), (int) Math.round(img.getHeight() * fraction)));
+        h = clearOf(img, h);
         BufferedImage band = new BufferedImage(img.getWidth(), h, BufferedImage.TYPE_INT_RGB);
         var g = band.createGraphics();
         g.setColor(java.awt.Color.WHITE);
@@ -61,6 +87,26 @@ public final class LetterheadImages {
         g.drawImage(img.getSubimage(0, 0, img.getWidth(), h), 0, 0, null);
         g.dispose();
         return png(band);
+    }
+
+    /** Moves a cut that would run through the printed header down to the first clear gap below it. */
+    private static int clearOf(BufferedImage img, int from) {
+        int gap = Math.max(4, img.getHeight() / 33), limit = (int) (img.getHeight() * 0.45), blank = 0;
+        for (int y = Math.max(0, from - gap); y < limit; y++) {
+            blank = blankRow(img, y) ? blank + 1 : 0;
+            if (blank >= gap && y + 1 >= from) return y + 1;
+        }
+        return from;
+    }
+
+    /** One plain colour across, leaving out the edges where a page border may run. */
+    private static boolean blankRow(BufferedImage img, int y) {
+        int edge = img.getWidth() / 20, first = img.getRGB(edge, y);
+        for (int x = edge; x < img.getWidth() - edge; x += 2) {
+            int c = img.getRGB(x, y);
+            for (int shift = 0; shift <= 16; shift += 8) if (Math.abs(((c >> shift) & 0xFF) - ((first >> shift) & 0xFF)) > 24) return false;
+        }
+        return true;
     }
 
     static String sniff(byte[] b) {

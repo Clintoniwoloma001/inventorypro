@@ -13,7 +13,7 @@ public class Numbers {
     private final TenantDb db;
 
     public String next(DocType type) {
-        db.update("INSERT IGNORE INTO document_sequences (tenant_id, doc_type, prefix, next_value) VALUES (:tenantId, :t, :p, 1)",
+        db.update("INSERT INTO document_sequences (tenant_id, doc_type, prefix, next_value) VALUES (:tenantId, :t, :p, 1) ON CONFLICT DO NOTHING",
                 map("t", type, "p", type.prefix));
         var row = db.require("Sequence", "SELECT prefix, next_value FROM document_sequences WHERE tenant_id = :tenantId AND doc_type = :t FOR UPDATE",
                 map("t", type));

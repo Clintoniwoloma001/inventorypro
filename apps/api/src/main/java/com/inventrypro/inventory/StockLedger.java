@@ -62,7 +62,7 @@ public class StockLedger {
                  WHERE b.tenant_id = :tenantId AND b.product_id = :p AND b.warehouse_id = :w FOR UPDATE OF b""";
         Map<String, Object> key = map("p", productId, "w", warehouseId);
         return db.one(sql, key).orElseGet(() -> {
-            db.update("INSERT IGNORE INTO stock_balances (tenant_id, product_id, warehouse_id, updated_at) VALUES (:tenantId, :p, :w, :now)",
+            db.update("INSERT INTO stock_balances (tenant_id, product_id, warehouse_id, updated_at) VALUES (:tenantId, :p, :w, :now) ON CONFLICT DO NOTHING",
                     map("p", productId, "w", warehouseId, "now", Clock.now()));
             return db.require("Stock record", sql, key);
         });
@@ -182,7 +182,7 @@ public class StockLedger {
         if (batchNo == null) return;
         db.update("""
                 INSERT INTO product_batches (tenant_id, product_id, batch_no, expiry_date, created_at) VALUES (:tenantId, :p, :b, :e, :now)
-                ON DUPLICATE KEY UPDATE expiry_date = COALESCE(:e, expiry_date)""", map("p", productId, "b", batchNo, "e", expiry, "now", Clock.now()));
+                ON CONFLICT (tenant_id, product_id, batch_no) DO UPDATE SET expiry_date = COALESCE(:e, product_batches.expiry_date)""", map("p", productId, "b", batchNo, "e", expiry, "now", Clock.now()));
     }
 
     /** One serial per unit, no blanks and no repeats. Untracked products must not send any. */
@@ -204,8 +204,8 @@ public class StockLedger {
             int n = db.update("""
                     INSERT INTO product_serials (tenant_id, product_id, serial_no, status, warehouse_id, received_ref, created_at, updated_at)
                     VALUES (:tenantId, :p, :s, 'IN_STOCK', :w, :r, :now, :now)
-                    ON DUPLICATE KEY UPDATE warehouse_id = IF(status IN ('IN_STOCK', 'SOLD'), warehouse_id, :w), received_ref = IF(status IN ('IN_STOCK', 'SOLD'), received_ref, :r),
-                      updated_at = IF(status IN ('IN_STOCK', 'SOLD'), updated_at, :now), status = IF(status IN ('IN_STOCK', 'SOLD'), status, 'IN_STOCK')""",
+                    ON CONFLICT (tenant_id, product_id, serial_no) DO UPDATE SET warehouse_id = :w, received_ref = :r, updated_at = :now, status = 'IN_STOCK'
+                     WHERE product_serials.status NOT IN ('IN_STOCK', 'SOLD')""",
                     map("p", productId, "s", s, "w", warehouseId, "r", reference, "now", Clock.now()));
             if (n == 0) throw ApiException.conflict("DUPLICATE_SERIAL", "Serial number " + s + " is already on record for this product.");
         }
@@ -216,7 +216,7 @@ public class StockLedger {
         for (String s : serials) {
             int n = db.update("""
                     UPDATE product_serials SET status = :to, warehouse_id = :tw, sale_line_id = :line, issued_ref = :ref, updated_at = :now
-                     WHERE tenant_id = :tenantId AND product_id = :p AND serial_no = :s AND status = :from AND (:fw IS NULL OR warehouse_id = :fw)""",
+                     WHERE tenant_id = :tenantId AND product_id = :p AND serial_no = :s AND status = :from AND (CAST(:fw AS bigint) IS NULL OR warehouse_id = :fw)""",
                     map("to", toStatus, "tw", toWarehouse, "line", saleLineId, "ref", reference, "now", Clock.now(), "p", productId, "s", s, "from", fromStatus, "fw", fromWarehouse));
             if (n != 1) throw ApiException.rule("SERIAL_UNAVAILABLE", "Serial number " + s + " is not available for this transaction.");
         }

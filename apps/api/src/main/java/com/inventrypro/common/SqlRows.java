@@ -3,6 +3,7 @@ package com.inventrypro.common;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import org.postgresql.util.PGobject;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.JdbcUtils;
 
@@ -28,7 +29,7 @@ public final class SqlRows {
             if (v instanceof LocalDateTime t) v = t.toInstant(ZoneOffset.UTC);
             else if (v instanceof java.sql.Timestamp t) v = t.toLocalDateTime().toInstant(ZoneOffset.UTC);
             else if (v instanceof java.sql.Date d) v = d.toLocalDate();
-            else if (v instanceof String s && "JSON".equals(md.getColumnTypeName(i))) v = parse(s);
+            else if (v instanceof PGobject pg && pg.getType() != null && pg.getType().startsWith("json")) v = pg.getValue() == null ? null : parse(pg.getValue());
             row.put(key, v);
         }
         return row;
@@ -44,11 +45,25 @@ public final class SqlRows {
         }
     }
 
-    public static String json(Object o) {
+    /** A value for a jsonb column. */
+    public static PGobject json(Object o) {
         if (o == null) return null;
         try {
-            return JSON.writeValueAsString(o);
+            return jsonb(JSON.writeValueAsString(o));
         } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Already-serialised JSON text, for a jsonb column. */
+    public static PGobject jsonb(String text) {
+        if (text == null) return null;
+        try {
+            PGobject pg = new PGobject();
+            pg.setType("jsonb");
+            pg.setValue(text);
+            return pg;
+        } catch (java.sql.SQLException e) {
             throw new IllegalStateException(e);
         }
     }

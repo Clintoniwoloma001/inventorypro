@@ -78,8 +78,8 @@ public class ProductService {
     public PageResult list(String q, Long categoryId, String status, Long warehouseId, String stock, int page, int size) {
         String like = q == null || q.isBlank() ? null : "%" + q.trim() + "%";
         String where = FROM + "\n" + """
-                 AND (:like IS NULL OR p.name LIKE :like OR p.sku LIKE :like OR p.barcode = :q OR p.brand LIKE :like)
-                   AND (:cat IS NULL OR p.category_id = :cat) AND (:status IS NULL OR p.status = :status)""";
+                 AND (CAST(:like AS text) IS NULL OR p.name ILIKE :like OR p.sku ILIKE :like OR p.barcode = :q OR p.brand ILIKE :like)
+                   AND (CAST(:cat AS bigint) IS NULL OR p.category_id = :cat) AND (CAST(:status AS text) IS NULL OR p.status = :status)""";
         if ("low".equals(stock)) where += " AND p.reorder_level > 0 AND (SELECT COALESCE(SUM(b.quantity), 0) FROM stock_balances b JOIN warehouses w ON w.tenant_id = b.tenant_id"
                 + " AND w.id = b.warehouse_id WHERE b.tenant_id = p.tenant_id AND b.product_id = p.id AND w.kind = 'SHOP') <= p.reorder_level";
         PageResult r = db.page(select(), where, "p.name", map("like", like, "q", q == null ? null : q.trim(), "cat", categoryId,

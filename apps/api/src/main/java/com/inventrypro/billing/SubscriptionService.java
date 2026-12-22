@@ -170,8 +170,8 @@ public class SubscriptionService {
 
     private long issue(Row sub, String purpose, Row plan, BillingCycle cycle, BigDecimal price, BigDecimal credit, Instant from, Instant to, Instant due) {
         db.update("UPDATE subscription_invoices SET status = 'VOID' WHERE tenant_id = :tenantId AND status = 'OPEN'", Map.of());
-        jdbc.update("UPDATE platform_sequences SET next_value = LAST_INSERT_ID(next_value) + 1 WHERE name = 'SUBSCRIPTION_INVOICE'", Map.of());
-        long n = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Map.of(), Long.class);
+        long n = jdbc.queryForObject("UPDATE platform_sequences SET next_value = next_value + 1 WHERE name = 'SUBSCRIPTION_INVOICE' RETURNING next_value - 1",
+                Map.of(), Long.class);
         String no = "IP-%d-%06d".formatted(Clock.now().atZone(ZoneOffset.UTC).getYear(), n);
         return db.insert("subscription_invoices", map("subscription_id", sub.lng("id"), "invoice_no", no, "purpose", purpose, "plan_id", plan.lng("id"),
                 "billing_cycle", cycle, "subtotal", price, "credit_amount", credit, "total", price.subtract(credit), "currency", plan.str("currency"),
@@ -476,7 +476,7 @@ public class SubscriptionService {
         Row sub = lock();
         BigDecimal lost = !PAID_STATES.contains(to) && PAID_STATES.contains(sub.str("status"))
                 ? BillingCycle.valueOf(sub.str("billingCycle")).monthlyEquivalent(sub.dec("priceAmount")).negate() : Money.ZERO;
-        db.update("UPDATE subscriptions SET status = :s, grace_ends_at = :g, cancelled_at = IF(:s = 'CANCELLED', :now, cancelled_at), updated_at = :now WHERE tenant_id = :tenantId",
+        db.update("UPDATE subscriptions SET status = :s, grace_ends_at = :g, cancelled_at = CASE WHEN :s = 'CANCELLED' THEN :now ELSE cancelled_at END, updated_at = :now WHERE tenant_id = :tenantId",
                 map("s", to, "g", grace, "now", Clock.now()));
         if (!"PAST_DUE".equals(to)) db.update("UPDATE subscription_invoices SET status = 'VOID' WHERE tenant_id = :tenantId AND status = 'OPEN'", Map.of());
         event(sub.lng("id"), eventType, sub.str("status"), to, lost, null);
@@ -525,7 +525,7 @@ public class SubscriptionService {
         BigDecimal price = PlanService.price(plan, cycle);
         db.update("""
                 UPDATE subscriptions SET plan_id = :plan, billing_cycle = :cycle, status = 'ACTIVE', price_amount = :price, currency = :cur,
-                       current_period_start = IF(:keep, current_period_start, :now), current_period_end = :end, trial_ends_at = NULL, grace_ends_at = NULL,
+                       current_period_start = CASE WHEN :keep THEN current_period_start ELSE :now END, current_period_end = :end, trial_ends_at = NULL, grace_ends_at = NULL,
                        activated_at = COALESCE(activated_at, :now), cancel_at_period_end = FALSE, cancelled_at = NULL,
                        pending_plan_id = NULL, pending_cycle = NULL, updated_at = :now WHERE tenant_id = :tenantId""",
                 map("plan", planId, "cycle", cycle, "price", price, "cur", plan.str("currency"), "keep", paidPeriodRunning, "now", now, "end", end));

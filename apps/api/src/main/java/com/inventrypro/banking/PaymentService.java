@@ -127,7 +127,7 @@ public class PaymentService {
                   LEFT JOIN customers c ON c.tenant_id = p.tenant_id AND c.id = p.customer_id
                   LEFT JOIN suppliers s ON s.tenant_id = p.tenant_id AND s.id = p.supplier_id
                   LEFT JOIN users u ON u.tenant_id = p.tenant_id AND u.id = p.created_by
-                 WHERE p.tenant_id = :tenantId AND (:kind IS NULL OR p.kind = :kind) AND (:c IS NULL OR p.customer_id = :c) AND (:s IS NULL OR p.supplier_id = :s)""",
+                 WHERE p.tenant_id = :tenantId AND (CAST(:kind AS text) IS NULL OR p.kind = :kind) AND (CAST(:c AS bigint) IS NULL OR p.customer_id = :c) AND (CAST(:s AS bigint) IS NULL OR p.supplier_id = :s)""",
                 "p.id DESC", map("kind", kind, "c", customerId, "s", supplierId), page, size);
     }
 }

@@ -21,6 +21,7 @@ import { BillingReturn } from "./pages/app/BillingReturn";
 import { Accounting } from "./pages/app/Accounting";
 import { Home } from "./pages/app/Home";
 import { Inventory } from "./pages/app/Inventory";
+import { OnlineOrders, PaymentAccountSettings } from "./pages/app/OnlineOrders";
 import { Notifications } from "./pages/app/Notifications";
 import { Customers, Suppliers } from "./pages/app/Parties";
 import { Pos } from "./pages/app/Pos";
@@ -31,10 +32,12 @@ import { Activity } from "./pages/app/Activity";
 import { Reports } from "./pages/app/Reports";
 import { Team } from "./pages/app/Team";
 import { Warehouse } from "./pages/app/Warehouse";
+import { WhatsApp } from "./pages/app/WhatsApp";
 import { Settings, SettingsHome } from "./pages/app/Settings";
 import { NotForLifetime } from "./pages/app/AppLayout";
 import { ForgotPassword, Login, Register, ResetPassword, VerifyEmail } from "./pages/public/Auth";
 import { Landing } from "./pages/public/Landing";
+import { CustomerOrder, Shop } from "./pages/public/Shop";
 import { SandboxCheckout } from "./pages/public/SandboxCheckout";
 
 export function makeQueryClient() {
@@ -62,17 +65,23 @@ export function AppRoutes() {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/sandbox-checkout" element={<SandboxCheckout />} />
+      <Route path="/shop/:token" element={<Shop />} />
+      <Route path="/shop/:token/:productId" element={<Shop />} />
+      <Route path="/order/:token" element={<CustomerOrder />} />
       <Route path="/app" element={<AppLayout />}>
         <Route index element={<Home />} />
         <Route path="pos" element={<Pos />} />
         <Route path="sales" element={<Sales />} />
         <Route path="sales/:id" element={<SaleDetail />} />
         <Route path="customers" element={<Customers />} />
+        <Route path="whatsapp" element={<WhatsApp />} />
+        <Route path="orders" element={<OnlineOrders />} />
         <Route path="inventory" element={<Inventory />} />
         <Route path="stock" element={<Stock />} />
         <Route path="warehouse" element={<Warehouse />} />
         <Route path="settings" element={<SettingsHome />} />
         <Route path="settings/documents" element={<Settings />} />
+        <Route path="settings/orders" element={<PaymentAccountSettings />} />
         <Route path="purchasing" element={<Purchasing />} />
         <Route path="purchasing/:id" element={<PurchaseOrderDetail />} />
         <Route path="suppliers" element={<Suppliers />} />

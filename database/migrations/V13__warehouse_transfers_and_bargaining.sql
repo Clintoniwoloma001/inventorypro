@@ -13,46 +13,46 @@ SELECT r.tenant_id, r.id, 'sales.negotiate' FROM roles r
    AND NOT EXISTS (SELECT 1 FROM role_permissions x WHERE x.tenant_id = r.tenant_id AND x.role_id = r.id AND x.permission_code = 'sales.negotiate');
 
 ALTER TABLE products
-  ADD COLUMN min_price DECIMAL(19,2) NULL AFTER wholesale_price,
-  ADD COLUMN warehouse_reorder_level DECIMAL(19,4) NULL AFTER reorder_quantity,
-  ADD COLUMN warehouse_reorder_quantity DECIMAL(19,4) NULL AFTER warehouse_reorder_level,
+  ADD COLUMN min_price DECIMAL(19,2) NULL,
+  ADD COLUMN warehouse_reorder_level DECIMAL(19,4) NULL,
+  ADD COLUMN warehouse_reorder_quantity DECIMAL(19,4) NULL,
   ADD CONSTRAINT ck_products_min_price CHECK (min_price IS NULL OR min_price >= 0);
 
-ALTER TABLE sale_lines ADD COLUMN list_price DECIMAL(19,2) NULL AFTER unit_price;
+ALTER TABLE sale_lines ADD COLUMN list_price DECIMAL(19,2) NULL;
 -- Earlier sales were sold at the list price unless a manager changed it; that difference was not kept.
 UPDATE sale_lines SET list_price = unit_price WHERE list_price IS NULL;
 
 -- ---------------------------------------------------------------- warehouses
 -- A store is a SHOP (sells, seen by its branch's staff) or a WAREHOUSE (holds stock for the shops; only the owner sees it).
 ALTER TABLE warehouses
-  ADD COLUMN kind VARCHAR(12) NOT NULL DEFAULT 'SHOP' AFTER name,
+  ADD COLUMN kind VARCHAR(12) NOT NULL DEFAULT 'SHOP',
   ADD CONSTRAINT ck_warehouses_kind CHECK (kind IN ('SHOP', 'WAREHOUSE'));
 
 -- ---------------------------------------------------------------- transfers
 -- REQUESTED: a shop asked for stock from the warehouse. IN_TRANSIT: the owner sent it (stock left the warehouse).
 -- RECEIVED: the shop confirmed what arrived (any shortfall is written off and flagged). CANCELLED: withdrawn or returned.
-ALTER TABLE stock_transfers DROP CHECK ck_transfers_status;
+ALTER TABLE stock_transfers DROP CONSTRAINT ck_transfers_status;
 ALTER TABLE stock_transfers
-  MODIFY dispatched_on DATE NULL,
-  ADD COLUMN requested_by BIGINT NULL AFTER notes,
-  ADD COLUMN requested_at DATETIME(6) NULL AFTER requested_by,
-  ADD COLUMN dispatched_by BIGINT NULL AFTER requested_at,
-  ADD COLUMN dispatched_at DATETIME(6) NULL AFTER dispatched_by,
-  ADD COLUMN received_at DATETIME(6) NULL AFTER received_by,
-  ADD COLUMN received_value DECIMAL(19,2) NULL AFTER total_value,
-  ADD COLUMN shortage_value DECIMAL(19,2) NOT NULL DEFAULT 0 AFTER received_value,
-  ADD COLUMN receipt_notes VARCHAR(500) NULL AFTER notes,
+  ALTER COLUMN dispatched_on DROP NOT NULL,
+  ADD COLUMN requested_by BIGINT NULL,
+  ADD COLUMN requested_at TIMESTAMP(6) NULL,
+  ADD COLUMN dispatched_by BIGINT NULL,
+  ADD COLUMN dispatched_at TIMESTAMP(6) NULL,
+  ADD COLUMN received_at TIMESTAMP(6) NULL,
+  ADD COLUMN received_value DECIMAL(19,2) NULL,
+  ADD COLUMN shortage_value DECIMAL(19,2) NOT NULL DEFAULT 0,
+  ADD COLUMN receipt_notes VARCHAR(500) NULL,
   ADD COLUMN cancelled_by BIGINT NULL,
-  ADD COLUMN cancelled_at DATETIME(6) NULL,
+  ADD COLUMN cancelled_at TIMESTAMP(6) NULL,
   ADD CONSTRAINT ck_transfers_status CHECK (status IN ('REQUESTED', 'IN_TRANSIT', 'RECEIVED', 'CANCELLED')),
-  ADD KEY ix_transfers_to (tenant_id, to_warehouse_id, status),
-  ADD KEY ix_transfers_status (tenant_id, status, id),
   ADD CONSTRAINT fk_transfers_requested_by FOREIGN KEY (tenant_id, requested_by) REFERENCES users (tenant_id, id),
   ADD CONSTRAINT fk_transfers_dispatched_by FOREIGN KEY (tenant_id, dispatched_by) REFERENCES users (tenant_id, id),
   ADD CONSTRAINT fk_transfers_received_by FOREIGN KEY (tenant_id, received_by) REFERENCES users (tenant_id, id);
+CREATE INDEX ix_transfers_to ON stock_transfers (tenant_id, to_warehouse_id, status);
+CREATE INDEX ix_transfers_status ON stock_transfers (tenant_id, status, id);
 
 ALTER TABLE stock_transfer_lines
-  ADD COLUMN requested_quantity DECIMAL(19,4) NULL AFTER base_quantity,
-  ADD COLUMN received_quantity DECIMAL(19,4) NULL AFTER requested_quantity,
-  ADD COLUMN received_value DECIMAL(19,2) NULL AFTER value,
-  ADD KEY ix_transfer_lines_doc (tenant_id, transfer_id, line_no);
+  ADD COLUMN requested_quantity DECIMAL(19,4) NULL,
+  ADD COLUMN received_quantity DECIMAL(19,4) NULL,
+  ADD COLUMN received_value DECIMAL(19,2) NULL;
+CREATE INDEX ix_transfer_lines_doc ON stock_transfer_lines (tenant_id, transfer_id, line_no);

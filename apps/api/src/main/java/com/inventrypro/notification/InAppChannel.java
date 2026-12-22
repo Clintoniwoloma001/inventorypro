@@ -23,8 +23,8 @@ class InAppChannel implements NotificationChannel {
     @Override
     public void deliver(Row r, Message m) {
         db.update("""
-                INSERT IGNORE INTO notifications (tenant_id, user_id, event_type, severity, title, body, link, dedupe_key, created_at, push_due_at)
-                VALUES (:tenantId, :u, :e, :s, :t, :b, :l, :d, :now, :push)""",
+                INSERT INTO notifications (tenant_id, user_id, event_type, severity, title, body, link, dedupe_key, created_at, push_due_at)
+                VALUES (:tenantId, :u, :e, :s, :t, :b, :l, :d, :now, :push) ON CONFLICT DO NOTHING""",
                 map("u", r.lng("id"), "e", m.event(), "s", m.severity(), "t", m.title(), "b", m.body(), "l", m.link(),
                         "d", m.dedupeKey(), "now", Clock.now(), "push", r.bool("push") ? Clock.now() : null));
     }

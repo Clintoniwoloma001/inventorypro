@@ -293,9 +293,9 @@ public class SaleService {
                   LEFT JOIN open_items o ON o.tenant_id = s.tenant_id AND o.party_type = 'CUSTOMER' AND o.doc_type = 'SALE' AND o.doc_id = s.id
                   JOIN branches b ON b.tenant_id = s.tenant_id AND b.id = s.branch_id
                   LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.created_by
-                 WHERE s.tenant_id = :tenantId AND (:like IS NULL OR s.invoice_no LIKE :like OR s.receipt_no LIKE :like OR c.name LIKE :like OR c.phone LIKE :like)
-                   AND (:cust IS NULL OR s.customer_id = :cust) AND (:channel IS NULL OR s.channel = :channel)
-                   AND (:from IS NULL OR s.sale_date >= :from) AND (:to IS NULL OR s.sale_date <= :to)""" + BranchScope.clause("s.branch_id");
+                 WHERE s.tenant_id = :tenantId AND (CAST(:like AS text) IS NULL OR s.invoice_no ILIKE :like OR s.receipt_no ILIKE :like OR c.name ILIKE :like OR c.phone ILIKE :like)
+                   AND (CAST(:cust AS bigint) IS NULL OR s.customer_id = :cust) AND (CAST(:channel AS text) IS NULL OR s.channel = :channel)
+                   AND (CAST(:from AS date) IS NULL OR s.sale_date >= :from) AND (CAST(:to AS date) IS NULL OR s.sale_date <= :to)""" + BranchScope.clause("s.branch_id");
         if (!Principals.can("sales.view_all")) where += " AND s.created_by = :me";
         if (status != null && !status.isBlank()) where += " AND (" + STATUS + ") = :status";
         return db.page("""

@@ -107,8 +107,8 @@ public class ExpenseService {
                 FROM expenses e JOIN accounts a ON a.tenant_id = e.tenant_id AND a.id = e.expense_account_id
                   LEFT JOIN money_accounts m ON m.tenant_id = e.tenant_id AND m.id = e.money_account_id
                   LEFT JOIN users u ON u.tenant_id = e.tenant_id AND u.id = e.created_by
-                 WHERE e.tenant_id = :tenantId AND (:like IS NULL OR e.description LIKE :like OR e.payee LIKE :like OR e.expense_no LIKE :like)
-                   AND (:from IS NULL OR e.expense_date >= :from) AND (:to IS NULL OR e.expense_date <= :to)""",
+                 WHERE e.tenant_id = :tenantId AND (CAST(:like AS text) IS NULL OR e.description ILIKE :like OR e.payee ILIKE :like OR e.expense_no ILIKE :like)
+                   AND (CAST(:from AS date) IS NULL OR e.expense_date >= :from) AND (CAST(:to AS date) IS NULL OR e.expense_date <= :to)""",
                 "e.expense_date DESC, e.id DESC", map("like", like, "from", from, "to", to), page, size);
     }
 

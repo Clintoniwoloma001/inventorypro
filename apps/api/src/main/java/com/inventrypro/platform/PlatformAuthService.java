@@ -57,8 +57,8 @@ public class PlatformAuthService {
         }
         if (!encoder.matches(password, a.str("passwordHash"))) {
             tx.executeWithoutResult(s -> jdbc.update("""
-                    UPDATE platform_admins SET locked_until = IF(failed_attempts + 1 >= :max, :until, locked_until),
-                           failed_attempts = IF(failed_attempts + 1 >= :max, 0, failed_attempts + 1) WHERE id = :id""",
+                    UPDATE platform_admins SET locked_until = CASE WHEN failed_attempts + 1 >= :max THEN :until ELSE locked_until END,
+                           failed_attempts = CASE WHEN failed_attempts + 1 >= :max THEN 0 ELSE failed_attempts + 1 END WHERE id = :id""",
                     SqlRows.bind(map("max", MAX_FAILURES, "until", Clock.now().plus(LOCK), "id", a.lng("id")))));
             throw bad();
         }

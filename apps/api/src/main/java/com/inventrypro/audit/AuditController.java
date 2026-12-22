@@ -60,9 +60,9 @@ public class AuditController {
                 FROM audit_logs a LEFT JOIN branches b ON b.tenant_id = a.tenant_id AND b.id = a.branch_id
                  WHERE a.tenant_id = :tenantId AND a.created_at >= :from AND a.created_at < :to
                    AND (:type = '' OR a.entity_type = :type) AND (:area = '' OR a.entity_type IN (:types))
-                   AND (:user IS NULL OR a.user_id = :user) AND (:branch IS NULL OR a.branch_id = :branch)
+                   AND (CAST(:user AS bigint) IS NULL OR a.user_id = :user) AND (CAST(:branch AS bigint) IS NULL OR a.branch_id = :branch)
                    AND (:signIns OR a.action NOT IN ('LOGIN', 'LOGIN_FAILED', 'PASSWORD_CHANGED', 'PASSWORD_SET'))
-                   AND (:q = '' OR a.summary LIKE CONCAT('%', :q, '%') OR a.actor_name LIKE CONCAT('%', :q, '%') OR a.action LIKE CONCAT('%', :q, '%'))"""
+                   AND (:q = '' OR a.summary ILIKE CONCAT('%', :q, '%') OR a.actor_name ILIKE CONCAT('%', :q, '%') OR a.action ILIKE CONCAT('%', :q, '%'))"""
                 + BranchScope.clause("a.branch_id");
         return db.page("a.id, a.action, a.entity_type, a.entity_id, a.summary, a.details, a.actor_type, a.actor_name, a.user_id, a.branch_id, "
                         + "b.name AS branch_name, a.ip_address, a.user_agent, a.created_at", where, "a.id DESC",

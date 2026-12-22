@@ -227,6 +227,30 @@ public final class DocumentTemplates {
         return new Doc("PURCHASE_ORDER", "Purchase order " + po.str("orderNo"), null, po.str("orderNo"), blocks, null);
     }
 
+    /** Until the business has checked its account, the receipt says so: an uploaded picture does not prove a payment. */
+    public static Doc orderReceipt(Row s, String footer, Fmt f) {
+        boolean paid = List.of("CONFIRMED", "DELIVERED").contains(s.str("status"));
+        List<Block> blocks = new ArrayList<>();
+        List<List<String>> meta = new ArrayList<>();
+        meta.add(kv("Order", s.str("orderNo")));
+        meta.add(kv("Date", f.time(s.instant("createdAt"))));
+        meta.add(kv("Customer", s.str("customerName")));
+        meta.add(kv("Phone", "+" + s.str("customerPhone")));
+        if (s.str("deliveryAddress") != null) meta.add(kv("Deliver to", s.str("deliveryAddress")));
+        blocks.add(Block.of("header").label("ORDER RECEIPT").rows(meta));
+        blocks.add("CANCELLED".equals(s.str("status")) ? Block.of("stamp").text("CANCELLED").tone("red")
+                : paid ? Block.of("stamp").text("PAID").tone("green") : Block.of("stamp").text("PAYMENT BEING CONFIRMED").tone("red"));
+        List<Line> lines = new ArrayList<>();
+        for (Row l : list(s, "lines")) {
+            lines.add(new Line(List.of(l.str("name"), f.qty(l.get("quantity")) + " " + l.str("unitCode") + " × " + f.money(l.get("unitPrice")), f.money(l.get("amount"))), null));
+        }
+        blocks.add(Block.of("table").table(List.of(Column.main("Item", 6), Column.left("Qty × price", 4), Column.right("Amount", 3)), lines));
+        blocks.add(Block.of("totals").rows(List.of(total("TOTAL", f.money(s.get("total")), "grand"))));
+        blocks.add(Block.of("center").text((paid ? "" : "Payment receipt uploaded " + f.time(s.instant("proofAt")) + ". We will confirm it and call you to arrange delivery.\n")
+                + (footer == null || footer.isBlank() ? "Thank you for your patronage!" : footer)));
+        return new Doc("RECEIPT", "Receipt " + s.str("orderNo"), null, s.str("orderNo"), blocks, null);
+    }
+
     public static Doc transfer(Row t, Fmt f) {
         List<Block> blocks = new ArrayList<>();
         List<List<String>> meta = new ArrayList<>();

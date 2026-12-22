@@ -70,24 +70,24 @@ public class ReportService {
         if (sales) {
             merge(byBranch, db.list("""
                     SELECT s.branch_id,
-                           COALESCE(SUM(s.status = 'COMPLETED'), 0) AS sales_count,
-                           COALESCE(SUM(IF(s.status = 'COMPLETED', s.total, 0)), 0) AS sales_total,
-                           COALESCE(SUM(IF(s.status = 'COMPLETED', s.net_total, 0)), 0) AS net_sales,
-                           COALESCE(SUM(IF(s.status = 'COMPLETED', s.tax_total, 0)), 0) AS tax,
-                           COALESCE(SUM(IF(s.status = 'COMPLETED', s.discount_total, 0)), 0) AS discounts,
-                           COALESCE(SUM(IF(s.status = 'COMPLETED', s.cost_total, 0)), 0) AS cost,
-                           COALESCE(SUM(IF(s.status = 'COMPLETED', s.net_total - s.cost_total, 0)), 0) AS gross_profit,
-                           COALESCE(SUM(IF(s.status = 'COMPLETED', s.credit_amount, 0)), 0) AS credit_sales,
-                           COALESCE(SUM(IF(s.status = 'COMPLETED', s.returned_total, 0)), 0) AS returns,
-                           COALESCE(SUM(s.status = 'CANCELLED'), 0) AS cancelled_count,
-                           COALESCE(SUM(IF(s.status = 'CANCELLED', s.total, 0)), 0) AS cancelled_total,
-                           COUNT(DISTINCT IF(s.status = 'COMPLETED', s.customer_id, NULL)) AS customers
+                           COALESCE(COUNT(*) FILTER (WHERE s.status = 'COMPLETED'), 0) AS sales_count,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.total ELSE 0 END), 0) AS sales_total,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.net_total ELSE 0 END), 0) AS net_sales,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.tax_total ELSE 0 END), 0) AS tax,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.discount_total ELSE 0 END), 0) AS discounts,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.cost_total ELSE 0 END), 0) AS cost,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.net_total - s.cost_total ELSE 0 END), 0) AS gross_profit,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.credit_amount ELSE 0 END), 0) AS credit_sales,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.returned_total ELSE 0 END), 0) AS returns,
+                           COALESCE(COUNT(*) FILTER (WHERE s.status = 'CANCELLED'), 0) AS cancelled_count,
+                           COALESCE(SUM(CASE WHEN s.status = 'CANCELLED' THEN s.total ELSE 0 END), 0) AS cancelled_total,
+                           COUNT(DISTINCT CASE WHEN s.status = 'COMPLETED' THEN s.customer_id ELSE NULL END) AS customers
                       FROM sales s WHERE s.tenant_id = :tenantId AND s.sale_date BETWEEN :from AND :to""" + scope("s.branch_id", branchId)
                     + " GROUP BY s.branch_id", p), "branchId");
             // Bargaining: how far below the list price goods were sold, by agreement with the customer.
             merge(byBranch, db.list("""
                     SELECT s.branch_id, COALESCE(SUM(GREATEST(COALESCE(l.list_price, l.unit_price) - l.unit_price, 0) * l.quantity), 0) AS bargained,
-                           COALESCE(SUM(COALESCE(l.list_price, l.unit_price) > l.unit_price), 0) AS bargained_lines
+                           COALESCE(COUNT(*) FILTER (WHERE COALESCE(l.list_price, l.unit_price) > l.unit_price), 0) AS bargained_lines
                       FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
                      WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to""" + scope("s.branch_id", branchId)
                     + " GROUP BY s.branch_id", p), "branchId");
@@ -130,8 +130,8 @@ public class ReportService {
         if (stock) {
             merge(byBranch, db.list("""
                     SELECT x.branch_id, COUNT(*) AS products,
-                           COALESCE(SUM(x.qty <= 0 AND (p.reorder_level > 0 OR x.tracked)), 0) AS out_of_stock,
-                           COALESCE(SUM(p.reorder_level > 0 AND x.qty > 0 AND x.qty <= p.reorder_level), 0) AS low_stock,
+                           COALESCE(COUNT(*) FILTER (WHERE x.qty <= 0 AND (p.reorder_level > 0 OR x.tracked)), 0) AS out_of_stock,
+                           COALESCE(COUNT(*) FILTER (WHERE p.reorder_level > 0 AND x.qty > 0 AND x.qty <= p.reorder_level), 0) AS low_stock,
                            COALESCE(SUM(GREATEST(x.qty, 0)), 0) AS units, COALESCE(SUM(x.val), 0) AS stock_value
                       FROM (SELECT w.branch_id, pr.id AS product_id, COALESCE(SUM(b.quantity), 0) AS qty, COALESCE(SUM(b.total_value), 0) AS val,
                                    COUNT(b.id) > 0 AS tracked
@@ -166,7 +166,7 @@ public class ReportService {
         if (activity) {
             merge(byBranch, db.list("""
                     SELECT a.branch_id, COUNT(*) AS activity FROM audit_logs a
-                     WHERE a.tenant_id = :tenantId AND a.created_at >= :from AND a.created_at < DATE_ADD(:to, INTERVAL 1 DAY)
+                     WHERE a.tenant_id = :tenantId AND a.created_at >= :from AND a.created_at < (CAST(:to AS date) + 1)
                        AND a.action NOT IN ('LOGIN', 'LOGIN_FAILED')""" + scope("a.branch_id", branchId) + " GROUP BY a.branch_id", p), "branchId");
         }
 
@@ -175,14 +175,14 @@ public class ReportService {
                     SELECT t.id, t.branch_id, b.name AS branch_name, t.user_id, u.full_name, t.status, t.opened_at, t.closed_at, t.opening_float, t.auto_opened,
                            t.cash_sales, t.cash_received, t.cash_paid_out, t.cancelled_cash, t.expected_cash, t.counted_cash, t.variance, t.notes
                       FROM till_sessions t JOIN branches b ON b.tenant_id = t.tenant_id AND b.id = t.branch_id JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.user_id
-                     WHERE t.tenant_id = :tenantId AND (t.status = 'OPEN' OR (t.closed_at >= :from AND t.closed_at < DATE_ADD(:to, INTERVAL 1 DAY)))"""
+                     WHERE t.tenant_id = :tenantId AND (t.status = 'OPEN' OR (t.closed_at >= :from AND t.closed_at < (CAST(:to AS date) + 1)))"""
                     + scope("t.branch_id", branchId) + " ORDER BY t.status = 'OPEN' DESC, t.closed_at DESC LIMIT 200", p));
         }
         if (activity) {
             out.put("flags", db.list("""
                     SELECT a.id, a.action, a.summary, a.actor_name, a.user_id, a.branch_id, b.name AS branch_name, a.entity_type, a.entity_id, a.created_at
                       FROM audit_logs a LEFT JOIN branches b ON b.tenant_id = a.tenant_id AND b.id = a.branch_id
-                     WHERE a.tenant_id = :tenantId AND a.created_at >= :from AND a.created_at < DATE_ADD(:to, INTERVAL 1 DAY)
+                     WHERE a.tenant_id = :tenantId AND a.created_at >= :from AND a.created_at < (CAST(:to AS date) + 1)
                        AND (a.action LIKE 'FLAG\\_%' OR a.action IN ('SALE_CANCELLED', 'CART_CLEARED', 'CART_ITEM_REMOVED', 'RECEIPT_REPRINTED', 'PASSWORD_RESET_BY_MANAGER'))"""
                     + scope("a.branch_id", branchId) + " ORDER BY a.id DESC LIMIT 300", p));
         }
@@ -245,9 +245,9 @@ public class ReportService {
     private List<Row> staff(Map<String, Object> p, Long branchId, boolean activity) {
         List<Row> people = db.list("""
                 SELECT u.id AS user_id, u.full_name, u.status, u.is_owner AS owner, u.all_branches, u.last_login_at,
-                       (SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ', ') FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
+                       (SELECT string_agg(r.name, ', ' ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id
                          WHERE ur.tenant_id = u.tenant_id AND ur.user_id = u.id) AS roles,
-                       (SELECT GROUP_CONCAT(b.name ORDER BY b.name SEPARATOR ', ') FROM user_branches ub JOIN branches b ON b.tenant_id = ub.tenant_id AND b.id = ub.branch_id
+                       (SELECT string_agg(b.name, ', ' ORDER BY b.name) FROM user_branches ub JOIN branches b ON b.tenant_id = ub.tenant_id AND b.id = ub.branch_id
                          WHERE ub.tenant_id = u.tenant_id AND ub.user_id = u.id) AS branches
                   FROM users u WHERE u.tenant_id = :tenantId ORDER BY u.is_owner DESC, u.full_name""", p);
         boolean all = Principals.require().allBranches();
@@ -270,7 +270,7 @@ public class ReportService {
                 + scope("s.branch_id", branchId) + " GROUP BY s.created_by", p), "userId");
         merge(byUser, db.list("""
                 SELECT s.created_by AS user_id, COALESCE(SUM(GREATEST(COALESCE(l.list_price, l.unit_price) - l.unit_price, 0) * l.quantity), 0) AS bargained,
-                       COALESCE(SUM(COALESCE(l.list_price, l.unit_price) > l.unit_price), 0) AS bargained_lines
+                       COALESCE(COUNT(*) FILTER (WHERE COALESCE(l.list_price, l.unit_price) > l.unit_price), 0) AS bargained_lines
                   FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
                  WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to AND s.created_by IS NOT NULL"""
                 + scope("s.branch_id", branchId) + " GROUP BY s.created_by", p), "userId");
@@ -283,19 +283,19 @@ public class ReportService {
                  WHERE y.tenant_id = :tenantId AND y.direction = 'IN' AND y.status = 'POSTED' AND y.payment_date BETWEEN :from AND :to AND y.created_by IS NOT NULL"""
                 + scope("y.branch_id", branchId) + " GROUP BY y.created_by", p), "userId");
         merge(byUser, db.list("""
-                SELECT t.user_id, COUNT(*) AS tills_closed, COALESCE(SUM(t.variance < 0), 0) AS tills_short,
+                SELECT t.user_id, COUNT(*) AS tills_closed, COALESCE(COUNT(*) FILTER (WHERE t.variance < 0), 0) AS tills_short,
                        COALESCE(SUM(LEAST(t.variance, 0)), 0) AS till_shortage, COALESCE(SUM(t.variance), 0) AS till_variance
                   FROM till_sessions t WHERE t.tenant_id = :tenantId AND t.status = 'CLOSED'
-                   AND t.closed_at >= :from AND t.closed_at < DATE_ADD(:to, INTERVAL 1 DAY)""" + scope("t.branch_id", branchId) + " GROUP BY t.user_id", p), "userId");
+                   AND t.closed_at >= :from AND t.closed_at < (CAST(:to AS date) + 1)""" + scope("t.branch_id", branchId) + " GROUP BY t.user_id", p), "userId");
         if (activity) {
             merge(byUser, db.list("""
-                    SELECT a.user_id, SUM(a.action NOT IN ('LOGIN', 'LOGIN_FAILED')) AS activity, SUM(a.action = 'LOGIN') AS sign_ins,
-                           SUM(a.action = 'LOGIN_FAILED') AS failed_sign_ins, MAX(a.created_at) AS last_activity_at,
-                           SUM(a.action IN ('CART_CLEARED', 'CART_ITEM_REMOVED')) AS voids,
-                           COALESCE(SUM(IF(a.action IN ('CART_CLEARED', 'CART_ITEM_REMOVED'), CAST(JSON_UNQUOTE(JSON_EXTRACT(a.details, '$.value')) AS DECIMAL(19,2)), 0)), 0) AS void_value,
-                           SUM(a.action = 'RECEIPT_REPRINTED') AS reprints, SUM(a.action LIKE 'FLAG\\_%' AND a.action <> 'FLAG_ACCOUNT_LOCKED') AS flags
+                    SELECT a.user_id, COUNT(*) FILTER (WHERE a.action NOT IN ('LOGIN', 'LOGIN_FAILED')) AS activity, COUNT(*) FILTER (WHERE a.action = 'LOGIN') AS sign_ins,
+                           COUNT(*) FILTER (WHERE a.action = 'LOGIN_FAILED') AS failed_sign_ins, MAX(a.created_at) AS last_activity_at,
+                           COUNT(*) FILTER (WHERE a.action IN ('CART_CLEARED', 'CART_ITEM_REMOVED')) AS voids,
+                           COALESCE(SUM(CASE WHEN a.action IN ('CART_CLEARED', 'CART_ITEM_REMOVED') THEN CAST(a.details->>'value' AS DECIMAL(19,2)) ELSE 0 END), 0) AS void_value,
+                           COUNT(*) FILTER (WHERE a.action = 'RECEIPT_REPRINTED') AS reprints, COUNT(*) FILTER (WHERE a.action LIKE 'FLAG\\_%' AND a.action <> 'FLAG_ACCOUNT_LOCKED') AS flags
                       FROM audit_logs a WHERE a.tenant_id = :tenantId AND a.user_id IS NOT NULL
-                       AND a.created_at >= :from AND a.created_at < DATE_ADD(:to, INTERVAL 1 DAY)""" + scope("a.branch_id", branchId)
+                       AND a.created_at >= :from AND a.created_at < (CAST(:to AS date) + 1)""" + scope("a.branch_id", branchId)
                     + " GROUP BY a.user_id", p), "userId");
         }
         List<Row> list = new ArrayList<>(byUser.values());

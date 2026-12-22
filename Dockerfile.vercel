@@ -1,0 +1,29 @@
+# InventoryPro API on Vercel's Container runtime (project "inventoryproone-api", Root Directory: the repository root).
+# The web project (Root Directory apps/web) forwards /api/* here; see apps/web/vercel.json and scripts/vercel-api-setup.sh.
+# Vercel sends traffic to the port in the project's PORT variable (the setup script sets PORT=8080).
+
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /src
+COPY apps/api/pom.xml apps/api/lombok.config apps/api/
+# Dependencies first, in their own layer, so a code change does not download them again.
+RUN mvn -B -q -f apps/api/pom.xml dependency:go-offline || true
+COPY database/migrations database/migrations
+COPY apps/api/src/main apps/api/src/main
+RUN mvn -B -q -f apps/api/pom.xml -Dmaven.test.skip=true package \
+ && cd apps/api/target && java -Djarmode=tools -jar inventrypro-api.jar extract --destination /out
+
+FROM eclipse-temurin:21-jre
+RUN groupadd --system inventrypro && useradd --system --gid inventrypro --home-dir /app --shell /usr/sbin/nologin inventrypro
+WORKDIR /app
+COPY --from=build /out /app
+# Vercel stops an idle container after 5 minutes with a 30-second grace period; finish requests within 20 seconds.
+# TieredStopAtLevel=1 starts Spring in about 10 s instead of 25 s on one vCPU, which is what a cold start waits for.
+# Uploaded files go to /tmp and do not survive a restart: set STORAGE_PROVIDER=s3 (Supabase Storage) to keep them.
+ENV PORT=8080 \
+    SPRING_PROFILES_ACTIVE=prod \
+    SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=20s \
+    STORAGE_LOCAL_PATH=/tmp/inventrypro-storage \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError -Duser.timezone=UTC -Dfile.encoding=UTF-8"
+USER inventrypro
+EXPOSE 8080
+ENTRYPOINT ["sh", "-c", "exec java -Dserver.port=${PORT:-8080} -jar /app/inventrypro-api.jar"]
