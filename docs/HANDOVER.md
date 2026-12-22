@@ -45,8 +45,8 @@ Do not change `vercel.json` or run git merges while one of these is running; the
 
 | Service | Status |
 |---|---|
-| Uploaded files | Kept in the database table `stored_file_contents` (`STORAGE_PROVIDER=database`, set in `Dockerfile.vercel`), so restarts do not lose them. `connect-services.sh storage` moves **new** files to Supabase Storage; older ones are still read from the database. **Waiting for the owner's S3 access keys.** |
-| Email (Brevo) | Code and script are ready; `MAIL_ENABLED` is false until `connect-services.sh email` is run. **Waiting for the owner's Brevo SMTP key and a verified sender.** Port 2525 is used because 587 is blocked on the owner's network. Unsent mail waits in `email_outbox`. |
+| Uploaded files | Supabase Storage, private bucket `inventrypro-files`, through its S3 address (`STORAGE_PROVIDER=s3` in Vercel, which overrides the `database` default in `Dockerfile.vercel`). Files saved earlier in the table `stored_file_contents` are still read from there. Connected 22 December 2026. |
+| Email (Brevo) | Connected 22 December 2026: `smtp-relay.brevo.com`, port 2525 (587 is blocked on the owner's network). Mail comes from a Gmail address, which can land in spam; a sender on an own domain, verified in Brevo, is better (`connect-services.sh email` changes it). Mail waits in `email_outbox` and is sent while the API is up. |
 | WhatsApp | Click-to-chat needs no setup. Automatic bulk sending needs the business's own WAHA or Evolution API gateway. No real message has been sent through a gateway yet. |
 | Paystack | Keys are entered in Platform admin, Settings. Not checked on the live site. |
 
@@ -88,7 +88,7 @@ docker compose up -d --build
 
 ## Known gaps and next steps
 
-1. Run `connect-services.sh` with the owner to finish Supabase Storage and Brevo, then check a password-reset email and an order notification on the live site.
+1. On the live site, check a password-reset email, an order notification, and that an uploaded letterhead appears in the storage bucket. Move email to a sender on the owner's own domain.
 2. Re-upload any letterhead added to the live site before the API deployment of 22 December 2026, 14:46 Lagos time; those files were on a disk that restarts wipe.
 3. Products have no photos yet (`products.image_file_id` exists but is unused).
 4. Products tracked by serial or batch number cannot be ordered online.

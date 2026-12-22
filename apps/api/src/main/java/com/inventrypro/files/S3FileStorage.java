@@ -3,6 +3,7 @@ package com.inventrypro.files;
 import com.inventrypro.common.AppProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -40,6 +41,7 @@ public class S3FileStorage implements FileStorage {
         if (c.endpoint() != null && !c.endpoint().isBlank()) b.endpointOverride(URI.create(c.endpoint()));
         this.s3 = b.build();
         this.bucket = c.bucket();
+        LoggerFactory.getLogger(S3FileStorage.class).info("Uploaded files are kept in the bucket {}", bucket);
     }
 
     @Override
