@@ -13,6 +13,8 @@ spring:
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:15}
       minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      # Supabase's Session pooler allows 15 connections for all running copies together: hand unused ones back quickly.
+      idle-timeout: ${DB_POOL_IDLE_TIMEOUT:30000}
       transaction-isolation: TRANSACTION_READ_COMMITTED
       # Every table lives in its own schema (not public), so Supabase's Data API never exposes it.
       connection-init-sql: SELECT set_config('search_path', '${DB_SCHEMA:inventrypro}', false), set_config('TimeZone', 'UTC', false)
@@ -29,6 +31,8 @@ spring:
         # Timestamps are TIMESTAMP(6) holding UTC, written and read as Instants.
         type.preferred_instant_jdbc_type: TIMESTAMP
   flyway:
+    # During a deployment old and new copies overlap and the pooler can be full for a moment: wait instead of failing.
+    connect-retries: ${DB_CONNECT_RETRIES:5}
     enabled: true
     locations: classpath:db/migration
     validate-on-migrate: true

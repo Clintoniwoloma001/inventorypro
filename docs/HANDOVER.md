@@ -27,6 +27,7 @@ InventryPro is a multi-tenant business app for Nigerian traders: stock, sales, p
 - Platform admin sign-in: `/admin/login` as `admin@inventorypro.com`. The owner chose the password; ask them.
 - Deploy the API **before** pushing web code that needs new endpoints.
 - The API stops after about 5 minutes without visitors and takes 10 to 15 seconds to start again. Scheduled jobs (email, alerts, bulk WhatsApp) run only while it is up.
+- Supabase's Session pooler allows 15 connections in total and each API copy may use 5, so a deployment can briefly fill it (`EMAXCONNSESSION` in the logs). Startup retries for about 30 seconds and idle connections are released after 30 seconds.
 - Vercel refuses request bodies over 4.5 MB, so the web app limits uploads to 4 MB.
 
 ### Scripts
@@ -88,7 +89,7 @@ docker compose up -d --build
 ## Known gaps and next steps
 
 1. Run `connect-services.sh` with the owner to finish Supabase Storage and Brevo, then check a password-reset email and an order notification on the live site.
-2. Re-upload any letterhead added to the live site before 22 December's second API deployment; those files were on a disk that restarts wipe.
+2. Re-upload any letterhead added to the live site before the API deployment of 22 December 2026, 14:46 Lagos time; those files were on a disk that restarts wipe.
 3. Products have no photos yet (`products.image_file_id` exists but is unused).
 4. Products tracked by serial or batch number cannot be ordered online.
 5. The GitHub repository is public. Making it private is worth considering.
