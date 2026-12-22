@@ -81,7 +81,7 @@ if [ "${1:-}" != "--deploy" ]; then
   put APP_WEB_URL "$WEB_URL"
   put APP_API_URL "$WEB_URL"
   put APP_CORS_ORIGINS "$WEB_URL"
-  put MAIL_ENABLED false
+  has MAIL_ENABLED || put MAIL_ENABLED false   # connect-services.sh turns it on with Brevo
   put PUSH_CONTACT "mailto:$ADMIN_EMAIL"
   put PLATFORM_ADMIN_EMAIL "$ADMIN_EMAIL"
   put PLATFORM_ADMIN_MUST_CHANGE_PASSWORD false

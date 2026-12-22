@@ -1,4 +1,6 @@
 # InventryPro - Platform Credentials & Setup Guide
+
+> Current status and next steps: [docs/HANDOVER.md](docs/HANDOVER.md). Never put real passwords or keys here; this repository is public.
 This file helps the next coding agent quickly relogin to GitHub, Vercel, and Supabase
 and continue building the InventoryPro project.
 

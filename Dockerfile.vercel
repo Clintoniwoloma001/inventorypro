@@ -18,11 +18,11 @@ WORKDIR /app
 COPY --from=build /out /app
 # Vercel stops an idle container after 5 minutes with a 30-second grace period; finish requests within 20 seconds.
 # TieredStopAtLevel=1 starts Spring in about 10 s instead of 25 s on one vCPU, which is what a cold start waits for.
-# Uploaded files go to /tmp and do not survive a restart: set STORAGE_PROVIDER=s3 (Supabase Storage) to keep them.
+# The disk does not survive a restart, so uploaded files go in the database; STORAGE_PROVIDER=s3 moves them to a bucket.
 ENV PORT=8080 \
     SPRING_PROFILES_ACTIVE=prod \
     SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=20s \
-    STORAGE_LOCAL_PATH=/tmp/inventrypro-storage \
+    STORAGE_PROVIDER=database \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError -Duser.timezone=UTC -Dfile.encoding=UTF-8"
 USER inventrypro
 EXPOSE 8080

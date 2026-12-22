@@ -209,7 +209,8 @@ function LetterheadTab({ draft, update, file, onUploaded }: { draft: PrintSettin
   const lh = draft.letterhead;
   return (
     <>
-      <Card title="Your letterhead" description="Upload your official stationery as an image: the full page design with your logo, name, address and footer. It prints behind the document's content, which stays inside the margins you set for each document.">
+      {image.isError && <Alert tone="error" title="The letterhead image is missing">{errorMessage(image.error)}</Alert>}
+      <Card title="Your letterhead" description="Upload your official stationery as an image: the full page design with your logo, name, address and footer. It prints behind the document's content, which is kept between its header and footer.">
         <div onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files[0]); }}
           className={clsx("grid gap-5 rounded-xl border-2 border-dashed p-4 sm:grid-cols-[180px_minmax(0,1fr)]", drag ? "border-emerald bg-emerald-50" : "border-line")}>
@@ -254,7 +255,7 @@ function LetterheadTab({ draft, update, file, onUploaded }: { draft: PrintSettin
             description="Off: only the first page carries it, and later pages use ordinary 15 mm margins." />
           <Toggle checked={lh.showBusinessDetails} onChange={(v) => update((d) => { d.letterhead.showBusinessDetails = v; })} label="Also print the business name and address"
             description="Leave off when your letterhead already shows them." />
-          <p className="rounded-xl bg-cloud px-3 py-2 text-sm text-slate">On narrow receipt paper, the top of the letterhead (down to the invoice top margin) prints as the receipt's header. A wide, short banner image is used whole.</p>
+          <p className="rounded-xl bg-cloud px-3 py-2 text-sm text-slate">On narrow receipt paper, the top of the letterhead (its header) prints as the receipt's header. A wide, short banner image is used whole.</p>
         </div>
       </Card>
     </>
@@ -344,7 +345,7 @@ function InvoiceTab({ draft, update, sizes, error }: { draft: PrintSettings; upd
         <div className="space-y-5">
           {draft.paperMode === "SEPARATE" && <PaperPicker label="Invoice paper" value={i.paper} sizes={sizes} onChange={(p) => update((d) => { d.invoice.paper = p; })} />}
           <MarginsEditor value={i.margins} onChange={(m) => update((d) => { d.invoice.margins = m; })} error={error?.startsWith("invoice")}
-            hint="Set the top and bottom to clear your letterhead's header and footer artwork. Without a letterhead, margins deeper than 15 mm are reduced to 15 mm." />
+            hint="The top and bottom are deepened automatically to clear your letterhead's header and footer. Without a letterhead, margins deeper than 15 mm are reduced to 15 mm." />
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label={`Content size: ${i.scale}%`}>
               <input type="range" min={70} max={130} step={5} value={i.scale} onChange={(e) => update((d) => { d.invoice.scale = Number(e.target.value); })} className="w-full" aria-label="Content size" />

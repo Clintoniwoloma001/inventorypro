@@ -317,7 +317,9 @@ public final class PdfRenderer {
             t.addCell(left);
             PdfPTable right = new PdfPTable(1);
             right.setWidthPercentage(100);
-            right.addCell(cell(new Phrase(b.label(), fonts.f(2.1f, true, GREEN)), Element.ALIGN_RIGHT));
+            PdfPCell title = cell(new Phrase(b.label(), fonts.f(2.1f, true, GREEN)), Element.ALIGN_RIGHT);
+            title.setPaddingBottom(fonts.base * 0.6f);
+            right.addCell(title);
             if (b.rows() != null && !b.rows().isEmpty()) {
                 PdfPTable meta = new PdfPTable(new float[]{45, 55});
                 meta.setWidthPercentage(100);
@@ -788,6 +790,18 @@ public final class PdfRenderer {
 
     static byte[] band(byte[] letterhead, double fraction) {
         return BANDS.computeIfAbsent(sha(letterhead) + ":" + Math.round(fraction * 1000), k -> LetterheadImages.topBand(letterhead, fraction));
+    }
+
+    private static final Map<String, java.util.Optional<LetterheadImages.Clear>> CLEAR = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, java.util.Optional<LetterheadImages.Clear>> e) {
+            return size() > 200;
+        }
+    });
+
+    /** Where this letterhead leaves room to write; null when that cannot be told. */
+    static LetterheadImages.Clear clearSpace(byte[] letterhead) {
+        return CLEAR.computeIfAbsent(sha(letterhead), k -> java.util.Optional.ofNullable(LetterheadImages.clearSpace(letterhead))).orElse(null);
     }
 
     private static String sha(byte[] b) {

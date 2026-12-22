@@ -2,6 +2,8 @@
 
 **Smarter Business. Greater Profit.** Multi-tenant business management for Nigerian traders: inventory, sales, purchasing and accounting.
 
+> **Picking this up? Start with [docs/HANDOVER.md](docs/HANDOVER.md):** what is live, how to deploy, what is left.
+>
 > Work in progress. What runs today and what is still to be built is listed in [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md).
 
 ## Run it locally
@@ -48,7 +50,7 @@ Environment variables are described in [.env.example](.env.example).
 | API | Vercel project `inventoryproone-api` (Root Directory: the repository root), a container built from [Dockerfile.vercel](Dockerfile.vercel) | `bash deploy/scripts/vercel-api-setup.sh` creates it, sets its variables (it asks for the database and admin passwords) and deploys. Run it again with `--deploy` after API changes. |
 | Database | Supabase project `vwdfqcogshzpwsjujmjb` (eu-west-1) | Tables are in the `inventrypro` schema, created by the API's Flyway migrations at start-up through the Session pooler. |
 
-On Vercel the API stops after 5 minutes without traffic and starts again (about 10 seconds) on the next request; background jobs (reminders, bulk WhatsApp messages) run only while it is up. Uploaded files are kept in `/tmp` and lost on restart until `STORAGE_PROVIDER=s3` points at Supabase Storage.
+On Vercel the API stops after 5 minutes without traffic and starts again (about 10 seconds) on the next request; background jobs (reminders, bulk WhatsApp messages) run only while it is up. Uploaded files are kept in the database (`STORAGE_PROVIDER=database`), because the disk does not survive a restart; `bash deploy/scripts/connect-services.sh` connects Supabase Storage for files and Brevo for email.
 
 ## WhatsApp
 

@@ -48,6 +48,8 @@ public class LocalFileStorage implements FileStorage {
     public byte[] get(String key) {
         try {
             return Files.readAllBytes(path(key));
+        } catch (java.nio.file.NoSuchFileException e) {
+            throw new MissingFile();
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read the file", e);
         }

@@ -9,6 +9,8 @@ import com.inventrypro.purchasing.PurchaseService;
 import com.inventrypro.sales.SaleService;
 import com.inventrypro.security.Principals;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,7 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class DocumentService {
+    private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
     /** Kinds a screen may send as content. Receipts, invoices and orders are only ever built from the records. */
     static final Map<String, Set<String>> REPORT_KINDS = Map.of(
             "SALES_REPORT", Set.of("reports.sales"),
@@ -99,10 +102,40 @@ public class DocumentService {
     @Transactional(readOnly = true)
     public byte[] receiptLetterhead() {
         PrintSettings ps = settings.current();
-        return ps.letterheadOn("RECEIPT") ? LetterheadImages.topBand(settings.letterheadBytes(ps.letterheadFileId()), band(ps)) : null;
+        byte[] letterhead = ps.letterheadOn("RECEIPT") ? letterhead(ps) : null;
+        return letterhead == null ? null : PdfRenderer.band(letterhead, band(ps, letterhead));
     }
 
-    private static double band(PrintSettings ps) {
+    /** The letterhead's image; null when its file is gone, because a document without it is better than no document. */
+    private byte[] letterhead(PrintSettings ps) {
+        try {
+            return settings.letterheadBytes(ps.letterheadFileId());
+        } catch (com.inventrypro.files.FileStorage.MissingFile e) {
+            log.warn("The letterhead file {} is missing from storage; printing without it", ps.letterheadFileId());
+            return null;
+        }
+    }
+
+    /**
+     * Margins that keep the content between the letterhead's header and footer. The ones set by hand still apply where
+     * they are deeper. The letterhead is drawn as {@link PdfRenderer} draws it: across the page, from the top.
+     */
+    static PrintSettings.Margins fit(PrintSettings.Margins m, PrintSettings.Paper paper, byte[] letterhead) {
+        LetterheadImages.Clear c = PdfRenderer.clearSpace(letterhead);
+        double[] page = paper.mm();
+        if (c == null || page[1] <= 0) return m;
+        int[] px = LetterheadImages.dimensions(letterhead);
+        double height = Math.min(page[1], page[0] * px[1] / px[0]), gap = 4;
+        boolean fullPage = height > page[1] * 0.75;
+        double top = Math.max(m.top().doubleValue(), (fullPage ? c.top() : c.end()) * height + gap);
+        double bottom = fullPage && c.bottom() < 1 ? Math.max(m.bottom().doubleValue(), page[1] - c.bottom() * height + gap) : m.bottom().doubleValue();
+        return page[1] - top - bottom < 40 ? m : PrintSettings.Margins.of(top, m.right().doubleValue(), bottom, m.left().doubleValue());
+    }
+
+    /** How much of the top of the letterhead is its header, for narrow receipts. */
+    private static double band(PrintSettings ps, byte[] letterhead) {
+        LetterheadImages.Clear c = letterhead == null ? null : PdfRenderer.clearSpace(letterhead);
+        if (c != null && c.top() > 0 && c.top() < 0.5) return c.top() + 0.01;
         double[] mm = ps.invoicePaper().mm();
         double band = mm[1] > 0 ? ps.invoice().margins().top().doubleValue() / mm[1] : 0.18;
         return Math.max(0.06, Math.min(0.45, band));
@@ -116,7 +149,7 @@ public class DocumentService {
     @Transactional(readOnly = true)
     public Pdf sample(String kind, int lines, PrintSettings unsaved) {
         PrintSettings ps = unsaved.validated();
-        if (ps.letterheadFileId() != null) settings.letterheadBytes(ps.letterheadFileId());
+        if (ps.letterheadFileId() != null) letterhead(ps);   // refuses another business's file
         Row o = sales.organisationHeader();
         DocumentTemplates.Fmt f = fmt(o);
         Row sale = DocumentTemplates.sampleSale(o, Math.max(1, Math.min(lines, 120)));
@@ -160,13 +193,14 @@ public class DocumentService {
                 pageNumbers = ps.documents().pageNumbers();
             }
         }
-        boolean on = ps.letterheadOn(letterheadType);
-        byte[] letterhead = on ? settings.letterheadBytes(ps.letterheadFileId()) : null;
+        byte[] letterhead = ps.letterheadOn(letterheadType) ? letterhead(ps) : null;
+        boolean on = letterhead != null;
+        if (on && !paper.compact()) margins = fit(margins, paper, letterhead);
         if (!on && !paper.compact()) {
             // Margins this deep are there for the letterhead's artwork; without it, use ordinary ones.
             margins = new PrintSettings.Margins(min(margins.top(), 15), margins.right(), min(margins.bottom(), 15), margins.left());
         }
-        double band = band(ps);
+        double band = band(ps, letterhead);
         boolean showBusiness = !on || ps.letterhead().showBusinessDetails();
         if ("RECEIPT".equals(group) && !ps.receipt().showBusinessHeader()) showBusiness = false;
         return PdfRenderer.render(new PdfRenderer.Job(doc, paper, margins, letterhead, ps.letterhead().everyPage(), band, showBusiness,

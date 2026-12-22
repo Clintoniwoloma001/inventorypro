@@ -74,7 +74,7 @@ public final class LetterheadImages {
 
     /** The top part of a letterhead (its printed header) for narrow documents such as receipts. */
     public static byte[] topBand(byte[] bytes, double fraction) {
-        BufferedImage img = decode(bytes);
+        BufferedImage img = onWhite(decode(bytes));
         if (img == null) return bytes;
         // A wide, short image is already just a header (a banner or logo strip): use all of it.
         if ((double) img.getHeight() / img.getWidth() < 0.4) return bytes;
@@ -103,10 +103,66 @@ public final class LetterheadImages {
     private static boolean blankRow(BufferedImage img, int y) {
         int edge = img.getWidth() / 20, first = img.getRGB(edge, y);
         for (int x = edge; x < img.getWidth() - edge; x += 2) {
-            int c = img.getRGB(x, y);
-            for (int shift = 0; shift <= 16; shift += 8) if (Math.abs(((c >> shift) & 0xFF) - ((first >> shift) & 0xFF)) > 24) return false;
+            if (differs(img.getRGB(x, y), first, 24)) return false;
         }
         return true;
+    }
+
+    /**
+     * Where a letterhead leaves room to write, as fractions of its height: {@code top} is where the printed header ends,
+     * {@code bottom} where the footer starts, and {@code end} where the last of the artwork ends.
+     */
+    public record Clear(double top, double bottom, double end) {}
+
+    /** The tallest empty stretch across the image; null when there is no clear one (then the margins set by hand apply). */
+    public static Clear clearSpace(byte[] bytes) {
+        BufferedImage img = onWhite(decode(bytes));
+        if (img == null) return null;
+        int h = img.getHeight(), paper = paperColour(img), start = 0, bestStart = 0, best = 0, end = 0;
+        for (int y = 0; y <= h; y++) {
+            if (y < h && empty(img, y, paper)) continue;
+            if (y - start > best) {
+                best = y - start;
+                bestStart = start;
+            }
+            start = y + 1;
+            if (y < h) end = y + 1;
+        }
+        if (h < 0.4 * img.getWidth()) return new Clear(1, 1, 1);   // a banner: all of it is header
+        return best < h * 0.25 ? null : new Clear((double) bestStart / h, (double) (bestStart + best) / h, (double) end / h);
+    }
+
+    /** The colour most of the page has, usually white. */
+    private static int paperColour(BufferedImage img) {
+        java.util.Map<Integer, int[]> seen = new java.util.HashMap<>();
+        int step = Math.max(1, Math.min(img.getWidth(), img.getHeight()) / 150);
+        for (int y = 0; y < img.getHeight(); y += step) for (int x = 0; x < img.getWidth(); x += step) {
+            int c = img.getRGB(x, y);
+            seen.computeIfAbsent(c & 0xF0F0F0, k -> new int[] {0, c})[0]++;
+        }
+        return seen.values().stream().max(java.util.Comparator.comparingInt(n -> n[0])).map(n -> n[1]).orElse(0xFFFFFF);
+    }
+
+    /** Nothing printed across this row. Faint watermarks, and borders at the very edges, do not count as print. */
+    private static boolean empty(BufferedImage img, int y, int paper) {
+        int edge = img.getWidth() / 20;
+        for (int x = edge; x < img.getWidth() - edge; x++) if (differs(img.getRGB(x, y), paper, 60)) return false;
+        return true;
+    }
+
+    private static boolean differs(int a, int b, int by) {
+        for (int shift = 0; shift <= 16; shift += 8) if (Math.abs(((a >> shift) & 0xFF) - ((b >> shift) & 0xFF)) > by) return true;
+        return false;
+    }
+
+    /** As it prints: transparent parts show the paper. Their hidden colour is often black or noise. */
+    private static BufferedImage onWhite(BufferedImage img) {
+        if (img == null || !img.getColorModel().hasAlpha()) return img;
+        BufferedImage out = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_RGB);
+        var g = out.createGraphics();
+        g.drawImage(img, 0, 0, java.awt.Color.WHITE, null);
+        g.dispose();
+        return out;
     }
 
     static String sniff(byte[] b) {
@@ -116,7 +172,7 @@ public final class LetterheadImages {
         return null;
     }
 
-    private static int[] dimensions(byte[] bytes) {
+    static int[] dimensions(byte[] bytes) {
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) throw bad("UNREADABLE_IMAGE", "The image could not be read. Export it again as PNG or JPG.");

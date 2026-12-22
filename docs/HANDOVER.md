@@ -1,0 +1,96 @@
+# Handover: start here
+
+For whoever picks this project up next, person or coding agent. Last updated 22 December 2026.
+No passwords or keys belong in this file or anywhere in the repository: **the GitHub repository is public.**
+
+## What this is
+
+InventryPro is a multi-tenant business app for Nigerian traders: stock, sales, purchasing, accounting, WhatsApp messages and online orders. Each business (tenant) sees only its own data. InventryPro's own staff use the platform admin at `/admin`.
+
+| Part | Where |
+|---|---|
+| API: Java 21, Spring Boot 3.5 | `apps/api` |
+| Web: React 19, Vite, Tailwind | `apps/web` |
+| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V18). `database/migrations/postgresql` is an older copy that nothing uses. |
+| Deployment scripts | `deploy/scripts` |
+| Older, detailed notes | [BUILD_STATUS.md](BUILD_STATUS.md) (12 December; it still says MySQL, but the project now uses PostgreSQL), [PAYMENTS_AND_PLANS.md](PAYMENTS_AND_PLANS.md) |
+
+## What is live
+
+| Part | Address / name | How it updates |
+|---|---|---|
+| Web | https://inventoryproone.vercel.app (Vercel project `inventorypro`, root `apps/web`) | Every push to `main` |
+| API | https://inventoryproone-api.vercel.app (Vercel project `inventoryproone-api`, container from `Dockerfile.vercel`) | **Only** when someone runs `bash deploy/scripts/vercel-api-setup.sh --deploy` |
+| Database | Supabase project `vwdfqcogshzpwsjujmjb`, schema `inventrypro` (not `public`) | The API applies new migrations when it starts |
+
+- The browser only talks to the web address; `apps/web/vercel.json` forwards `/api/*` to the API.
+- Platform admin sign-in: `/admin/login` as `admin@inventorypro.com`. The owner chose the password; ask them.
+- Deploy the API **before** pushing web code that needs new endpoints.
+- The API stops after about 5 minutes without visitors and takes 10 to 15 seconds to start again. Scheduled jobs (email, alerts, bulk WhatsApp) run only while it is up.
+- Vercel refuses request bodies over 4.5 MB, so the web app limits uploads to 4 MB.
+
+### Scripts
+
+| Command | What it does |
+|---|---|
+| `bash deploy/scripts/vercel-api-setup.sh --deploy` | Deploys the API from this folder |
+| `bash deploy/scripts/vercel-api-setup.sh` | Sets the API's settings (asks for missing passwords), then deploys |
+| `ASK_DB_PASSWORD=1` or `ASK_ADMIN_PASSWORD=1` before that command | Asks again for that password |
+| `bash deploy/scripts/connect-services.sh [storage\|email]` | Connects Supabase Storage and Brevo: checks the keys, saves them in Vercel, redeploys |
+
+Do not change `vercel.json` or run git merges while one of these is running; the Vercel CLI reads that file at every step.
+
+## Status of the services
+
+| Service | Status |
+|---|---|
+| Uploaded files | Kept in the database table `stored_file_contents` (`STORAGE_PROVIDER=database`, set in `Dockerfile.vercel`), so restarts do not lose them. `connect-services.sh storage` moves **new** files to Supabase Storage; older ones are still read from the database. **Waiting for the owner's S3 access keys.** |
+| Email (Brevo) | Code and script are ready; `MAIL_ENABLED` is false until `connect-services.sh email` is run. **Waiting for the owner's Brevo SMTP key and a verified sender.** Port 2525 is used because 587 is blocked on the owner's network. Unsent mail waits in `email_outbox`. |
+| WhatsApp | Click-to-chat needs no setup. Automatic bulk sending needs the business's own WAHA or Evolution API gateway. No real message has been sent through a gateway yet. |
+| Paystack | Keys are entered in Platform admin, Settings. Not checked on the live site. |
+
+To see what is set: `vercel env ls production --scope imaginr --project inventoryproone-api`.
+
+## Built in December 2026
+
+| Feature | Main code |
+|---|---|
+| WhatsApp messages, single and bulk | `whatsapp/`, `pages/app/WhatsApp.tsx`, V15 |
+| Ordering from WhatsApp messages | `orders/`, `pages/public/Shop.tsx`, `pages/app/OnlineOrders.tsx`, V17 |
+| Import products or stock (CSV, Word, Excel, PDF, pasted text) | `imports/`, `components/ImportDialog.tsx` |
+| Admin: all records and audit trail of a business | `platform/TenantDataService`, `pages/admin/TenantRecords.tsx` |
+| Admin: delete a business for good | `platform/TenantEraser`, V16 |
+| Admin: a business's letterhead and stock upload | `platform/TenantBrandingController`, `imports/ProductImportController`, buttons in `pages/admin/Tenants.tsx` |
+| Letterhead fitting | `documents/LetterheadImages.clearSpace`, `DocumentService.fit` |
+
+**How an online order works:** staff add products to a message; the customer opens `/shop/{token}`, orders, sees the owner's bank account, pays and uploads a screenshot (`AWAITING_PAYMENT` → `PAYMENT_SENT`); the owner and shop are notified; staff check the bank and confirm (`CONFIRMED`, which records the sale and takes the stock) and then mark it `DELIVERED`. A screenshot is not proof of payment, so nothing reaches stock or the books before staff confirm.
+
+**How letterheads fit:** the largest empty stretch of the image is found, and documents print inside it; margins set by hand apply only where they are deeper. Transparent images are measured as they print, on white. Narrow receipts use the header only. If the file is missing, documents print without it.
+
+## Rules to keep
+
+- Every tenant query contains `:tenantId` and goes through `TenantDb`; outside a signed-in session use `TenantContext.callAs` or `ActingFor`.
+- Every controller method needs `@Can`, `@TenantUser`, `@PlatformRole` or `@PublicEndpoint`, or the API will not start.
+- With nobody signed in, permission checks treat the caller as the system. Public endpoints must therefore select only what a customer may see, never cost prices or stock figures.
+- Stock changes only through `StockLedger`, and accounts only through `PostingService`.
+- Never edit a migration that is live; add the next number. A new tenant table needs a `tenant_id` column (deleting a business relies on it) and deferrable foreign keys.
+- Changing `APP_ENCRYPTION_KEY` makes saved gateway keys unreadable; changing `APP_JWT_SECRET` signs everyone out.
+
+## Working on it
+
+```bash
+docker compose up -d --build
+```
+
+- API tests: `cd apps/api && mvn test` (needs Docker). Web: `npm test`, `npm run lint`, `npx tsc -b --noEmit`, `npm run build` in `apps/web`.
+- Test logins for the local app are in `.env.development`. They are not live passwords.
+
+## Known gaps and next steps
+
+1. Run `connect-services.sh` with the owner to finish Supabase Storage and Brevo, then check a password-reset email and an order notification on the live site.
+2. Re-upload any letterhead added to the live site before 22 December's second API deployment; those files were on a disk that restarts wipe.
+3. Products have no photos yet (`products.image_file_id` exists but is unused).
+4. Products tracked by serial or batch number cannot be ordered online.
+5. The GitHub repository is public. Making it private is worth considering.
+6. The database password was once shared in a chat. Reset it in Supabase, then run the setup script with `ASK_DB_PASSWORD=1`.
+7. The live login page logged "An unknown error occurred when fetching the script" once in a test browser. The page and `/sw.js` both load; the cause is not known.
