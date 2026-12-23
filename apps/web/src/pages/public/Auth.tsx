@@ -7,7 +7,7 @@ import { z } from "zod";
 import { Alert, Button, Input, Select } from "../../components/ui";
 import { ApiError, api, get, post } from "../../lib/api";
 import { money } from "../../lib/format";
-import { useUserSession } from "../../lib/session";
+import { homeFor, useUserSession } from "../../lib/session";
 import { AuthShell } from "../admin/AuthShell";
 import type { Plan } from "../admin/Plans";
 
@@ -18,14 +18,13 @@ export function Login() {
   const nav = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const f = useForm({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
-  if (me) return <Navigate to="/app" replace />;
+  if (me) return <Navigate to={homeFor(me)} replace />;
   return (
     <AuthShell title="Sign in" subtitle={<>New to InventryPro? <Link className="font-semibold text-emerald-600 hover:underline" to="/register">Start a free trial</Link></>}>
       <form noValidate className="space-y-4" onSubmit={f.handleSubmit(async (v) => {
         setError(null);
         try {
-          await login(v.email, v.password);
-          nav("/app", { replace: true });
+          nav(homeFor(await login(v.email, v.password)), { replace: true });
         } catch (e) {
           setError(e instanceof ApiError ? e.message : "Could not sign in.");
         }

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Crown, Plus, Search, Stamp, Trash2, Upload } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, api, get } from "../../lib/api";
 import { date, dateTime, money, titleCase } from "../../lib/format";
@@ -10,7 +10,10 @@ import { ImportDialog } from "../../components/ImportDialog";
 import { Tabs } from "../../components/kit";
 import { TenantBranding } from "../app/Settings";
 import type { Plan } from "./Plans";
+import { AccountDialog, DetailsDialog, ExtendDialog, ModulesDialog, PaymentDialog, PRODUCT_NAME, useAdmin, type AccountAction, type Product, type Setup } from "./shared";
 import { RECORD_TABS, TenantOverview, TenantRecords, type RecordTab } from "./TenantRecords";
+
+const HospitalDetail = lazy(() => import("./HospitalDetail"));
 
 interface Page<T> {
   items: T[];
@@ -21,6 +24,8 @@ interface Page<T> {
 interface TenantRow {
   id: number;
   name: string;
+  product: Product;
+  isDemo: boolean;
   status: string;
   email: string;
   phone: string;
@@ -40,32 +45,48 @@ export function subscriptionBadge(status: string, cycle?: string) {
   return <Badge tone={statusTone(status)}>{titleCase(status)}</Badge>;
 }
 
-export function Tenants() {
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [page, setPage] = useState(0);
+const LISTS = {
+  "": { title: "Organisations", description: "Every business and hospital on InventryPro, with its plan and account status.", one: "Organisation", many: "organisations" },
+  BUSINESS: { title: "Business OS", description: "Every business on InventryPro, with its plan and account status.", one: "Business", many: "businesses" },
+  HOSPITAL: { title: "Hospital OS", description: "Every hospital on InventryPro, with its plan and account status.", one: "Hospital", many: "hospitals" },
+};
+
+export function Tenants({ product: fixed }: { product?: Product }) {
+  const [params, setParams] = useSearchParams();
+  const q = params.get("q") ?? "";
+  const status = params.get("status") ?? "";
+  const page = Number(params.get("page") ?? 0);
+  const product = fixed ?? ((params.get("product") as Product | null) || "");
+  const words = LISTS[fixed ?? ""];
+  const put = (next: Record<string, string>) => setParams((p) => { const n = new URLSearchParams(p); n.delete("page"); for (const [k, v] of Object.entries(next)) if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
   const [creating, setCreating] = useState(false);
   const { me } = useAdminSession();
   const list = useQuery({
-    queryKey: ["admin", "tenants", q, status, page],
-    queryFn: () => get<Page<TenantRow>>(`/api/platform/tenants?q=${encodeURIComponent(q)}&status=${status}&page=${page}&size=25`, "admin"),
+    queryKey: ["admin", "tenants", q, status, product, page],
+    queryFn: () => get<Page<TenantRow>>(`/api/platform/tenants?q=${encodeURIComponent(q)}&status=${status}&product=${product}&page=${page}&size=25`, "admin"),
   });
   const canEdit = me?.role === "SUPER_ADMIN" || me?.role === "BILLING";
   return (
     <>
       <PageHeader
-        title="Businesses"
-        description="Every business on InventryPro, with its plan and account status."
-        actions={canEdit && <Button onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> New business</Button>}
+        title={words.title}
+        description={words.description}
+        actions={<>
+          {fixed === "HOSPITAL" && me?.role !== "BILLING" && <Link to="/admin/hospitals/areas"><Button variant="secondary">Attendance areas map</Button></Link>}
+          {fixed === "HOSPITAL" && <Link to="/admin/hospitals/demo"><Button variant="secondary">Demo hospital</Button></Link>}
+          {canEdit && fixed !== "HOSPITAL" && <Button variant={fixed ? "primary" : "secondary"} onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> New business</Button>}
+          {canEdit && fixed !== "BUSINESS" && <Link to="/admin/hospitals/new"><Button><Plus className="size-4" aria-hidden /> New hospital</Button></Link>}
+        </>}
       />
       <div className="card p-4">
         <div className="flex flex-wrap gap-3">
           <label className="relative min-w-60 flex-1">
             <span className="sr-only">Search</span>
             <Search className="absolute top-3 left-3 size-4 text-slate" aria-hidden />
-            <input className="input pl-9" placeholder="Name, email, phone or ID" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+            <input className="input pl-9" placeholder="Name, email, phone or ID" value={q} onChange={(e) => put({ q: e.target.value })} />
           </label>
-          <select className="input w-auto" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} aria-label="Filter by status">
+          {!fixed && <select className="input w-auto" value={product} onChange={(e) => put({ product: e.target.value })} aria-label="Filter by product"><option value="">Both products</option><option value="BUSINESS">Business OS</option><option value="HOSPITAL">Hospital OS</option></select>}
+          <select className="input w-auto" value={status} onChange={(e) => put({ status: e.target.value })} aria-label="Filter by status">
             <option value="">All statuses</option>
             <option value="TRIALING">On trial</option>
             <option value="ACTIVE">Active</option>
@@ -73,21 +94,23 @@ export function Tenants() {
             <option value="PAST_DUE">Past due</option>
             <option value="EXPIRED">Expired</option>
             <option value="CANCELLED">Cancelled</option>
+            <option value="PENDING_PAYMENT">Waiting for activation</option>
             <option value="SUSPENDED">Suspended</option>
+            <option value="CLOSED">Deactivated</option>
           </select>
         </div>
         <div className="mt-4 overflow-x-auto">
           {list.isLoading ? (
             <Spinner />
           ) : list.isError ? (
-            <Alert tone="error">Could not load businesses. {(list.error as ApiError).message}</Alert>
+            <Alert tone="error">Could not load the list. {(list.error as ApiError).message}</Alert>
           ) : !list.data?.items.length ? (
-            <Empty title="No businesses match" />
+            <Empty title={`No ${words.many} match`} />
           ) : (
             <table className="w-full min-w-[720px] text-sm">
               <thead>
                 <tr className="border-b border-line">
-                  <th className="table-head py-2">Business</th>
+                  <th className="table-head py-2">{words.one}</th>
                   <th className="table-head py-2">Plan</th>
                   <th className="table-head py-2">Subscription</th>
                   <th className="table-head py-2">Renews / ends</th>
@@ -100,12 +123,12 @@ export function Tenants() {
                   <tr key={t.id} className="hover:bg-cloud/60">
                     <td className="py-3">
                       <Link to={`/admin/tenants/${t.id}`} className="font-semibold text-navy hover:underline">{t.name}</Link>
-                      <p className="text-xs text-slate">#{t.id} · {t.ownerEmail ?? t.email}</p>
+                      <p className="text-xs text-slate">#{t.id} · {t.ownerEmail ?? t.email}{!fixed && ` · ${PRODUCT_NAME[t.product]}`}{t.isDemo && " · demo"}</p>
                     </td>
                     <td className="py-3">{t.planName}</td>
                     <td className="py-3">{subscriptionBadge(t.subscriptionStatus, t.billingCycle)}</td>
                     <td className="py-3 text-slate">{t.billingCycle === "LIFETIME" ? "Never" : date(t.currentPeriodEnd ?? t.trialEndsAt)}</td>
-                    <td className="py-3"><Badge tone={statusTone(t.status)}>{titleCase(t.status)}</Badge></td>
+                    <td className="py-3"><Badge tone={statusTone(t.status)}>{t.status === "CLOSED" ? "Deactivated" : titleCase(t.status)}</Badge></td>
                     <td className="py-3 text-slate">{date(t.createdAt)}</td>
                   </tr>
                 ))}
@@ -115,10 +138,10 @@ export function Tenants() {
         </div>
         {list.data && list.data.total > list.data.size && (
           <div className="mt-4 flex items-center justify-between text-sm text-slate">
-            <span>{list.data.total} businesses</span>
+            <span>{list.data.total} {words.many}</span>
             <div className="flex gap-2">
-              <Button variant="secondary" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-              <Button variant="secondary" size="sm" disabled={(page + 1) * list.data.size >= list.data.total} onClick={() => setPage(page + 1)}>Next</Button>
+              <Button variant="secondary" size="sm" disabled={page === 0} onClick={() => put({ page: String(page - 1) })}>Previous</Button>
+              <Button variant="secondary" size="sm" disabled={(page + 1) * list.data.size >= list.data.total} onClick={() => put({ page: String(page + 1) })}>Next</Button>
             </div>
           </div>
         )}
@@ -171,7 +194,7 @@ function CreateTenantDialog({ open, onClose }: { open: boolean; onClose: () => v
         <Input label="Owner's email" type="email" value={v.ownerEmail} onChange={set("ownerEmail")} hint="They receive an invitation to choose a password." error={fe["administrator.email"]} />
         <Select label="Plan" value={v.planId} onChange={set("planId")}>
           <option value="">Choose a plan</option>
-          {plans.data?.filter((p) => p.status === "ACTIVE").map((p) => (
+          {plans.data?.filter((p) => p.status === "ACTIVE" && p.product !== "HOSPITAL").map((p) => (
             <option key={p.id} value={p.id}>{p.name}{p.billingType === "LIFETIME" ? " (no payment ever)" : ""}</option>
           ))}
         </Select>
@@ -187,10 +210,10 @@ function CreateTenantDialog({ open, onClose }: { open: boolean; onClose: () => v
   );
 }
 
-interface TenantDetailData {
-  tenant: { id: number; name: string; status: string; statusReason?: string; createdVia: string; createdAt: string };
+export interface TenantDetailData {
+  tenant: { id: number; name: string; product: Product; isDemo: boolean; status: string; statusReason?: string; createdVia: string; createdAt: string };
   organisation: Record<string, string | boolean | null>;
-  owner: { fullName: string; email: string; phone?: string; status: string; emailVerifiedAt?: string; lastLoginAt?: string };
+  owner?: { fullName: string; email: string; phone?: string; status: string; emailVerifiedAt?: string; lastLoginAt?: string };
   usage: { users: number; branches: number; products: number; lastActivity?: string };
   subscription: { status: string; billingCycle: string; priceAmount: number; currency: string; trialEndsAt?: string; currentPeriodEnd?: string; graceEndsAt?: string; planName: string; planId: number; billingType: string; cardLast4?: string; autoRenew: boolean; cancelAtPeriodEnd: boolean };
   invoices: { id: number; invoiceNo: string; purpose: string; total: number; currency: string; status: string; issuedAt: string; paidAt?: string; planName: string }[];
@@ -204,12 +227,14 @@ export function TenantDetail() {
   const { me } = useAdminSession();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["admin", "tenant", id], queryFn: () => get<TenantDetailData>(`/api/platform/tenants/${id}`, "admin") });
-  const [dialog, setDialog] = useState<"plan" | "suspend" | "reactivate" | "delete" | "import" | null>(null);
+  const [dialog, setDialog] = useState<"plan" | AccountAction | "details" | "modules" | "extend" | "payment" | "delete" | "import" | null>(null);
   const [params, setParams] = useSearchParams();
   const seesRecords = me?.role === "SUPER_ADMIN" || me?.role === "SUPPORT";
   const stores = useQuery({ queryKey: ["admin", "stores", id], queryFn: () => get<{ id: number; name: string }[]>(`/api/platform/tenants/${id}/import/stores`, "admin"), enabled: dialog === "import" });
+  const setup = useAdmin<Setup>(q.data?.tenant.product === "BUSINESS" && dialog === "modules" ? `/tenants/${id}/setup` : null);
   if (q.isLoading) return <Spinner />;
-  if (!q.data) return <Alert tone="error">Business not found.</Alert>;
+  if (!q.data) return <Alert tone="error">Organisation not found.</Alert>;
+  if (q.data.tenant.product === "HOSPITAL") return <Suspense fallback={<Spinner />}><HospitalDetail d={q.data} /></Suspense>;
   const d = q.data;
   const s = d.subscription;
   const canEdit = me?.role === "SUPER_ADMIN" || me?.role === "BILLING";
@@ -230,18 +255,20 @@ export function TenantDetail() {
             {canEdit && <Button onClick={() => setDialog("plan")}><Crown className="size-4" aria-hidden /> Change plan</Button>}
             {canEdit && (d.tenant.status === "ACTIVE"
               ? <Button variant="secondary" onClick={() => setDialog("suspend")}>Suspend</Button>
-              : <Button variant="secondary" onClick={() => setDialog("reactivate")}>Reactivate</Button>)}
+              : d.tenant.status === "SUSPENDED" && <Button variant="secondary" onClick={() => setDialog("reactivate")}>Reactivate</Button>)}
+            {me?.role === "SUPER_ADMIN" && (d.tenant.status === "CLOSED" ? <Button variant="secondary" onClick={() => setDialog("restore")}>Restore</Button> : <Button variant="secondary" onClick={() => setDialog("deactivate")}>Deactivate</Button>)}
             {me?.role === "SUPER_ADMIN" && <Button variant="danger" onClick={() => setDialog("delete")}><Trash2 className="size-4" aria-hidden /> Delete</Button>}
           </>
         )}
       />
       {d.tenant.status === "SUSPENDED" && <div className="mb-6"><Alert tone="error" title="Suspended">{d.tenant.statusReason}</Alert></div>}
+      {d.tenant.status === "CLOSED" && <div className="mb-6"><Alert tone="error" title="Deactivated">{d.tenant.statusReason}</Alert></div>}
       {seesRecords && <Tabs value={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} tabs={[...RECORD_TABS, { value: "letterhead" as const, label: "Letterhead", hidden: me?.role !== "SUPER_ADMIN" }, { value: "account" as const, label: "Plan and account" }]} />}
       {tab === "overview" && <TenantOverview tenantId={d.tenant.id} onOpen={(t) => setParams({ tab: t })} />}
       {tab === "letterhead" && <TenantBranding tenantId={d.tenant.id} />}
       {tab !== "overview" && tab !== "account" && tab !== "letterhead" && <TenantRecords key={tab} tenantId={d.tenant.id} section={tab} />}
       {tab === "account" && <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="Subscription" className="lg:col-span-2">
+        <Card title="Subscription" className="lg:col-span-2" actions={canEdit && <><Button size="sm" variant="secondary" onClick={() => setDialog("modules")}>Modules</Button>{!lifetime && <><Button size="sm" variant="secondary" onClick={() => setDialog("extend")}>Set end date</Button><Button size="sm" variant="secondary" onClick={() => setDialog("payment")}>Record payment</Button></>}</>}>
           <div className="grid gap-4 sm:grid-cols-3">
             <Info label="Plan" value={<span className="flex items-center gap-2">{s.planName} {subscriptionBadge(s.status, s.billingCycle)}</span>} />
             <Info label="Billing" value={lifetime ? "No payments due, ever" : `${titleCase(s.billingCycle)} · ${money(s.priceAmount, s.currency)}`} />
@@ -259,7 +286,7 @@ export function TenantDetail() {
           </div>
           <p className="mt-4 text-sm text-slate">Last sign-in: {dateTime(d.usage.lastActivity)}</p>
         </Card>
-        <Card title="Business details">
+        <Card title="Business details" actions={me?.role === "SUPER_ADMIN" && <Button size="sm" variant="secondary" onClick={() => setDialog("details")}>Edit</Button>}>
           <dl className="space-y-2 text-sm">
             {[["Email", d.organisation.email], ["Phone", d.organisation.phone], ["Address", [d.organisation.addressLine, d.organisation.city, d.organisation.state].filter(Boolean).join(", ")],
               ["Type", titleCase(String(d.organisation.businessType ?? ""))], ["TIN", d.organisation.taxIdentificationNumber || "—"], ["VAT registered", d.organisation.vatRegistered ? "Yes" : "No"]].map(([k, v]) => (
@@ -268,12 +295,12 @@ export function TenantDetail() {
           </dl>
         </Card>
         <Card title="Owner" actions={<Link to={`/admin/owners?tenant=${d.tenant.id}`} className="text-sm font-semibold text-emerald-600 hover:underline">People and owners →</Link>}>
-          <p className="font-semibold text-navy">{d.owner.fullName}</p>
+          {!d.owner ? <Empty title="No owner" /> : <><p className="font-semibold text-navy">{d.owner.fullName}</p>
           <p className="text-sm text-slate">{d.owner.email}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Badge tone={statusTone(d.owner.status)}>{titleCase(d.owner.status)}</Badge>
             {d.owner.emailVerifiedAt ? <Badge tone="green">email confirmed</Badge> : <Badge tone="gold">email not confirmed</Badge>}
-          </div>
+          </div></>}
         </Card>
         <Card title="Payments">
           {d.payments.length === 0 ? <Empty title="No payments" /> : (
@@ -301,8 +328,12 @@ export function TenantDetail() {
       {dialog === "delete" && <DeleteDialog tenantId={d.tenant.id} name={d.tenant.name} onClose={() => setDialog(null)} />}
       {dialog === "import" && stores.data && <ImportDialog base={`/api/platform/tenants/${d.tenant.id}/import`} realm="admin" stores={stores.data} onClose={() => setDialog(null)} onDone={refresh} />}
       {dialog === "import" && stores.isError && <Dialog open onClose={() => setDialog(null)} title="Upload products or stock"><Alert tone="error">{(stores.error as ApiError).message}</Alert></Dialog>}
-      <AssignPlanDialog open={dialog === "plan"} onClose={() => setDialog(null)} tenantId={d.tenant.id} current={s} onDone={refresh} />
-      <ReasonDialog open={dialog === "suspend" || dialog === "reactivate"} action={dialog === "suspend" ? "suspend" : "reactivate"} tenantId={d.tenant.id} onClose={() => setDialog(null)} onDone={refresh} />
+      <AssignPlanDialog open={dialog === "plan"} onClose={() => setDialog(null)} tenantId={d.tenant.id} current={s} product="BUSINESS" />
+      {(dialog === "suspend" || dialog === "reactivate" || dialog === "deactivate" || dialog === "restore") && <AccountDialog action={dialog} tenantId={d.tenant.id} name={d.tenant.name} onClose={() => setDialog(null)} />}
+      {dialog === "details" && <DetailsDialog tenantId={d.tenant.id} onClose={() => setDialog(null)} />}
+      {dialog === "modules" && setup.data && <ModulesDialog tenantId={d.tenant.id} modules={setup.data.modules} onClose={() => setDialog(null)} />}
+      {dialog === "extend" && <ExtendDialog tenantId={d.tenant.id} trial={s.status === "TRIALING"} onClose={() => setDialog(null)} />}
+      {dialog === "payment" && <PaymentDialog tenantId={d.tenant.id} amount={s.priceAmount} onClose={() => setDialog(null)} />}
     </>
   );
 }
@@ -316,7 +347,9 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function AssignPlanDialog({ open, onClose, tenantId, current, onDone }: { open: boolean; onClose: () => void; tenantId: number; current: TenantDetailData["subscription"]; onDone: () => void }) {
+export function AssignPlanDialog({ open, onClose, tenantId, current, product }: { open: boolean; onClose: () => void; tenantId: number; current: TenantDetailData["subscription"]; product: Product }) {
+  const qc = useQueryClient();
+  const { me } = useAdminSession();
   const plans = useQuery({ queryKey: ["admin", "plans"], queryFn: () => get<Plan[]>("/api/platform/plans", "admin"), enabled: open });
   const [planId, setPlanId] = useState("");
   const [cycle, setCycle] = useState("MONTHLY");
@@ -325,7 +358,7 @@ function AssignPlanDialog({ open, onClose, tenantId, current, onDone }: { open: 
   const m = useMutation({
     mutationFn: () => api("PUT", `/api/platform/tenants/${tenantId}/plan`, { realm: "admin", body: { planId: Number(planId), cycle: chosen?.billingType === "LIFETIME" ? null : cycle, reason } }),
     onSuccess: () => {
-      onDone();
+      qc.invalidateQueries({ queryKey: ["admin"] });
       onClose();
     },
   });
@@ -336,12 +369,12 @@ function AssignPlanDialog({ open, onClose, tenantId, current, onDone }: { open: 
         <p className="text-sm text-slate">Currently on <strong className="text-navy">{current.planName}</strong>. The change applies immediately and no payment is taken.</p>
         <Select label="New plan" value={planId} onChange={(e) => setPlanId(e.target.value)}>
           <option value="">Choose a plan</option>
-          {plans.data?.filter((p) => p.status === "ACTIVE").map((p) => (
+          {plans.data?.filter((p) => p.status === "ACTIVE" && p.product === product && (product === "BUSINESS" || p.billingType !== "LIFETIME" || me?.role === "SUPER_ADMIN")).map((p) => (
             <option key={p.id} value={p.id}>{p.name} {p.billingType === "LIFETIME" ? "· free for life" : `· ${money(p.monthlyPrice)}/month`}</option>
           ))}
         </Select>
         {chosen?.billingType === "LIFETIME" && (
-          <Alert tone="success" title="Lifetime plan">This business will never be asked to pay a subscription. Any open invoice is cancelled and its plan never expires.</Alert>
+          <Alert tone="success" title="Lifetime plan">This account will never be asked to pay a subscription. Any open invoice is cancelled and its plan never expires.</Alert>
         )}
         {chosen && chosen.billingType !== "LIFETIME" && (
           <>
@@ -349,7 +382,7 @@ function AssignPlanDialog({ open, onClose, tenantId, current, onDone }: { open: 
               <option value="MONTHLY">Monthly</option>
               <option value="ANNUAL">Annual</option>
             </Select>
-            {current.billingCycle === "LIFETIME" && <Alert tone="warning">This ends the lifetime plan. The business gets the configured grace days before its first payment is due.</Alert>}
+            {current.billingCycle === "LIFETIME" && <Alert tone="warning">This ends the lifetime plan. They get the configured grace days before its first payment is due.</Alert>}
           </>
         )}
         <Input label="Reason (recorded in the audit log)" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Founding customer agreement" />
@@ -359,7 +392,7 @@ function AssignPlanDialog({ open, onClose, tenantId, current, onDone }: { open: 
   );
 }
 
-function DeleteDialog({ tenantId, name, onClose }: { tenantId: number; name: string; onClose: () => void }) {
+export function DeleteDialog({ tenantId, name, hospital, onClose }: { tenantId: number; name: string; hospital?: boolean; onClose: () => void }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [typed, setTyped] = useState("");
@@ -367,39 +400,20 @@ function DeleteDialog({ tenantId, name, onClose }: { tenantId: number; name: str
   const m = useMutation({
     mutationFn: () => api("POST", `/api/platform/tenants/${tenantId}/delete`, { realm: "admin", body: { confirmName: typed, reason } }),
     onSuccess: () => {
-      nav("/admin/tenants", { replace: true });
+      nav(hospital ? "/admin/hospitals" : "/admin/tenants", { replace: true });
       qc.removeQueries({ queryKey: ["admin", "tenant", String(tenantId)] });
       qc.invalidateQueries({ queryKey: ["admin", "tenants"] });
     },
   });
   return (
-    <Dialog open onClose={onClose} title="Delete this business"
+    <Dialog open onClose={onClose} title={hospital ? "Delete this hospital" : "Delete this business"}
       footer={<><Button variant="secondary" onClick={onClose}>Keep it</Button><Button variant="danger" loading={m.isPending} disabled={typed.trim() !== name.trim() || reason.trim().length < 3} onClick={() => m.mutate()}>Delete for good</Button></>}>
       <div className="space-y-4">
-        <Alert tone="error" title="This cannot be undone">Everything {name} has recorded is erased: sales, stock, customers, staff, accounts, messages and files. Everyone there loses access at once. To stop access but keep the records, suspend the business instead.</Alert>
+        <Alert tone="error" title="This cannot be undone">Everything {name} has recorded is erased: {hospital ? "staff, attendance, patients, dispensing, stock, approvals and files" : "sales, stock, customers, staff, accounts, messages and files"}. Everyone there loses access at once. To stop access but keep the records, deactivate the account instead.</Alert>
         <Input label={`Type "${name}" to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         <Input label="Reason (kept in the InventryPro audit log)" value={reason} onChange={(e) => setReason(e.target.value)} />
         {m.error && <Alert tone="error">{(m.error as ApiError).message}</Alert>}
       </div>
-    </Dialog>
-  );
-}
-
-function ReasonDialog({ open, action, tenantId, onClose, onDone }: { open: boolean; action: "suspend" | "reactivate"; tenantId: number; onClose: () => void; onDone: () => void }) {
-  const [reason, setReason] = useState("");
-  const m = useMutation({
-    mutationFn: () => api("POST", `/api/platform/tenants/${tenantId}/${action}`, { realm: "admin", body: { reason } }),
-    onSuccess: () => {
-      onDone();
-      onClose();
-    },
-  });
-  return (
-    <Dialog open={open} onClose={onClose} title={action === "suspend" ? "Suspend this business" : "Reactivate this business"}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant={action === "suspend" ? "danger" : "primary"} loading={m.isPending} disabled={reason.trim().length < 3} onClick={() => m.mutate()}>{action === "suspend" ? "Suspend" : "Reactivate"}</Button></>}>
-      {action === "suspend" && <p className="mb-4 text-sm text-slate">Everyone at this business is signed out and cannot sign in until you reactivate it. Their records are kept.</p>}
-      <Input label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
-      {m.error && <div className="mt-3"><Alert tone="error">{(m.error as ApiError).message}</Alert></div>}
     </Dialog>
   );
 }

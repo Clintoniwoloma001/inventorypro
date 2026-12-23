@@ -1,0 +1,23 @@
+{
+  "id": "/hospital",
+  "name": "InventryPro Hospital OS",
+  "short_name": "Hospital OS",
+  "description": "Staff, attendance, stores, dispensing and approvals for hospitals.",
+  "start_url": "/hospital/dashboard",
+  "scope": "/hospital/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F7FA",
+  "theme_color": "#0b2545",
+  "categories": ["business", "medical", "productivity"],
+  "icons": [
+    { "src": "/icons/hospital-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/hospital-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/hospital-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/hospital-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Clock in or out", "url": "/hospital/attendance" },
+    { "name": "Dispense", "url": "/hospital/dispensing/new" }
+  ]
+}

@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, errorMessage, get } from "../../lib/api";
 import { dateTime, titleCase } from "../../lib/format";
 import { useAdminSession } from "../../lib/session";
+import type { Product } from "./shared";
 import { Alert, Badge, Button, Card, Dialog, Empty, Input, PageHeader, Spinner, statusTone } from "../../components/ui";
 
 interface TenantRow { id: number; name: string; status: string; email: string; ownerEmail?: string; planName: string }
@@ -17,28 +18,30 @@ interface Person {
  * Choose who owns each business. An owner has full access to every branch, the warehouse and the business settings.
  * A business always keeps at least one active owner.
  */
-export function Owners() {
+export function Owners({ product = "BUSINESS" }: { product?: Product }) {
+  const hospital = product === "HOSPITAL";
+  const one = hospital ? "hospital" : "business";
   const { me } = useAdminSession();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
   const tenantId = Number(params.get("tenant")) || null;
   const search = useQuery({
-    queryKey: ["admin", "owner-search", q],
-    queryFn: () => get<{ items: TenantRow[] }>(`/api/platform/tenants?q=${encodeURIComponent(q)}&page=0&size=10`, "admin"),
+    queryKey: ["admin", "owner-search", product, q],
+    queryFn: () => get<{ items: TenantRow[] }>(`/api/platform/tenants?q=${encodeURIComponent(q)}&product=${product}&page=0&size=10`, "admin"),
   });
   const pick = (id: number) => setParams({ tenant: String(id) });
   const byId = /^\d+$/.test(q.trim()) ? Number(q.trim()) : null;
 
   return (
     <>
-      <PageHeader title="Business owners" description="Pick a business to see everyone in it and their roles, then choose who its owners are. Owners have full access, including every branch and the warehouse." />
+      <PageHeader title={hospital ? "Hospital owners" : "Business owners"} description={`Pick a ${one} to see everyone in it and their roles, then choose who its owners are. Owners have full access, including every ${hospital ? "site and module" : "branch and the warehouse"}.`} />
       <div className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <Card title="Business">
+        <Card title={hospital ? "Hospital" : "Business"}>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate" aria-hidden />
-            <input className="input pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Business ID, name or email" aria-label="Find a business" />
+            <input className="input pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ID, name or email" aria-label={`Find a ${one}`} />
           </div>
-          {byId && <Button className="mt-3 w-full" variant="secondary" onClick={() => pick(byId)}>Open business {byId}</Button>}
+          {byId && <Button className="mt-3 w-full" variant="secondary" onClick={() => pick(byId)}>Open {one} {byId}</Button>}
           <ul className="mt-3 divide-y divide-line">
             {search.data?.items.map((t) => (
               <li key={t.id}>
@@ -50,10 +53,10 @@ export function Owners() {
               </li>
             ))}
           </ul>
-          {search.data?.items.length === 0 && <p className="mt-3 text-sm text-slate">No business matches.</p>}
+          {search.data?.items.length === 0 && <p className="mt-3 text-sm text-slate">No {one} matches.</p>}
         </Card>
         {tenantId ? <People tenantId={tenantId} canChange={me?.role === "SUPER_ADMIN"} /> : (
-          <Card><Empty title="Choose a business">Search by its ID, name or email, then pick it from the list.</Empty></Card>
+          <Card><Empty title={`Choose a ${one}`}>Search by its ID, name or email, then pick it from the list.</Empty></Card>
         )}
       </div>
     </>

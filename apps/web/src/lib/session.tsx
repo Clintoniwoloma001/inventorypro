@@ -1,8 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { Branding } from "./branding";
 import { api, onSessionEnded, refresh, setToken, type Realm } from "./api";
 
 export interface UserMe {
   user: { id: number; name: string; email: string; owner: boolean; mustChangePassword: boolean; allBranches?: boolean; defaultBranchId?: number | null };
+  product?: "BUSINESS" | "HOSPITAL";
+  /** A sample account, marked as such on every screen. */
+  demo?: boolean;
+  branding?: Branding | null;
+  employee?: { id: number; employeeNo: string; fullName: string; departmentId: number | null; departmentName: string | null } | null;
   permissions: string[];
   tenantStatus: string;
   organisation: {
@@ -11,6 +17,7 @@ export interface UserMe {
     phone: string;
     city?: string;
     state?: string;
+    timezone?: string;
     vatRegistered?: boolean;
     pricesIncludeTax?: boolean;
     maxDiscountPercent?: number;
@@ -126,3 +133,6 @@ export const UserSessionProvider = user.Provider;
 export const useUserSession = user.useSession;
 export const AdminSessionProvider = admin.Provider;
 export const useAdminSession = admin.useSession;
+
+/** Where each product's people land. */
+export const homeFor = (me: Pick<UserMe, "product">) => (me.product === "HOSPITAL" ? "/hospital/dashboard" : "/app");

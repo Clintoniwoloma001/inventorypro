@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ApiError } from "./lib/api";
 import { AdminSessionProvider, UserSessionProvider, useAdminSession, useUserSession } from "./lib/session";
@@ -11,6 +11,9 @@ import { AdminLayout } from "./pages/admin/AdminLayout";
 import { AdminSettings } from "./pages/admin/AdminSettings";
 import { Admins } from "./pages/admin/Admins";
 import { AuditLog } from "./pages/admin/AuditLog";
+import { BrandingHome } from "./pages/admin/BrandingHome";
+import { Demo } from "./pages/admin/Demo";
+import { People } from "./pages/admin/People";
 import { Owners } from "./pages/admin/Owners";
 import { Payments } from "./pages/admin/Payments";
 import { Plans } from "./pages/admin/Plans";
@@ -28,6 +31,7 @@ import { Pos } from "./pages/app/Pos";
 import { PurchaseOrderDetail, Purchasing } from "./pages/app/Purchasing";
 import { SaleDetail, Sales } from "./pages/app/Sales";
 import { Stock } from "./pages/app/Stock";
+import { DailyReport } from "./pages/app/DailyReport";
 import { Activity } from "./pages/app/Activity";
 import { Reports } from "./pages/app/Reports";
 import { Team } from "./pages/app/Team";
@@ -39,6 +43,12 @@ import { ForgotPassword, Login, Register, ResetPassword, VerifyEmail } from "./p
 import { Landing } from "./pages/public/Landing";
 import { CustomerOrder, Shop } from "./pages/public/Shop";
 import { SandboxCheckout } from "./pages/public/SandboxCheckout";
+
+import { Spinner } from "./components/ui";
+
+const HospitalWizard = lazy(() => import("./pages/admin/HospitalWizard"));
+const FenceOverview = lazy(() => import("./pages/admin/FenceOverview"));
+const Hospital = lazy(() => import("./pages/hospital/HospitalRoutes"));
 
 export function makeQueryClient() {
   return new QueryClient({
@@ -89,16 +99,26 @@ export function AppRoutes() {
         <Route path="notifications" element={<Notifications />} />
         <Route path="team" element={<Team />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="daily-report" element={<DailyReport />} />
         <Route path="activity" element={<Activity />} />
         <Route path="billing" element={<NotForLifetime><Billing /></NotForLifetime>} />
         <Route path="billing/return" element={<NotForLifetime><BillingReturn /></NotForLifetime>} />
       </Route>
+      <Route path="/hospital/*" element={<Suspense fallback={<Spinner />}><Hospital /></Suspense>} />
       <Route path="/admin/login" element={<AdminLogin />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<AdminDashboard />} />
-        <Route path="tenants" element={<Tenants />} />
+        <Route path="tenants" element={<Tenants key="ALL" />} />
         <Route path="tenants/:id" element={<TenantDetail />} />
-        <Route path="owners" element={<Owners />} />
+        <Route path="businesses" element={<Tenants key="BUSINESS" product="BUSINESS" />} />
+        <Route path="hospitals" element={<Tenants key="HOSPITAL" product="HOSPITAL" />} />
+        <Route path="hospitals/new" element={<Suspense fallback={<Spinner />}><HospitalWizard /></Suspense>} />
+        <Route path="hospitals/areas" element={<Suspense fallback={<Spinner />}><FenceOverview /></Suspense>} />
+        <Route path="hospitals/demo" element={<Demo />} />
+        <Route path="hospital-owners" element={<Owners key="HOSPITAL" product="HOSPITAL" />} />
+        <Route path="people" element={<People />} />
+        <Route path="branding" element={<BrandingHome />} />
+        <Route path="owners" element={<Owners key="BUSINESS" />} />
         <Route path="plans" element={<Plans />} />
         <Route path="payments" element={<Payments />} />
         <Route path="settings" element={<AdminSettings />} />

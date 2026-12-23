@@ -100,7 +100,7 @@ export function Activity() {
   };
   return (
     <>
-      <PageHeader title="Activity" description="Everything your team does in InventryPro: sales, cancellations, stock changes, orders, payments and changes to access. It cannot be edited or deleted."
+      <PageHeader title={me?.product === "HOSPITAL" ? "Audit trail" : "Activity"} description={me?.product === "HOSPITAL" ? "Everything your team does: dispensing, stock changes, approvals, attendance corrections, payments and changes to access. It cannot be edited or deleted." : "Everything your team does in InventryPro: sales, cancellations, stock changes, orders, payments and changes to access. It cannot be edited or deleted."}
         actions={<Button variant="secondary" onClick={exportCsv}><Download className="size-4" />Export CSV</Button>} />
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-2">

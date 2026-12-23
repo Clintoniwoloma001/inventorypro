@@ -96,14 +96,14 @@ export function Toggle({ checked, onChange, label, description, disabled }: { ch
 
 export function Card({ title, description, actions, children, className }: { title?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={clsx("card p-5 sm:p-6", className)}>
+    <section className={clsx("card min-w-0 p-5 sm:p-6", className)}>
       {(title || actions) && (
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="mr-auto">
             {title && <h2 className="text-lg font-bold">{title}</h2>}
             {description && <p className="mt-1 text-sm text-slate">{description}</p>}
           </div>
-          {actions}
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}
       {children}
@@ -242,7 +242,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
         <h1 className="text-2xl font-extrabold sm:text-[28px]">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-slate">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-end gap-2">{actions}</div>}
     </div>
   );
 }

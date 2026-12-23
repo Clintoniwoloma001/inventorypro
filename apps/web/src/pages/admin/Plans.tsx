@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Crown, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Tabs } from "../../components/kit";
 import { ApiError, api, get } from "../../lib/api";
 import { money } from "../../lib/format";
 import { useAdminSession } from "../../lib/session";
@@ -11,6 +13,7 @@ export interface Plan {
   code: string;
   name: string;
   description: string;
+  product: "BUSINESS" | "HOSPITAL";
   billingType: "RECURRING" | "LIFETIME";
   monthlyPrice: number;
   annualPrice: number;
@@ -24,30 +27,39 @@ export interface Plan {
   subscribers?: number;
 }
 
-const FEATURES: Record<string, string> = {
-  ACCOUNTING: "Full double-entry accounting and financial statements",
-  ADVANCED_REPORTS: "Advanced stock, sales and branch analytics",
-  ADVANCED_CONTROLS: "Purchase requisitions and custom roles",
+export const FEATURES: Record<Plan["product"], Record<string, string>> = {
+  BUSINESS: {
+    ACCOUNTING: "Full double-entry accounting and financial statements",
+    ADVANCED_REPORTS: "Advanced stock, sales and branch analytics",
+    ADVANCED_CONTROLS: "Purchase requisitions and custom roles",
+  },
+  HOSPITAL: {
+    HOSPITAL_STAFF: "Staff and HR records", HOSPITAL_ATTENDANCE: "GPS attendance", HOSPITAL_SHIFTS: "Shift scheduling", HOSPITAL_LEAVE: "Leave management", HOSPITAL_STORES: "Inventory and stores", HOSPITAL_DISPENSING: "Patient drug dispensing",
+    HOSPITAL_PROCUREMENT: "Procurement and approval workflows", HOSPITAL_EXPENSES: "Expense requests", HOSPITAL_REPORTS: "Hospital reports", HOSPITAL_BRANDING: "Hospital branding", ADVANCED_CONTROLS: "Custom roles", ACCOUNTING: "Full double-entry accounting",
+  },
 };
-const LIMITS: Record<string, string> = { MAX_BRANCHES: "Branches", MAX_USERS: "Users" };
+export const LIMITS: Record<string, string> = { MAX_BRANCHES: "Branches or sites", MAX_USERS: "Users", MAX_STORAGE_MB: "File storage (MB)" };
 
-const limitText = (n: number) => (n === -1 ? "Unlimited" : String(n));
+const limitText = (n?: number) => (n === undefined || n === -1 ? "Unlimited" : String(n));
 
 export function Plans() {
   const { me } = useAdminSession();
   const q = useQuery({ queryKey: ["admin", "plans"], queryFn: () => get<Plan[]>("/api/platform/plans", "admin") });
+  const [params, setParams] = useSearchParams();
+  const product: Plan["product"] = params.get("product") === "HOSPITAL" ? "HOSPITAL" : "BUSINESS";
   const [editing, setEditing] = useState<Plan | "new" | null>(null);
   const canEdit = me?.role === "SUPER_ADMIN" || me?.role === "BILLING";
   return (
     <>
       <PageHeader
         title="Plans"
-        description="What businesses pay and what each plan allows. Price changes apply to new purchases and renewals; current periods keep the price that was paid."
+        description="What businesses and hospitals pay and what each plan allows. Price changes apply to new purchases and renewals; current periods keep the price that was paid."
         actions={canEdit && <Button onClick={() => setEditing("new")}><Plus className="size-4" aria-hidden /> New plan</Button>}
       />
+      <Tabs value={product} onChange={(v) => setParams({ product: v }, { replace: true })} tabs={[{ value: "BUSINESS", label: "Business OS" }, { value: "HOSPITAL", label: "Hospital OS" }]} />
       {q.isLoading ? <Spinner /> : (
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-          {q.data?.map((p) => (
+          {q.data?.filter((p) => p.product === product).map((p) => (
             <article key={p.id} className={`card flex flex-col p-5 ${p.billingType === "LIFETIME" ? "ring-2 ring-gold/60" : ""}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -74,12 +86,12 @@ export function Plans() {
                 {Object.entries(LIMITS).map(([k, label]) => (
                   <li key={k} className="flex justify-between"><span className="text-slate">{label}</span><span className="font-semibold">{limitText(p.limits[k])}</span></li>
                 ))}
-                {Object.entries(FEATURES).map(([k, label]) => (
+                {Object.entries(FEATURES[p.product]).map(([k, label]) => (
                   <li key={k} className={p.features[k] ? "text-charcoal" : "text-slate/60 line-through"}>{label}</li>
                 ))}
               </ul>
               <div className="mt-auto flex items-center justify-between border-t border-line pt-4 text-sm">
-                <span className="text-slate">{p.subscribers ?? 0} {p.subscribers === 1 ? "business" : "businesses"}</span>
+                <span className="text-slate">{p.subscribers ?? 0} {p.subscribers === 1 ? "subscriber" : "subscribers"}</span>
                 {canEdit && <Button variant="secondary" size="sm" onClick={() => setEditing(p)}><Pencil className="size-3.5" aria-hidden /> Edit</Button>}
               </div>
             </article>
@@ -88,18 +100,19 @@ export function Plans() {
       )}
       <Card className="mt-6" title="About the Lifetime plan">
         <p className="text-sm text-slate">
-          A business on a lifetime plan is never invoiced, never charged and never expires. It is not offered on the sign-up page or at checkout: you give it to a
-          business from its page under <strong>Businesses → Change plan</strong>, or when you create a business. You can edit what it allows here.
+          An account on a lifetime plan is never invoiced, never charged and never expires. It is not offered on the sign-up page or at checkout: you give it to a
+          business or hospital with <strong>Change plan</strong> on its page, or when you create it. You can edit what it allows here.
         </p>
       </Card>
-      {editing && <PlanDialog plan={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <PlanDialog product={product} plan={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </>
   );
 }
 
-function PlanDialog({ plan, onClose }: { plan: Plan | null; onClose: () => void }) {
+function PlanDialog({ plan, product, onClose }: { plan: Plan | null; product: Plan["product"]; onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState(() => ({
+    product,
     code: plan?.code ?? "",
     name: plan?.name ?? "",
     description: plan?.description ?? "",
@@ -110,8 +123,8 @@ function PlanDialog({ plan, onClose }: { plan: Plan | null; onClose: () => void 
     isPublic: plan?.isPublic ?? true,
     status: plan?.status ?? "ACTIVE",
     sortOrder: String(plan?.sortOrder ?? 50),
-    limits: { MAX_BRANCHES: plan?.limits.MAX_BRANCHES ?? 1, MAX_USERS: plan?.limits.MAX_USERS ?? 2 } as Record<string, number>,
-    features: { ACCOUNTING: false, ADVANCED_REPORTS: false, ADVANCED_CONTROLS: false, ...plan?.features } as Record<string, boolean>,
+    limits: { MAX_BRANCHES: plan?.limits.MAX_BRANCHES ?? 1, MAX_USERS: plan?.limits.MAX_USERS ?? 2, MAX_STORAGE_MB: plan?.limits.MAX_STORAGE_MB ?? -1 } as Record<string, number>,
+    features: Object.fromEntries(Object.keys(FEATURES[product]).map((k) => [k, !!plan?.features[k]])) as Record<string, boolean>,
   }));
   const lifetime = f.billingType === "LIFETIME";
   const save = useMutation({
@@ -145,13 +158,13 @@ function PlanDialog({ plan, onClose }: { plan: Plan | null; onClose: () => void 
             <Input label="Description" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} error={fe.description} />
           </div>
           <Select label="Billing" value={f.billingType} onChange={(e) => setF({ ...f, billingType: e.target.value as Plan["billingType"] })}
-            hint={plan?.subscribers ? "Cannot change while businesses are on this plan." : undefined} disabled={!!plan?.subscribers}>
+            hint={plan?.subscribers ? "Cannot change while anyone is on this plan." : undefined} disabled={!!plan?.subscribers}>
             <option value="RECURRING">Recurring (monthly or annual)</option>
             <option value="LIFETIME">Lifetime (never pays)</option>
           </Select>
           <Select label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as Plan["status"] })}>
             <option value="ACTIVE">Active</option>
-            <option value="ARCHIVED">Archived (no new businesses)</option>
+            <option value="ARCHIVED">Archived (nobody new)</option>
           </Select>
         </div>
         {lifetime ? (
@@ -171,7 +184,7 @@ function PlanDialog({ plan, onClose }: { plan: Plan | null; onClose: () => void 
           <Input label="Display order" inputMode="numeric" value={f.sortOrder} onChange={(e) => setF({ ...f, sortOrder: e.target.value })} />
         </div>
         <div className="space-y-4 rounded-xl border border-line p-4">
-          {Object.entries(FEATURES).map(([k, label]) => (
+          {Object.entries(FEATURES[product]).map(([k, label]) => (
             <Toggle key={k} label={label} checked={!!f.features[k]} onChange={(v) => setF({ ...f, features: { ...f.features, [k]: v } })} />
           ))}
           {!lifetime && <Toggle label="Show on the pricing and sign-up pages" checked={f.isPublic} onChange={(v) => setF({ ...f, isPublic: v })} />}

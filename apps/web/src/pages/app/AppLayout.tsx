@@ -1,12 +1,13 @@
 import clsx from "clsx";
 import {
-  BarChart3, Bell, BookOpenCheck, Boxes, Settings as SettingsIcon, Building2, History, CreditCard, LayoutDashboard, LogOut, Menu, MessageCircle, Package, ReceiptText, ScanBarcode, ShoppingBag, ShoppingCart, Truck, Users, Warehouse, X,
+  BarChart3, Bell, BookOpenCheck, Boxes, Settings as SettingsIcon, Building2, History, Mail, CreditCard, LayoutDashboard, LogOut, Menu, MessageCircle, Package, ReceiptText, ScanBarcode, ShoppingBag, ShoppingCart, Truck, Users, Warehouse, X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { Logo } from "../../brand/Logo";
 import { ToastProvider } from "../../components/kit";
 import { Alert, Spinner } from "../../components/ui";
+import { hospitalPath } from "../hospital/paths";
 import { useUserSession } from "../../lib/session";
 import { InstallButton } from "../../pwa/InstallButton";
 import { installAudioUnlock } from "../../lib/alarm";
@@ -58,6 +59,7 @@ const SECTIONS: { title?: string; items: Item[] }[] = [
     title: "Manage",
     items: [
       { to: "/app/reports", label: "Reports", icon: BarChart3, any: ["reports.sales", "reports.inventory", "reports.procurement", "reports.accounting"] },
+      { to: "/app/daily-report", label: "Daily report", icon: Mail, any: ["audit.view"] },
       { to: "/app/activity", label: "Activity log", icon: History, any: ["audit.view"] },
       { to: "/app/team", label: "Team and branches", icon: Building2, any: ["users.manage", "branches.manage"] },
       { to: "/app/settings", label: "Settings", icon: SettingsIcon, any: ["org.manage"] },
@@ -92,6 +94,8 @@ export function AppLayout() {
   }, [userId]);
   if (loading) return <Spinner />;
   if (!me) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  // Shared screens and older notifications link to /app; hospital people have the same screens under /hospital.
+  if (me.product === "HOSPITAL") return <Navigate to={hospitalPath(location.pathname, location.search)} replace />;
   const signOut = async () => {
     // Stop this device ringing for this person before the session ends (shared tills and phones).
     await signOutDevice().catch(() => {});
