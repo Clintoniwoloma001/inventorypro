@@ -22,7 +22,7 @@ cd "$ROOT"
 
 command -v vercel >/dev/null || { echo "Install the Vercel CLI first: npm i -g vercel"; exit 1; }
 command -v openssl >/dev/null || { echo "openssl is needed to generate secrets."; exit 1; }
-vercel whoami >/dev/null 2>&1 || { echo "Sign in to Vercel first: vercel login"; exit 1; }
+vercel whoami --scope "$SCOPE" >/dev/null 2>&1 || { echo "Sign in to Vercel first: vercel login"; exit 1; }
 
 v() { vercel "$@" --scope "$SCOPE"; }
 
