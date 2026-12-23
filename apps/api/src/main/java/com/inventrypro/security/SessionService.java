@@ -1,5 +1,6 @@
 package com.inventrypro.security;
 
+import com.inventrypro.billing.Product;
 import com.inventrypro.common.ApiException;
 import com.inventrypro.common.AppProperties;
 import com.inventrypro.common.Clock;
@@ -129,7 +130,7 @@ public class SessionService {
                 SELECT s.id, s.principal_type, s.tenant_id, s.user_id, s.admin_id, s.support_grant_id,
                        u.full_name, u.email, u.is_owner, u.all_branches, u.status AS user_status, u.must_change_password,
                        a.full_name AS admin_name, a.email AS admin_email, a.role AS admin_role, a.status AS admin_status,
-                       a.must_change_password AS admin_must_change, t.status AS tenant_status, sub.status AS subscription_status,
+                       a.must_change_password AS admin_must_change, t.status AS tenant_status, t.product, sub.status AS subscription_status,
                        g.status AS grant_status, g.expires_at AS grant_expires
                   FROM auth_sessions s
                   LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
@@ -149,24 +150,25 @@ public class SessionService {
                         SELECT DISTINCT rp.permission_code FROM user_roles ur
                           JOIN role_permissions rp ON rp.tenant_id = ur.tenant_id AND rp.role_id = ur.role_id
                          WHERE ur.tenant_id = :t AND ur.user_id = :u""", key, String.class));
-                if (r.bool("isOwner")) permissions.addAll(jdbc.queryForList("SELECT code FROM permissions", Map.of(), String.class));
+                if (r.bool("isOwner")) permissions.addAll(jdbc.queryForList("SELECT code FROM permissions WHERE product IN ('SHARED', :product)",
+                        Map.of("product", r.str("product")), String.class));
                 boolean all = r.bool("allBranches") || r.bool("isOwner");
                 Set<Long> branches = all ? Set.of() : new HashSet<>(jdbc.queryForList(
                         "SELECT branch_id FROM user_branches WHERE tenant_id = :t AND user_id = :u", key, Long.class));
                 yield Optional.of(new AuthPrincipal(AuthPrincipal.Type.USER, sessionId, r.lng("tenantId"), r.lng("userId"), null, null,
                         r.str("fullName"), r.str("email"), r.bool("isOwner"), all, branches, Set.copyOf(permissions), null,
-                        r.bool("mustChangePassword"), r.str("tenantStatus"), r.str("subscriptionStatus")));
+                        r.bool("mustChangePassword"), r.str("tenantStatus"), r.str("subscriptionStatus"), Product.valueOf(r.str("product"))));
             }
             case PLATFORM_ADMIN -> "ACTIVE".equals(r.str("adminStatus"))
                     ? Optional.of(new AuthPrincipal(AuthPrincipal.Type.PLATFORM_ADMIN, sessionId, null, null, r.lng("adminId"), null,
                         r.str("adminName"), r.str("adminEmail"), false, false, Set.of(), Set.of(), r.str("adminRole"),
-                        r.bool("adminMustChange"), null, null))
+                        r.bool("adminMustChange"), null, null, null))
                     : Optional.empty();
             case SUPPORT -> "ACTIVE".equals(r.str("adminStatus")) && "APPROVED".equals(r.str("grantStatus"))
                     && r.instant("grantExpires").isAfter(Instant.now())
                     ? Optional.of(new AuthPrincipal(AuthPrincipal.Type.SUPPORT, sessionId, r.lng("tenantId"), null, r.lng("adminId"),
                         r.lng("supportGrantId"), r.str("adminName") + " (InventryPro support)", r.str("adminEmail"), false, true,
-                        Set.of(), SUPPORT_PERMISSIONS, null, false, r.str("tenantStatus"), r.str("subscriptionStatus")))
+                        Set.of(), SUPPORT_PERMISSIONS, null, false, r.str("tenantStatus"), r.str("subscriptionStatus"), Product.valueOf(r.str("product"))))
                     : Optional.empty();
         };
     }

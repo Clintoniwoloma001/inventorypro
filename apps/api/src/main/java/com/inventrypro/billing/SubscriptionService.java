@@ -135,7 +135,7 @@ public class SubscriptionService {
 
     private long issueForPurchase(long planId, BillingCycle cycle) {
         requirePurchasable(cycle);
-        Row plan = plans.requireSellable(planId);
+        Row plan = plans.requireSellable(planId, product());
         Row sub = lock();
         requireNotLifetime(sub);
         requireFits(plan);
@@ -145,7 +145,8 @@ public class SubscriptionService {
         boolean sameDeal = sub.lng("planId") == planId && cycle.name().equals(sub.str("billingCycle"));
 
         if (!PAID_STATES.contains(status)) {
-            return issue(sub, sub.get("activatedAt") == null ? "NEW" : "REACTIVATION", plan, cycle, price, Money.ZERO, now, cycle.advance(now), now);
+            boolean first = sub.get("activatedAt") == null;
+            return issue(sub, first ? "NEW" : "REACTIVATION", plan, cycle, price, first ? PlanService.introCredit(plan, price) : Money.ZERO, now, cycle.advance(now), now);
         }
         if ("PAST_DUE".equals(status) || sameDeal) {
             Instant from = sub.instant("currentPeriodEnd");
@@ -340,7 +341,7 @@ public class SubscriptionService {
         Row sub = lock();
         requireNotLifetime(sub);
         if (!PAID_STATES.contains(sub.str("status"))) throw ApiException.rule("NOT_ACTIVE", "Choose the plan at checkout instead; no paid period is running.");
-        Row plan = plans.requireSellable(planId);
+        Row plan = plans.requireSellable(planId, product());
         requireFits(plan);
         db.update("UPDATE subscriptions SET pending_plan_id = :p, pending_cycle = :c, updated_at = :now WHERE tenant_id = :tenantId",
                 map("p", planId, "c", cycle, "now", Clock.now()));
@@ -485,6 +486,11 @@ public class SubscriptionService {
                 "state-" + to + "-" + sub.instant("currentPeriodEnd").getEpochSecond(), null);
     }
 
+    /** The product this tenant uses; its subscription only ever moves between plans of that product. */
+    private Product product() {
+        return Product.valueOf(db.require("Account", "SELECT product FROM tenants WHERE id = :tenantId", Map.of()).str("product"));
+    }
+
     private Row lock() {
         return db.require("Subscription", "SELECT * FROM subscriptions WHERE tenant_id = :tenantId FOR UPDATE", Map.of());
     }
@@ -499,6 +505,7 @@ public class SubscriptionService {
     @Transactional
     public void assignByPlatform(long planId, BillingCycle cycle, String reason) {
         Row plan = plans.requireAssignable(planId);
+        PlanService.requireProduct(plan, product());
         Row sub = lock();
         requireFits(plan);
         Instant now = Clock.now();
@@ -536,6 +543,64 @@ public class SubscriptionService {
         notifications.send(NotificationEvent.SUBSCRIPTION_RENEWAL, "INFO", "Your plan is now " + plan.str("name"),
                 "Billing is " + cycle.name().toLowerCase() + " at " + plan.str("currency") + " " + price + ". The next payment is due on " + DAY.format(end) + ".",
                 "/app/billing", "plan-set-" + now.getEpochSecond(), null);
+    }
+
+    /**
+     * A payment InventryPro received outside the payment provider (bank transfer, cheque), recorded by a platform
+     * administrator with its reference. It settles the open invoice, or a new one for the current plan, in full.
+     */
+    @Transactional
+    public Row recordManualPayment(BigDecimal amount, String reference, String channel, String note) {
+        Row sub = lock();
+        requireNotLifetime(sub);
+        Row plan = plans.require(sub.lng("planId"));
+        BillingCycle cycle = BillingCycle.valueOf(sub.str("billingCycle"));
+        Row inv = db.one("SELECT * FROM subscription_invoices WHERE tenant_id = :tenantId AND status = 'OPEN' ORDER BY id DESC LIMIT 1 FOR UPDATE", Map.of()).orElse(null);
+        if (inv == null) {
+            Instant now = Clock.now();
+            boolean running = PAID_STATES.contains(sub.str("status")) && sub.instant("currentPeriodEnd") != null;
+            Instant from = running ? sub.instant("currentPeriodEnd") : now;
+            boolean first = sub.get("activatedAt") == null;
+            BigDecimal price = PlanService.price(plan, cycle);
+            long id = issue(sub, running ? "RENEWAL" : first ? "NEW" : "REACTIVATION", plan, cycle, price,
+                    first ? PlanService.introCredit(plan, price) : Money.ZERO, from, cycle.advance(from), now);
+            inv = db.require("Invoice", "SELECT * FROM subscription_invoices WHERE tenant_id = :tenantId AND id = :id", map("id", id));
+        }
+        if (!Money.eq(amount, inv.dec("total"))) {
+            throw ApiException.rule("AMOUNT_MISMATCH", "Invoice " + inv.str("invoiceNo") + " is for " + inv.str("currency") + " " + inv.dec("total")
+                    + ". Record the exact amount, or change the plan first.", Map.of("expected", inv.dec("total")));
+        }
+        String ref = "MANUAL-" + TenantContext.require() + "-" + reference.trim();
+        if (db.count("SELECT COUNT(*) FROM payment_transactions WHERE tenant_id = :tenantId AND reference = :r", map("r", ref)) > 0) {
+            throw ApiException.conflict("PAYMENT_RECORDED", "A payment with the reference " + reference.trim() + " is already recorded.");
+        }
+        db.insert("payment_transactions", map("invoice_id", inv.lng("id"), "provider", "MANUAL", "test_mode", false, "reference", ref, "amount", inv.dec("total"),
+                "currency", inv.str("currency"), "status", "SUCCESS", "initiated_by", "PLATFORM", "channel", channel, "verified_at", Clock.now(),
+                "created_at", Clock.now(), "updated_at", Clock.now()));
+        applyPaidInvoice(sub, inv, null, null);
+        audit.record("SUBSCRIPTION_MANUAL_PAYMENT", "SUBSCRIPTION", sub.lng("id"), "InventryPro recorded a " + channel.toLowerCase().replace('_', ' ') + " payment of "
+                + inv.str("currency") + " " + inv.dec("total") + " (reference " + reference.trim() + ")" + (note == null || note.isBlank() ? "" : ": " + note));
+        return new Row().with("invoiceNo", inv.str("invoiceNo")).with("reference", ref);
+    }
+
+    /** Moves the date the current trial or paid period ends, or starts a trial for a subscription that never ran. */
+    @Transactional
+    public void setEndByPlatform(boolean trial, Instant end, String reason) {
+        Row sub = lock();
+        requireNotLifetime(sub);
+        if (!end.isAfter(Clock.now())) throw ApiException.rule("END_IN_PAST", "Choose a date in the future.");
+        String before = sub.str("status");
+        if (trial && sub.get("activatedAt") != null) throw ApiException.rule("ALREADY_PAID", "This subscription has been paid for before, so extend the paid period instead of giving a trial.");
+        String to = trial ? "TRIALING" : "ACTIVE";
+        BigDecimal mrr = BillingCycle.valueOf(sub.str("billingCycle")).monthlyEquivalent(sub.dec("priceAmount"));
+        BigDecimal delta = !trial && !PAID_STATES.contains(before) ? mrr : Money.ZERO;
+        db.update("""
+                UPDATE subscriptions SET status = :to, current_period_end = :end, current_period_start = COALESCE(current_period_start, :now),
+                       trial_ends_at = CASE WHEN :trial THEN CAST(:end AS timestamp) ELSE NULL END, grace_ends_at = NULL, cancelled_at = NULL, cancel_at_period_end = FALSE,
+                       activated_at = CASE WHEN :trial THEN activated_at ELSE COALESCE(activated_at, :now) END, updated_at = :now WHERE tenant_id = :tenantId""",
+                map("to", to, "end", end, "now", Clock.now(), "trial", trial));
+        event(sub.lng("id"), trial ? "TRIAL_EXTENDED" : "PERIOD_EXTENDED", before, to, delta, "Until " + DAY.format(end) + ": " + reason);
+        audit.record("SUBSCRIPTION_EXTENDED", "SUBSCRIPTION", sub.lng("id"), "InventryPro set the " + (trial ? "trial" : "subscription") + " to run until " + DAY.format(end));
     }
 
     private void event(long subId, String type, String from, String to, BigDecimal mrrDelta, String details) {

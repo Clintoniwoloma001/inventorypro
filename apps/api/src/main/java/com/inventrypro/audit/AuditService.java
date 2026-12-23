@@ -7,6 +7,7 @@ import com.inventrypro.security.Principals;
 import com.inventrypro.security.RequestInfo;
 import com.inventrypro.tenancy.TenantDb;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -20,6 +21,10 @@ import static com.inventrypro.common.SqlRows.map;
 public class AuditService {
     private final TenantDb db;
     private final NamedParameterJdbcTemplate jdbc;
+    private final ApplicationEventPublisher events;
+
+    /** Published inside the transaction of the change, so an alert never tells of something that was rolled back. */
+    public record Recorded(String action, String actorName, String summary, Long branchId, boolean system) {}
 
     public void record(String action, String entityType, Object entityId, String summary) {
         record(action, entityType, entityId, summary, null, null);
@@ -47,6 +52,7 @@ public class AuditService {
                 "action", action, "entity_type", entityType, "entity_id", entityId == null ? null : entityId.toString(),
                 "summary", clip(summary), "details", SqlRows.json(details),
                 "ip_address", info.ip(), "user_agent", info.userAgent(), "created_at", Clock.now()));
+        events.publishEvent(new Recorded(action, actorName, summary, branchId, "SYSTEM".equals(actorType)));
     }
 
     /** Platform staff activity. When a tenant is affected, the tenant sees the same event in its own trail. */

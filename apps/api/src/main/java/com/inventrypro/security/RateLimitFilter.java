@@ -35,7 +35,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private static boolean sensitive(HttpServletRequest r) {
         String u = r.getRequestURI();
-        return "POST".equals(r.getMethod()) && (u.startsWith("/api/public/register") || u.endsWith("/auth/login")
+        return "POST".equals(r.getMethod()) && (u.startsWith("/api/public/register") || u.startsWith("/api/public/demo-requests") || u.endsWith("/auth/login")
                 || u.contains("/auth/password/") || u.endsWith("/auth/verify-email"));
     }
 

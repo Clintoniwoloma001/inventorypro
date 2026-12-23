@@ -1,5 +1,6 @@
 package com.inventrypro.org;
 
+import com.inventrypro.billing.Product;
 import java.util.List;
 
 /** Roles created for every new business. Owners can edit copies; the owner role itself always holds every permission. */
@@ -50,7 +51,49 @@ public enum RoleTemplate {
     AUDITOR("Auditor", "Read-only access to records, reports and the audit trail.", List.of(
             "dashboard.view", "dashboard.financial", "products.view", "products.view_cost", "inventory.view", "inventory.movements",
             "sales.view_all", "customers.view", "customers.balances", "suppliers.view", "purchases.view", "accounting.view", "tax.view",
-            "banking.view", "expenses.view", "reports.sales", "reports.inventory", "reports.procurement", "reports.accounting", "audit.view"));
+            "banking.view", "expenses.view", "reports.sales", "reports.inventory", "reports.procurement", "reports.accounting", "audit.view")),
+
+    // ------------------------------------------------------------------ Hospital OS
+    HOSPITAL_OWNER("Hospital Owner", "Full control of the hospital's account.", List.of("*")),
+    HOSPITAL_ADMINISTRATOR("Hospital Administrator", "Runs the hospital's daily operations, staff, access and settings.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "dashboard.financial", "hospital.staff.view", "hospital.staff.manage", "hospital.attendance.view", "hospital.attendance.approve",
+            "hospital.attendance.manage", "hospital.shifts.manage", "hospital.leave.approve", "hospital.leave.manage", "hospital.patients.view",
+            "hospital.patients.manage", "hospital.dispensing.view", "hospital.stock.issue", "hospital.stock.manage", "hospital.quotations.manage",
+            "hospital.procurement.view_all", "hospital.workflows.manage", "hospital.reports.view", "products.view", "products.view_cost", "products.manage",
+            "inventory.view", "inventory.movements", "suppliers.view", "suppliers.manage", "purchases.view", "purchases.create", "purchases.receive",
+            "purchases.invoice", "expenses.view", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage"))),
+    DEPARTMENT_HEAD("Department Head", "Leads a department: its staff, roster, leave, requests and approvals.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.staff.view", "hospital.attendance.view", "hospital.attendance.approve", "hospital.shifts.manage", "hospital.leave.approve",
+            "products.view", "inventory.view", "purchases.view"))),
+    HR_OFFICER("HR Officer", "Keeps staff records, rosters, attendance and leave.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.staff.view", "hospital.staff.manage", "hospital.attendance.view", "hospital.attendance.approve", "hospital.attendance.manage",
+            "hospital.shifts.manage", "hospital.leave.approve", "hospital.leave.manage", "hospital.reports.view"))),
+    PHARMACIST("Pharmacist", "Dispenses drugs and consumables to patients.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "hospital.dispensing.view", "hospital.dispensing.create", "hospital.dispensing.early",
+            "products.view", "inventory.view", "inventory.movements"))),
+    HOSPITAL_STOREKEEPER("Storekeeper", "Receives, issues, moves and counts stock.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "products.view", "products.view_cost", "products.manage", "inventory.view", "inventory.movements", "hospital.stock.issue", "hospital.stock.manage",
+            "hospital.dispensing.view", "suppliers.view", "purchases.view", "purchases.receive"))),
+    PROCUREMENT_OFFICER("Procurement Officer", "Collects quotations and manages orders and suppliers.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "products.view", "products.view_cost", "inventory.view", "suppliers.view", "suppliers.manage", "hospital.quotations.manage",
+            "hospital.procurement.view_all", "purchases.view", "purchases.create", "purchases.receive", "purchases.invoice", "purchases.return", "hospital.reports.view"))),
+    ACCOUNTS_OFFICER("Accounts Officer", "Pays approved expenses and suppliers and keeps the financial records.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "dashboard.financial", "suppliers.view", "purchases.view", "purchases.invoice", "supplier_payments.create", "expenses.view",
+            "expenses.create", "hospital.expenses.pay", "banking.view", "banking.manage", "accounting.view", "hospital.reports.view"))),
+    HOSPITAL_EMPLOYEE("Employee", "Clocks in and out, sees their roster and requests leave.", Hospital.STAFF),
+    HOSPITAL_AUDITOR("Auditor", "Read-only access to records, dispensing, reports and the audit trail.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "dashboard.financial", "hospital.staff.view", "hospital.attendance.view", "hospital.patients.view", "hospital.dispensing.view",
+            "hospital.procurement.view_all", "hospital.reports.view", "products.view", "products.view_cost", "inventory.view", "inventory.movements", "suppliers.view",
+            "purchases.view", "expenses.view", "audit.view")));
+
+    /** What every member of a hospital's staff can do for themselves. */
+    private static final class Hospital {
+        static final List<String> STAFF = List.of("hospital.attendance.self", "hospital.leave.self", "requisitions.create", "hospital.expenses.request");
+    }
+
+    private static List<String> with(List<String> base, List<String> more) {
+        return java.util.stream.Stream.concat(base.stream(), more.stream()).toList();
+    }
 
     public final String label;
     public final String description;
@@ -60,5 +103,18 @@ public enum RoleTemplate {
         this.label = label;
         this.description = description;
         this.permissions = permissions;
+    }
+
+    /** Both products call their owner role by the same code, so every rule that protects it covers both. */
+    public String code() {
+        return this == HOSPITAL_OWNER ? BUSINESS_OWNER.name() : name();
+    }
+
+    public Product product() {
+        return ordinal() < HOSPITAL_OWNER.ordinal() ? Product.BUSINESS : Product.HOSPITAL;
+    }
+
+    public static RoleTemplate owner(Product p) {
+        return p == Product.HOSPITAL ? HOSPITAL_OWNER : BUSINESS_OWNER;
     }
 }

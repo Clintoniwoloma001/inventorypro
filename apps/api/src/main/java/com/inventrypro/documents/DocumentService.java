@@ -34,7 +34,7 @@ public class DocumentService {
             "INVENTORY_REPORT", Set.of("reports.inventory", "inventory.view"),
             "FINANCIAL_REPORT", Set.of("accounting.view", "reports.accounting"),
             "STATEMENT", Set.of("customers.balances", "suppliers.view", "accounting.view"),
-            "OTHER", Set.of("reports.sales", "reports.inventory", "reports.procurement", "reports.accounting", "audit.view"));
+            "OTHER", Set.of("hospital.reports.view", "hospital.attendance.view", "hospital.shifts.manage", "hospital.dispensing.view", "reports.sales", "reports.inventory", "reports.procurement", "reports.accounting", "audit.view"));
 
     private final DocumentSettingsService settings;
     private final SaleService sales;

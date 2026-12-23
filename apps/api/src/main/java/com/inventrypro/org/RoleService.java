@@ -1,5 +1,6 @@
 package com.inventrypro.org;
 
+import com.inventrypro.billing.Product;
 import com.inventrypro.audit.AuditService;
 import com.inventrypro.common.ApiException;
 import com.inventrypro.common.Row;
@@ -32,23 +33,24 @@ public class RoleService {
 
     public record RoleForm(@NotBlank @Size(max = 100) String name, @Size(max = 255) String description, @NotEmpty Set<String> permissions) {}
 
-    public Map<RoleTemplate, Long> installTemplates() {
+    public Map<RoleTemplate, Long> installTemplates(Product product) {
         Map<RoleTemplate, Long> ids = new EnumMap<>(RoleTemplate.class);
         for (RoleTemplate t : RoleTemplate.values()) {
+            if (t.product() != product) continue;
             Role r = new Role();
-            r.setCode(t.name());
+            r.setCode(t.code());
             r.setName(t.label);
             r.setDescription(t.description);
             r.setSystemRole(true);
             roles.save(r);
-            grant(r.getId(), t.permissions.contains("*") ? allPermissions() : Set.copyOf(t.permissions));
+            grant(r.getId(), t.permissions.contains("*") ? allPermissions(product) : Set.copyOf(t.permissions));
             ids.put(t, r.getId());
         }
         return ids;
     }
 
-    private Set<String> allPermissions() {
-        return new HashSet<>(jdbc.queryForList("SELECT code FROM permissions", Map.of(), String.class));
+    private Set<String> allPermissions(Product product) {
+        return new HashSet<>(jdbc.queryForList("SELECT code FROM permissions WHERE product IN ('SHARED', :p)", Map.of("p", product.name()), String.class));
     }
 
     private void grant(long roleId, Set<String> permissions) {
@@ -67,7 +69,9 @@ public class RoleService {
             r.put("permissions", db.list("SELECT permission_code FROM role_permissions WHERE tenant_id = :tenantId AND role_id = :r", map("r", r.lng("id")))
                     .stream().map(x -> x.str("permissionCode")).toList());
         }
-        return Map.of("roles", list, "permissions", jdbc.query("SELECT code, module, description FROM permissions WHERE code <> 'warehouse.manage' ORDER BY sort_order", com.inventrypro.common.SqlRows.MAPPER));
+        return Map.of("roles", list, "permissions", db.list("""
+                SELECT p.code, p.module, p.description FROM permissions p JOIN tenants t ON t.id = :tenantId AND p.product IN ('SHARED', t.product)
+                 WHERE p.code <> 'warehouse.manage' ORDER BY p.sort_order"""));
     }
 
     /** Permissions only the business owner holds; they are never part of a role. */

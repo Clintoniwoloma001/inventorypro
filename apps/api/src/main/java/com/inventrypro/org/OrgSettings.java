@@ -23,6 +23,11 @@ public class OrgSettings {
         return organisations.current().orElseThrow(() -> ApiException.notFound("Business profile"));
     }
 
+    /** Whether the current tenant uses Hospital OS. */
+    public boolean hospital() {
+        return db.count("SELECT COUNT(*) FROM tenants WHERE id = :tenantId AND product = 'HOSPITAL'", map()) > 0;
+    }
+
     public LocalDate today() {
         return Clock.today(current().getTimezone());
     }

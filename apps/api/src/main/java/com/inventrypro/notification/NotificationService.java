@@ -50,7 +50,37 @@ public class NotificationService {
                    AND (CAST(:branch AS bigint) IS NULL OR u.is_owner OR u.all_branches OR EXISTS (
                          SELECT 1 FROM user_branches b WHERE b.tenant_id = u.tenant_id AND b.user_id = u.id AND b.branch_id = :branch))""",
                 map("inApp", event.inAppDefault, "email", event.emailDefault, "event", event, "perm", event.permission, "branch", branchId, "except", exceptUser));
-        var message = new NotificationChannel.Message(event, severity, title, body, link, dedupeKey);
+        deliver(recipients, event, severity, title, body, link, dedupeKey);
+    }
+
+    /** Notifies named people about their own work, honouring their preferences. People who have left are skipped. */
+    public void sendTo(java.util.Collection<Long> userIds, NotificationEvent event, String severity, String title, String body, String link, String dedupeKey) {
+        if (userIds.isEmpty()) return;
+        deliver(db.list("""
+                SELECT u.id, u.email AS email_address, COALESCE(p.in_app, :inApp) AS in_app, COALESCE(p.email, :email) AS email, COALESCE(p.push, p.in_app, :inApp) AS push
+                  FROM users u LEFT JOIN notification_preferences p ON p.tenant_id = u.tenant_id AND p.user_id = u.id AND p.event_type = :event
+                 WHERE u.tenant_id = :tenantId AND u.status = 'ACTIVE' AND u.id IN (:ids)""",
+                map("inApp", event.inAppDefault, "email", event.emailDefault, "event", event, "ids", List.copyOf(userIds))), event, severity, title, body, link, dedupeKey);
+    }
+
+    /** In the app and on their devices only, for something that reaches them by email in a form of its own. */
+    public void sendInAppTo(java.util.Collection<Long> userIds, NotificationEvent event, String severity, String title, String body, String link) {
+        if (userIds.isEmpty()) return;
+        deliver(db.list("""
+                SELECT u.id, u.email AS email_address, COALESCE(p.in_app, :inApp) AS in_app, FALSE AS email, COALESCE(p.push, p.in_app, :inApp) AS push
+                  FROM users u LEFT JOIN notification_preferences p ON p.tenant_id = u.tenant_id AND p.user_id = u.id AND p.event_type = :event
+                 WHERE u.tenant_id = :tenantId AND u.status = 'ACTIVE' AND u.id IN (:ids)""",
+                map("inApp", event.inAppDefault, "event", event, "ids", List.copyOf(userIds))), event, severity, title, body, link, null);
+    }
+
+    private boolean hospital() {
+        return db.count("SELECT COUNT(*) FROM tenants WHERE id = :tenantId AND product = 'HOSPITAL'", map()) > 0;
+    }
+
+    private void deliver(List<Row> recipients, NotificationEvent event, String severity, String title, String body, String link, String dedupeKey) {
+        if (recipients.isEmpty()) return;
+        boolean hospital = hospital();
+        var message = new NotificationChannel.Message(event, severity, title, hospital ? HospitalWording.body(body) : body, hospital ? HospitalWording.link(link) : link, dedupeKey);
         for (Row r : recipients) channels.stream().filter(c -> c.wants(r)).forEach(c -> c.deliver(r, message));
     }
 
@@ -74,8 +104,9 @@ public class NotificationService {
         Map<String, Row> saved = db.list("SELECT event_type, in_app, email, push FROM notification_preferences WHERE tenant_id = :tenantId AND user_id = :u",
                 map("u", Principals.userIdOrNull())).stream().collect(Collectors.toMap(r -> r.str("eventType"), Function.identity()));
         List<Row> out = new ArrayList<>();
+        boolean hospital = hospital();
         for (NotificationEvent e : NotificationEvent.values()) {
-            if (!Principals.can(e.permission)) continue;
+            if (!e.appliesTo(hospital) || !Principals.can(e.permission)) continue;
             Row s = saved.get(e.name());
             out.add(new Row().with("eventType", e.name()).with("label", e.label)
                     .with("inApp", s == null ? e.inAppDefault : s.bool("inApp")).with("email", s == null ? e.emailDefault : s.bool("email"))

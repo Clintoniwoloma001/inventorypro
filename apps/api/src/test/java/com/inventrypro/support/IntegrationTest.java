@@ -14,7 +14,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 /**
- * Full application against a real PostgreSQL 17 (as on Supabase) in a container (shared by all test classes) and a fake Paystack. Each test
+ * Full application against a real PostgreSQL 17 (as on Supabase) (see {@link TestDatabase}; shared by all test classes) and a fake Paystack. Each test
  * creates its own businesses, so tests do not depend on one another.
  */
 @SpringBootTest
@@ -37,17 +36,13 @@ public abstract class IntegrationTest {
     public static final String OWNER_PASSWORD = "Owner-Password-2026!";
     private static final AtomicInteger SEQ = new AtomicInteger();
 
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine").withReuse(false);
-
-    static {
-        POSTGRES.start();
-    }
+    private static final TestDatabase.Connect DB = TestDatabase.start();
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
-        r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        r.add("spring.datasource.username", POSTGRES::getUsername);
-        r.add("spring.datasource.password", POSTGRES::getPassword);
+        r.add("spring.datasource.url", DB::url);
+        r.add("spring.datasource.username", DB::user);
+        r.add("spring.datasource.password", DB::password);
         r.add("app.payments.paystack.base-url", () -> FakePaystack.get().baseUrl());
         r.add("app.bootstrap-admin.email", () -> ADMIN_EMAIL);
         r.add("app.bootstrap-admin.password", () -> ADMIN_FIRST_PASSWORD);

@@ -174,13 +174,17 @@ public class UserService {
     private void assign(User u, Set<Long> roleIds, boolean allBranches, Set<Long> branchIds) {
         db.update("DELETE FROM user_roles WHERE tenant_id = :tenantId AND user_id = :u", map("u", u.getId()));
         for (Long role : roleIds) {
-            Row r = db.require("Role", "SELECT code FROM roles WHERE tenant_id = :tenantId AND id = :id", map("id", role));
+            Row r = db.require("Role", "SELECT code, is_system FROM roles WHERE tenant_id = :tenantId AND id = :id", map("id", role));
             if (RoleTemplate.BUSINESS_OWNER.name().equals(r.str("code")) && !Principals.require().owner()) {
                 throw ApiException.forbidden("NOT_PERMITTED", "Only the owner can assign the owner role.");
             }
             List<Row> excess = db.list("SELECT permission_code FROM role_permissions WHERE tenant_id = :tenantId AND role_id = :r", map("r", role))
                     .stream().filter(p -> !Principals.can(p.str("permissionCode"))).toList();
-            if (!excess.isEmpty()) throw ApiException.forbidden("NOT_PERMITTED", "You cannot assign a role with more access than your own.");
+            // In a hospital the person who gives access need not hold it: an administrator appoints a pharmacist without being
+            // able to dispense. That covers the ready-made roles only, and never one's own account.
+            boolean appointing = Principals.require().hospital() && r.bool("isSystem") && !Objects.equals(u.getId(), Principals.userIdOrNull())
+                    && !RoleTemplate.BUSINESS_OWNER.name().equals(r.str("code"));
+            if (!excess.isEmpty() && !appointing) throw ApiException.forbidden("NOT_PERMITTED", "You cannot assign a role with more access than your own.");
             db.insert("user_roles", map("user_id", u.getId(), "role_id", role));
         }
         db.update("DELETE FROM user_branches WHERE tenant_id = :tenantId AND user_id = :u", map("u", u.getId()));
@@ -197,6 +201,17 @@ public class UserService {
         u.setAllBranches(allBranches);
         u.setDefaultBranchId(allBranches ? null : chosen.iterator().next());
         users.save(u);
+    }
+
+    /** Stops the account of somebody who left or was suspended, and signs them out everywhere. The owner's account is never stopped this way. */
+    @Transactional
+    public void stopAccount(long id) {
+        User u = require(id);
+        if (u.isOwner() || "DISABLED".equals(u.getStatus())) return;
+        u.setStatus("DISABLED");
+        users.save(u);
+        sessions.revokeAllForUser(TenantContext.require(), id, null, "USER_DISABLED");
+        audit.record("USER_UPDATED", "USER", id, "Stopped the account of " + u.getFullName());
     }
 
     private User require(long id) {

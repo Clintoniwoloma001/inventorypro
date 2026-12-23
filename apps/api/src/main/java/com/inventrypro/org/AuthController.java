@@ -45,6 +45,7 @@ public class AuthController {
     private final JwtService jwt;
     private final TenantDb db;
     private final EntitlementService entitlements;
+    private final com.inventrypro.branding.BrandingService branding;
 
     public record LoginRequest(@NotBlank @Email String email, @NotBlank @Size(max = 200) String password) {}
     public record TokenResponse(String accessToken, long expiresIn) {}
@@ -129,6 +130,15 @@ public class AuthController {
                     .ifPresent(user::putAll);
         }
         out.put("user", user);
+        out.put("product", p.product());
+        out.put("demo", db.count("SELECT COUNT(*) FROM tenants WHERE id = :tenantId AND is_demo", Map.of()) > 0);
+        out.put("branding", branding.current());
+        if (p.hospital() && p.userId() != null) {
+            out.put("employee", db.one("""
+                    SELECT e.id, e.employee_no, e.full_name, e.department_id, d.name AS department_name FROM employees e
+                      LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id
+                     WHERE e.tenant_id = :tenantId AND e.user_id = :u AND e.status <> 'LEFT' ORDER BY e.id LIMIT 1""", map("u", p.userId())).orElse(null));
+        }
         out.put("permissions", p.permissions());
         out.put("tenantStatus", p.tenantStatus());
         out.put("organisation", db.one("""

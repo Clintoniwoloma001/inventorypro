@@ -1,5 +1,6 @@
 package com.inventrypro.org;
 
+import com.inventrypro.billing.Product;
 import com.inventrypro.accounting.ChartOfAccountsTemplate;
 import com.inventrypro.audit.AuditService;
 import com.inventrypro.banking.MoneyAccountService;
@@ -58,6 +59,7 @@ public class ProvisioningService {
     private final AuditService audit;
     private final TenantDb db;
     private final EntityManager em;
+    private final java.util.List<ProductSetup> productSetups;
 
     public record Business(
             @NotBlank @Size(max = 160) String name,
@@ -89,13 +91,19 @@ public class ProvisioningService {
 
     /** Platform administrators may use any active plan, including lifetime plans that are never offered for sale. */
     public Provisioned provision(Registration r, String createdVia, boolean byPlatform) {
+        return provision(r, createdVia, byPlatform, Product.BUSINESS, p -> {});
+    }
+
+    /** {@code extras} runs in the same transaction, as the new tenant, so a workspace is never left half set up. */
+    public Provisioned provision(Registration r, String createdVia, boolean byPlatform, Product product, java.util.function.Consumer<Provisioned> extras) {
         String email = AuthService.normalise(r.administrator().email());
         boolean invite = r.administrator().password() == null;
         if (!invite) PasswordPolicy.check(r.administrator().password(), email);
         if (!"NGN".equals(r.business().currency())) {
             throw ApiException.rule("CURRENCY_UNAVAILABLE", "InventryPro currently supports businesses that keep their books in Nigerian Naira.");
         }
-        Row plan = byPlatform ? plans.requireAssignable(r.planId()) : plans.requireSellable(r.planId());
+        Row plan = byPlatform ? plans.requireAssignable(r.planId()) : plans.requireSellable(r.planId(), product);
+        PlanService.requireProduct(plan, product);
         if (!PlanService.isLifetime(plan) && !r.billingCycle().purchasable()) {
             throw ApiException.badRequest("INVALID_CYCLE", "Choose monthly or annual billing.");
         }
@@ -108,13 +116,14 @@ public class ProvisioningService {
             return jdbc.queryForObject("UPDATE platform_sequences SET next_value = next_value + 1 WHERE name = 'TENANT' RETURNING next_value - 1",
                     Map.of(), Long.class);
         });
-        return TenantContext.callAs(tenantId, () -> tx.execute(s -> build(tenantId, r, email, invite, plan, createdVia)));
+        return TenantContext.callAs(tenantId, () -> tx.execute(s -> build(tenantId, r, email, invite, plan, createdVia, product, extras)));
     }
 
-    private Provisioned build(long tenantId, Registration r, String email, boolean invite, Row plan, String createdVia) {
+    private Provisioned build(long tenantId, Registration r, String email, boolean invite, Row plan, String createdVia, Product product,
+                              java.util.function.Consumer<Provisioned> extras) {
         Business b = r.business();
-        jdbc.update("INSERT INTO tenants (id, name, status, onboarding_status, created_via, created_at, updated_at) VALUES (:id, :n, 'ACTIVE', 'IN_PROGRESS', :via, :now, :now)",
-                SqlRows.bind(map("id", tenantId, "n", b.name(), "via", createdVia, "now", Clock.now())));
+        jdbc.update("INSERT INTO tenants (id, name, product, status, onboarding_status, created_via, created_at, updated_at) VALUES (:id, :n, :product, 'ACTIVE', 'IN_PROGRESS', :via, :now, :now)",
+                SqlRows.bind(map("id", tenantId, "n", b.name(), "product", product, "via", createdVia, "now", Clock.now())));
 
         Organisation o = new Organisation();
         o.setName(b.name().trim());
@@ -151,7 +160,7 @@ public class ProvisioningService {
         warehouses.save(w);
 
         subscriptions.start(plan, r.billingCycle());
-        Map<RoleTemplate, Long> roleIds = roles.installTemplates();
+        Map<RoleTemplate, Long> roleIds = roles.installTemplates(product);
 
         User owner = new User();
         owner.setEmail(email);
@@ -166,13 +175,17 @@ public class ProvisioningService {
             owner.setPasswordChangedAt(Clock.now());
         }
         users.save(owner);
-        db.insert("user_roles", map("user_id", owner.getId(), "role_id", roleIds.get(RoleTemplate.BUSINESS_OWNER)));
+        db.insert("user_roles", map("user_id", owner.getId(), "role_id", roleIds.get(RoleTemplate.owner(product))));
 
         chart.install();
         taxDefaults.install(b.country());
         catalogDefaults.install(b.industry());
         moneyAccounts.createDefault("CASH", "Cash at " + branch.getName(), branch.getId());
         moneyAccounts.createDefault("BANK", "Main Bank Account", branch.getId());
+
+        Provisioned done = new Provisioned(tenantId, owner.getId());
+        productSetups.stream().filter(x -> x.product() == product).forEach(x -> x.install(done, branch.getId()));
+        extras.accept(done);
 
         if (invite) {
             outbox.queue(tenantId, email, "Your InventryPro workspace is ready", "Welcome to InventryPro",
@@ -185,6 +198,6 @@ public class ProvisioningService {
         }
         audit.record("TENANT_PROVISIONED", "TENANT", tenantId, b.name() + " registered on the " + plan.str("name") + " plan");
         em.flush();
-        return new Provisioned(tenantId, owner.getId());
+        return done;
     }
 }

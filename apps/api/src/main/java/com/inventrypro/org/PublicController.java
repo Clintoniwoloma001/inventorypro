@@ -33,8 +33,8 @@ public class PublicController {
     private final PlatformSettings settings;
 
     @GetMapping("/plans")
-    List<Row> plans() {
-        return plans.list(true);
+    List<Row> plans(@org.springframework.web.bind.annotation.RequestParam(defaultValue = "BUSINESS") com.inventrypro.billing.Product product) {
+        return plans.listPublic(product);
     }
 
     @GetMapping("/info")

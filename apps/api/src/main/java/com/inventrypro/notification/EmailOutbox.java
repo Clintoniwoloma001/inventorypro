@@ -33,15 +33,24 @@ public class EmailOutbox {
     private final PlatformSettings settings;
     private final ObjectProvider<JavaMailSender> sender;
 
+    /** As {@link #queue}, with a body that is already HTML. The caller must have escaped everything in it. */
+    public void queueHtml(Long tenantId, String to, String subject, String heading, String htmlBody, String linkLabel, String link) {
+        insert(tenantId, to, subject, page(heading, "<div style=\"font-size:15px;line-height:1.6\">" + htmlBody + "</div>", linkLabel, link));
+    }
+
     /** {@code link} is a path in the web application. */
     public void queue(Long tenantId, String to, String subject, String heading, String body, String linkLabel, String link) {
+        insert(tenantId, to, subject, page(heading, "<p style=\"font-size:15px;line-height:1.6;margin:0;white-space:pre-line\">" + HtmlUtils.htmlEscape(body) + "</p>", linkLabel, link));
+    }
+
+    private void insert(Long tenantId, String to, String subject, String html) {
         jdbc.update("""
                 INSERT INTO email_outbox (tenant_id, to_address, subject, html_body, status, next_attempt_at, created_at)
                 VALUES (:tenant, :to, :subject, :html, 'PENDING', :now, :now)""",
-                SqlRows.bind(map("tenant", tenantId, "to", to, "subject", subject, "html", html(heading, body, linkLabel, link), "now", Clock.now())));
+                SqlRows.bind(map("tenant", tenantId, "to", to, "subject", subject, "html", html, "now", Clock.now())));
     }
 
-    private String html(String heading, String body, String linkLabel, String link) {
+    private String page(String heading, String content, String linkLabel, String link) {
         String button = link == null ? "" : """
                 <p style="margin:28px 0"><a href="%s" style="background:#13B981;color:#101C32;font-weight:600;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block">%s</a></p>"""
                 .formatted(HtmlUtils.htmlEscape(props.webUrl() + link), HtmlUtils.htmlEscape(linkLabel));
@@ -50,9 +59,9 @@ public class EmailOutbox {
                 <table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:32px 16px">
                 <table role="presentation" width="560" style="max-width:560px;width:100%%;background:#FFFFFF;border-radius:12px;overflow:hidden" cellspacing="0" cellpadding="0">
                 <tr><td style="background:#101C32;padding:20px 28px;color:#FFFFFF;font-size:20px;font-weight:700">Inventry<span style="color:#13B981">Pro</span></td></tr>
-                <tr><td style="padding:28px"><h1 style="font-size:20px;margin:0 0 12px">%s</h1><p style="font-size:15px;line-height:1.6;margin:0;white-space:pre-line">%s</p>%s</td></tr>
+                <tr><td style="padding:28px"><h1 style="font-size:20px;margin:0 0 12px">%s</h1>%s%s</td></tr>
                 <tr><td style="padding:16px 28px;border-top:1px solid #E2E8F0;color:#64748B;font-size:12px">InventryPro. Smarter Business. Greater Profit.</td></tr>
-                </table></td></tr></table></body></html>""".formatted(HtmlUtils.htmlEscape(heading), HtmlUtils.htmlEscape(body), button);
+                </table></td></tr></table></body></html>""".formatted(HtmlUtils.htmlEscape(heading), content, button);
     }
 
     /** Sends due messages. Called by a job that holds a cluster-wide lock. */
@@ -60,7 +69,9 @@ public class EmailOutbox {
         if (!props.mail().enabled()) return 0;
         JavaMailSender mail = sender.getIfAvailable();
         if (mail == null) return 0;
-        List<Row> due = jdbc.query("SELECT * FROM email_outbox WHERE status = 'PENDING' AND next_attempt_at <= :now ORDER BY id LIMIT 50",
+        List<Row> due = jdbc.query("""
+                SELECT m.* FROM email_outbox m WHERE m.status = 'PENDING' AND m.next_attempt_at <= :now
+                   AND NOT EXISTS (SELECT 1 FROM tenants t WHERE t.id = m.tenant_id AND t.is_demo) ORDER BY m.id LIMIT 50""",
                 SqlRows.bind(map("now", Clock.now())), SqlRows.MAPPER);
         int sent = 0;
         for (Row m : due) {

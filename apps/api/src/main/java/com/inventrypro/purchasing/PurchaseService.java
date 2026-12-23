@@ -61,6 +61,7 @@ public class PurchaseService {
     private final Numbers numbers;
     private final NotificationService notifications;
     private final AuditService audit;
+    private final org.springframework.context.ApplicationEventPublisher events;
     private final SaleService sales;
 
     public record OrderLine(@NotNull Long productId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
@@ -89,6 +90,24 @@ public class PurchaseService {
 
     @Transactional
     public DocRef create(OrderRequest r) {
+        refuseInHospital();
+        return write(r, r.approve() && Principals.can("purchases.approve"), null);
+    }
+
+    /** The order that follows a fully approved requisition. The approval chain has already decided, so it is approved from the start. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public DocRef createApproved(OrderRequest r, long requisitionId) {
+        return write(r, true, requisitionId);
+    }
+
+    /** Hospitals buy through requisitions, so that nobody can go round the hospital's approval chain. */
+    private void refuseInHospital() {
+        if (settings.hospital()) {
+            throw ApiException.rule("APPROVAL_CHAIN_REQUIRED", "Raise a requisition. The purchase order is created when its approval chain is complete.");
+        }
+    }
+
+    private DocRef write(OrderRequest r, boolean approve, Long requisitionId) {
         Organisation org = settings.current();
         Row wh = settings.tradingWarehouse(r.warehouseId());
         LocalDate date = settings.postingDate(r.orderDate());
@@ -97,9 +116,8 @@ public class PurchaseService {
         if (!"ACTIVE".equals(supplier.str("status"))) throw ApiException.rule("SUPPLIER_INACTIVE", supplier.str("name") + " is not active.");
         Map<Long, Row> products = products(r.lines().stream().map(OrderLine::productId).distinct().toList());
         boolean recoverable = tax.recoverable(org, date);
-        boolean approve = r.approve() && Principals.can("purchases.approve");
         String no = numbers.next(DocType.PURCHASE_ORDER);
-        long id = db.insertDoc("purchase_orders", map("order_no", no, "supplier_id", r.supplierId(), "branch_id", wh.lng("branchId"), "warehouse_id", r.warehouseId(),
+        long id = db.insertDoc("purchase_orders", map("order_no", no, "supplier_id", r.supplierId(), "branch_id", wh.lng("branchId"), "warehouse_id", r.warehouseId(), "requisition_id", requisitionId,
                 "order_date", date, "expected_date", r.expectedDate(), "status", approve ? "APPROVED" : "DRAFT", "net_total", 0, "tax_total", 0, "total", 0,
                 "tax_inclusive", false, "notes", r.notes(), "approved_by", approve ? Principals.userIdOrNull() : null, "approved_at", approve ? Clock.now() : null));
         BigDecimal net = Money.ZERO, taxTotal = Money.ZERO;
@@ -144,6 +162,7 @@ public class PurchaseService {
 
     @Transactional
     public DocRef approve(long id) {
+        refuseInHospital();
         Row po = lock(id);
         db.updateOne("UPDATE purchase_orders SET status = 'APPROVED', approved_by = :u, approved_at = :now, updated_at = :now WHERE tenant_id = :tenantId AND id = :id AND status = 'DRAFT'",
                 map("u", Principals.userIdOrNull(), "now", Clock.now(), "id", id), "NOT_DRAFT", "Only draft orders can be approved.");
@@ -202,6 +221,9 @@ public class PurchaseService {
             if (!ol.bool("allowsFraction") && !Money.whole(qty)) throw ApiException.rule("WHOLE_UNITS", ol.str("productName") + " is received in whole units.");
             BigDecimal cost = qty.compareTo(remaining) == 0 ? ol.dec("inventoryCost").subtract(ol.dec("receivedCost")) : Money.share(ol.dec("inventoryCost"), qty, ol.dec("baseQuantity"));
             String batch = l.batchNo() == null || l.batchNo().isBlank() ? null : l.batchNo().trim();
+            if (batch == null && ol.bool("trackBatch") && settings.hospital()) {
+                throw ApiException.rule("BATCH_REQUIRED", "Enter the batch number of " + ol.str("productName") + " so that it can be dispensed and traced.");
+            }
             long grnLine = db.insert("goods_receipt_lines", map("receipt_id", grn, "order_line_id", ol.lng("id"), "product_id", ol.lng("productId"), "unit_id", ol.lng("unitId"),
                     "quantity", qty, "base_quantity", qty, "cost_amount", cost, "batch_no", batch, "expiry_date", l.expiryDate()));
             if (ol.bool("isStocked")) {
@@ -225,6 +247,7 @@ public class PurchaseService {
         notifications.sendToOthers(NotificationEvent.PURCHASE_RECEIVED, "SUCCESS", "Goods received on " + po.str("orderNo"),
                 what + " from " + po.str("supplierName") + (complete ? ". The order is complete." : ". More is still to come."), "/app/purchasing/" + orderId, branch);
         audit.record("GOODS_RECEIVED", "GOODS_RECEIPT", grn, "Received " + no + " on " + po.str("orderNo"), branch, null);
+        events.publishEvent(new GoodsReceived(grn, no, po.str("supplierName"), po.lng("warehouseId"), branch));
         return new DocRef(grn, no);
     }
 

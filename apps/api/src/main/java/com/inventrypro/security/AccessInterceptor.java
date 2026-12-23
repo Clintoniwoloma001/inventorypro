@@ -27,6 +27,10 @@ public class AccessInterceptor implements HandlerInterceptor {
     private static final Set<String> USABLE = Set.of("TRIALING", "ACTIVE", "PAST_DUE");
     private static final Set<String> READ_METHODS = Set.of("GET", "HEAD", "OPTIONS");
 
+    /** What belongs to one product only. Everything else (sign-in, users, stock, suppliers, files, billing) serves both. */
+    private static final List<String> BUSINESS_ONLY = List.of("com.inventrypro.sales.", "com.inventrypro.orders.", "com.inventrypro.whatsapp.");
+    private static final String HOSPITAL_ONLY = "com.inventrypro.hospital.";
+
     private final EntitlementService entitlements;
 
     /** Method-level annotations replace class-level ones. */
@@ -56,6 +60,8 @@ public class AccessInterceptor implements HandlerInterceptor {
         }
         if (!p.isTenantScoped()) throw ApiException.forbidden("NOT_PERMITTED", "Platform accounts cannot use business features.");
 
+        requireProduct(p, h.getBeanType().getName());
+
         boolean read = READ_METHODS.contains(request.getMethod());
         if (p.type() == AuthPrincipal.Type.SUPPORT && !read) {
             throw ApiException.forbidden("SUPPORT_READ_ONLY", "Support access is read-only.");
@@ -69,7 +75,20 @@ public class AccessInterceptor implements HandlerInterceptor {
         }
         RequiresFeature feature = find(h, RequiresFeature.class);
         if (feature != null) entitlements.requireFeature(feature.value());
+        // Purchasing and the item list are shared with Business OS, where every plan has them; a hospital has them by module.
+        if (p.hospital() && !read) {
+            String c = h.getBeanType().getName();
+            if (c.startsWith("com.inventrypro.purchasing.") || c.startsWith("com.inventrypro.procurement.")) entitlements.requireFeature(com.inventrypro.billing.Feature.HOSPITAL_PROCUREMENT);
+            else if (c.startsWith("com.inventrypro.catalog.") || c.startsWith("com.inventrypro.inventory.")) entitlements.requireFeature(com.inventrypro.billing.Feature.HOSPITAL_STORES);
+        }
         return true;
+    }
+
+    private static void requireProduct(AuthPrincipal p, String controller) {
+        if (p.hospital() ? BUSINESS_ONLY.stream().anyMatch(controller::startsWith) : controller.startsWith(HOSPITAL_ONLY)) {
+            throw ApiException.forbidden("WRONG_PRODUCT", p.hospital() ? "This belongs to Business OS and is not part of your Hospital OS account."
+                    : "This belongs to Hospital OS and is not part of your Business OS account.");
+        }
     }
 
     private void requirePlatform(AuthPrincipal p, PlatformRole rule, HttpServletRequest request) {
@@ -87,7 +106,7 @@ public class AccessInterceptor implements HandlerInterceptor {
 
     private void requireUsableTenant(AuthPrincipal p, boolean read) {
         if (!"ACTIVE".equals(p.tenantStatus())) {
-            throw ApiException.forbidden("TENANT_SUSPENDED", "This business account is suspended. Contact InventryPro support.");
+            throw ApiException.forbidden("TENANT_SUSPENDED", "This " + (p.hospital() ? "hospital" : "business") + " account is suspended. Contact InventryPro support.");
         }
         if (!read && !USABLE.contains(String.valueOf(p.subscriptionStatus()))) {
             throw ApiException.paymentRequired("SUBSCRIPTION_INACTIVE",

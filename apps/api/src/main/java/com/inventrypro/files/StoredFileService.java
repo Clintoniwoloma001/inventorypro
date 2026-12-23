@@ -25,10 +25,12 @@ import static com.inventrypro.common.SqlRows.map;
 public class StoredFileService {
     private final TenantDb db;
     private final FileStorage storage;
+    private final com.inventrypro.billing.EntitlementService entitlements;
 
     public record Stored(long id, String key, String contentType, long sizeBytes, String sha256) {}
 
     public Stored save(String category, String originalName, String contentType, String extension, byte[] bytes) {
+        entitlements.requireStorage(bytes.length);
         String key = "tenants/" + TenantContext.require() + "/" + category.toLowerCase() + "/" + UUID.randomUUID() + "." + extension;
         storage.put(key, bytes, contentType);
         String sha = sha256(bytes);

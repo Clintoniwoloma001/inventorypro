@@ -28,13 +28,15 @@ public class AuditController {
     private final TenantDb db;
 
     /** Groups of actions, as the filter in the activity screen offers them. */
-    static final Map<String, List<String>> AREAS = Map.of(
-            "SALES", List.of("SALE", "PAYMENT", "CUSTOMER", "TILL"),
-            "STOCK", List.of("ADJUSTMENT", "PRODUCT", "TRANSFER", "STOCKTAKE"),
-            "PURCHASING", List.of("PURCHASE_ORDER", "GOODS_RECEIPT", "SUPPLIER_INVOICE", "SUPPLIER"),
-            "MONEY", List.of("EXPENSE", "JOURNAL", "ACCOUNT", "MONEY_ACCOUNT", "PERIOD"),
-            "TEAM", List.of("USER", "ROLE", "EMPLOYEE", "BRANCH", "WAREHOUSE"),
-            "SETTINGS", List.of("ORGANISATION", "SUBSCRIPTION", "TENANT"));
+    static final Map<String, List<String>> AREAS = Map.ofEntries(
+            Map.entry("SALES", List.of("SALE", "PAYMENT", "CUSTOMER", "TILL")),
+            Map.entry("STOCK", List.of("ADJUSTMENT", "PRODUCT", "TRANSFER", "STOCKTAKE")),
+            Map.entry("PURCHASING", List.of("PURCHASE_ORDER", "GOODS_RECEIPT", "SUPPLIER_INVOICE", "SUPPLIER", "REQUISITION")),
+            Map.entry("MONEY", List.of("EXPENSE", "EXPENSE_REQUEST", "JOURNAL", "ACCOUNT", "MONEY_ACCOUNT", "PERIOD")),
+            Map.entry("TEAM", List.of("USER", "ROLE", "EMPLOYEE", "BRANCH", "WAREHOUSE", "DEPARTMENT")),
+            Map.entry("TIME", List.of("ATTENDANCE", "SHIFT", "ROSTER", "LEAVE", "LEAVE_TYPE")),
+            Map.entry("DISPENSING", List.of("DISPENSING", "PATIENT")),
+            Map.entry("SETTINGS", List.of("ORGANISATION", "SUBSCRIPTION", "TENANT", "WORKFLOW", "REPORT")));
 
     /** Everyone who appears in the activity the reader may see, for the "who" filter. */
     @GetMapping("/people")

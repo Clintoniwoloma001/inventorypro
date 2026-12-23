@@ -32,6 +32,11 @@ public class ScheduledJobs {
     private final AlertService alerts;
     private final PushService pushes;
     private final WhatsAppService whatsapp;
+    private final com.inventrypro.hospital.AttendanceService attendance;
+    private final com.inventrypro.hospital.ApprovalService approvals;
+    private final com.inventrypro.hospital.RefillReminder refills;
+    private final com.inventrypro.hospital.ReceiptService receipts;
+    private final com.inventrypro.daily.DailyReportService daily;
 
     /** Trials ending, renewals, grace periods and expiry. Lifetime subscriptions are skipped. */
     @Scheduled(initialDelayString = "PT1M", fixedDelayString = "${app.jobs.subscription-interval:PT15M}")
@@ -77,6 +82,41 @@ public class ScheduledJobs {
                 }
             }
             log.info("Business alert scan finished for {} tenant(s)", tenants.size());
+        });
+    }
+
+    /** Closes attendance nobody clocked out of and escalates approvals that have waited too long. */
+    @Scheduled(initialDelayString = "PT4M", fixedDelayString = "${app.jobs.hospital-interval:PT15M}")
+    public void hospitals() {
+        lock.run("hospitals", () -> {
+            for (Long t : jdbc.queryForList("SELECT id FROM tenants WHERE status = 'ACTIVE' AND product = 'HOSPITAL'", Map.of(), Long.class)) {
+                try {
+                    TenantContext.runAs(t, () -> {
+                        attendance.closeMissing();
+                        approvals.escalateDue();
+                        refills.send();
+                        receipts.remind();
+                    });
+                } catch (RuntimeException e) {
+                    log.error("Hospital job failed for tenant {}", t, e);
+                }
+            }
+        });
+    }
+
+    /** The daily report, once a day at each organisation's own hour. */
+    @Scheduled(initialDelayString = "PT40S", fixedDelayString = "${app.jobs.daily-report-interval:PT5M}")
+    public void dailyReports() {
+        lock.run("daily-reports", () -> {
+            for (Long t : jdbc.queryForList("""
+                    SELECT t.id FROM tenants t JOIN subscriptions s ON s.tenant_id = t.id LEFT JOIN daily_report_settings d ON d.tenant_id = t.id
+                     WHERE t.status = 'ACTIVE' AND s.status IN ('TRIALING','ACTIVE','PAST_DUE') AND COALESCE(d.enabled, t.product = 'HOSPITAL')""", Map.of(), Long.class)) {
+                try {
+                    TenantContext.runAs(t, daily::sendIfDue);
+                } catch (RuntimeException e) {
+                    log.error("Daily report failed for tenant {}", t, e);
+                }
+            }
         });
     }
 

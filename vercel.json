@@ -1,4 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["dub1"]
+  "regions": ["dub1"],
+  "crons": [
+    { "path": "/api/public/info", "schedule": "2 6 * * *" },
+    { "path": "/api/public/info", "schedule": "2 12 * * *" },
+    { "path": "/api/public/info", "schedule": "2 17 * * *" },
+    { "path": "/api/public/info", "schedule": "2 20 * * *" }
+  ]
 }

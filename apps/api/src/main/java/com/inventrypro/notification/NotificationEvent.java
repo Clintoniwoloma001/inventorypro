@@ -31,12 +31,35 @@ public enum NotificationEvent {
     TRANSFER_REQUESTED("A shop asked the warehouse for stock", "warehouse.manage", true, true),
     TRANSFER_DISPATCHED("Stock sent to your shop from the warehouse", "inventory.transfer", true, false),
     TRANSFER_RECEIVED("A shop confirmed goods from the warehouse", "warehouse.manage", true, false),
-    LOSS_PREVENTION("Possible theft or cash problems (below-cost sales, price overrides, voids, reprints, short tills, goods missing on arrival, lock-outs)", "audit.view", true, true);
+    LOSS_PREVENTION("Possible theft or cash problems (below-cost sales, price overrides, voids, reprints, short tills, goods missing on arrival, lock-outs)", "audit.view", true, true),
+    DAILY_REPORT("The daily report", "audit.view", true, true),
+    AUDIT_ALERT("Sensitive changes in the audit trail (roles, access, settings, corrections, reversals)", "audit.view", true, true),
+    // Hospital OS. Those about one person's own work are sent to that person by name; the permission is one all staff hold.
+    APPROVAL_NEEDED("An approval is waiting for you", "hospital.attendance.self", true, true),
+    APPROVAL_UPDATE("Progress of your requisitions and expense requests", "hospital.attendance.self", true, true),
+    LEAVE_REQUESTED("Leave request awaiting a decision", "hospital.leave.approve", true, true),
+    LEAVE_DECIDED("Decision on your leave", "hospital.leave.self", true, true),
+    ATTENDANCE_CORRECTION("Attendance correction awaiting a decision", "hospital.attendance.approve", true, false),
+    ATTENDANCE_DECIDED("Decision on your attendance correction, or a missing clock-out", "hospital.attendance.self", true, false),
+    ROSTER_PUBLISHED("Your roster changed", "hospital.attendance.self", true, false),
+    EARLY_REFILL("A drug was dispensed before its refill date", "audit.view", true, true),
+    EXPENSE_TO_PAY("An approved expense is ready to pay", "hospital.expenses.pay", true, true),
+    REFILL_DUE("Patients due or late for a refill", "hospital.dispensing.create", true, true),
+    RECEIPT_TO_CONFIRM("Goods are waiting for you to confirm you received them", "hospital.attendance.self", true, true),
+    RECEIPT_CONFIRMED("Goods you handed over were confirmed", "hospital.attendance.self", true, false);
+
+    /** Selling belongs to Business OS and people's work to Hospital OS; the rest is shared. */
+    private static final java.util.Set<NotificationEvent> BUSINESS_ONLY = java.util.EnumSet.of(SALE_COMPLETED, ONLINE_ORDER, SALE_CANCELLED, INVOICE_ISSUED, CUSTOMER_PAYMENT, CREDIT_LIMIT, CUSTOMER_OVERDUE,
+            RETURN_REQUESTED, WAREHOUSE_LOW, TRANSFER_REQUESTED, TRANSFER_DISPATCHED, TRANSFER_RECEIVED);
 
     public final String label;
     public final String permission;
     public final boolean inAppDefault;
     public final boolean emailDefault;
+
+    public boolean appliesTo(boolean hospital) {
+        return hospital ? !BUSINESS_ONLY.contains(this) : ordinal() < APPROVAL_NEEDED.ordinal();
+    }
 
     NotificationEvent(String label, String permission, boolean inAppDefault, boolean emailDefault) {
         this.label = label;

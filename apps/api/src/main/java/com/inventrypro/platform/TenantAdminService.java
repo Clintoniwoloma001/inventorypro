@@ -55,14 +55,15 @@ public class TenantAdminService {
         Map<String, Object> out = new LinkedHashMap<>();
         Row t = one("""
                 SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE t.status = 'ACTIVE') AS active, COUNT(*) FILTER (WHERE t.status = 'SUSPENDED') AS suspended,
-                       COUNT(*) FILTER (WHERE t.created_at >= :since) AS new_last30_days FROM tenants t""", map("since", monthAgo));
+                       COUNT(*) FILTER (WHERE t.created_at >= :since) AS new_last30_days FROM tenants t WHERE NOT t.is_demo""", map("since", monthAgo));
         Row s = one("SELECT COUNT(*) FILTER (WHERE s.status = 'TRIALING') AS trialing, COUNT(*) FILTER (WHERE s.status = 'ACTIVE' AND s.billing_cycle <> 'LIFETIME') AS paying, "
                 + "COUNT(*) FILTER (WHERE s.status = 'PAST_DUE') AS past_due, COUNT(*) FILTER (WHERE s.status = 'EXPIRED') AS expired, COUNT(*) FILTER (WHERE s.status = 'CANCELLED') AS cancelled, "
                 + "COUNT(*) FILTER (WHERE s.status = 'PENDING_PAYMENT') AS pending_payment, COUNT(*) FILTER (WHERE s.billing_cycle = 'LIFETIME') AS lifetime, "
-                + MRR + " AS mrr FROM subscriptions s", Map.of());
+                + MRR + " AS mrr FROM subscriptions s JOIN tenants t ON t.id = s.tenant_id WHERE NOT t.is_demo", Map.of());
         BigDecimal mrr = s.get("mrr") == null ? BigDecimal.ZERO : s.dec("mrr");
         long churned = jdbc.queryForObject("""
-                SELECT COUNT(DISTINCT tenant_id) FROM subscription_events WHERE event_type IN ('CANCELLED','EXPIRED') AND from_status IN ('ACTIVE','PAST_DUE') AND created_at >= :since""",
+                SELECT COUNT(DISTINCT tenant_id) FROM subscription_events WHERE event_type IN ('CANCELLED','EXPIRED') AND from_status IN ('ACTIVE','PAST_DUE') AND created_at >= :since
+                   AND tenant_id NOT IN (SELECT id FROM tenants WHERE is_demo)""",
                 SqlRows.bind(map("since", monthAgo)), Long.class);
         long paying = s.get("paying") == null ? 0 : s.lng("paying") + (s.get("pastDue") == null ? 0 : s.lng("pastDue"));
         out.put("tenants", t);
@@ -77,7 +78,18 @@ public class TenantAdminService {
                   FROM payment_transactions WHERE status = 'SUCCESS' AND verified_at >= :since""", map("since", monthAgo)));
         out.put("growth", q("""
                 SELECT to_char(created_at, 'YYYY-MM') AS month, COUNT(*) AS new_tenants FROM tenants
-                 WHERE created_at >= :since GROUP BY month ORDER BY month""", map("since", now.minus(Duration.ofDays(365)))));
+                 WHERE NOT is_demo AND created_at >= :since GROUP BY month ORDER BY month""", map("since", now.minus(Duration.ofDays(365)))));
+        out.put("products", q("""
+                SELECT t.product, COUNT(*) AS total, COUNT(*) FILTER (WHERE t.status = 'ACTIVE') AS active, COUNT(*) FILTER (WHERE t.status = 'SUSPENDED') AS suspended,
+                       COUNT(*) FILTER (WHERE t.status = 'CLOSED') AS deactivated,
+                       COUNT(*) FILTER (WHERE s.status = 'TRIALING') AS trialing, COUNT(*) FILTER (WHERE s.status IN ('ACTIVE', 'PAST_DUE')) AS subscribed,
+                       COUNT(*) FILTER (WHERE s.status = 'EXPIRED') AS expired, COUNT(*) FILTER (WHERE s.status = 'PENDING_PAYMENT') AS pending_activation,
+                       (SELECT COUNT(*) FROM users u JOIN tenants x ON x.id = u.tenant_id WHERE x.product = t.product AND u.status <> 'DISABLED' AND NOT x.is_demo) AS users,
+                       (SELECT COUNT(*) FROM users u JOIN tenants x ON x.id = u.tenant_id WHERE x.product = t.product AND u.last_login_at >= :since AND NOT x.is_demo) AS active_users,
+                       COALESCE(""" + MRR + """
+                , 0) AS mrr FROM tenants t LEFT JOIN subscriptions s ON s.tenant_id = t.id WHERE NOT t.is_demo GROUP BY t.product ORDER BY t.product""", map("since", monthAgo)));
+        out.put("recentActivity", q("SELECT l.id, l.actor_name, l.action, l.summary, l.created_at, l.tenant_id, t.name AS tenant_name, t.product FROM platform_audit_logs l "
+                + "LEFT JOIN tenants t ON t.id = l.tenant_id ORDER BY l.id DESC LIMIT 10", Map.of()));
         out.put("recentPayments", payments("SUCCESS", 8));
         out.put("failedPayments", payments("FAILED", 8));
         out.put("upcomingRenewals", q("""
@@ -123,17 +135,18 @@ public class TenantAdminService {
         return s == null ? "" : s.trim();
     }
 
-    public PageResult tenants(String q, String status, int page, int size) {
+    public PageResult tenants(String q, String status, String product, int page, int size) {
         int s = Math.min(Math.max(size, 1), 100);
         String where = """
                 FROM tenants t LEFT JOIN organisations o ON o.tenant_id = t.id LEFT JOIN subscriptions s ON s.tenant_id = t.id
                 LEFT JOIN subscription_plans p ON p.id = s.plan_id
                 WHERE (:q = '' OR t.name ILIKE :like OR o.email ILIKE :like OR o.phone ILIKE :like OR CAST(t.id AS TEXT) = :q)
+                  AND (:product = '' OR t.product = :product)
                   AND (:status = '' OR t.status = :status OR s.status = :status OR (:status = 'LIFETIME' AND s.billing_cycle = 'LIFETIME'))""";
-        Map<String, Object> p = map("q", nz(q), "like", "%" + nz(q) + "%", "status", nz(status), "limit", s, "offset", Math.max(page, 0) * s);
+        Map<String, Object> p = map("q", nz(q), "like", "%" + nz(q) + "%", "status", nz(status), "product", nz(product), "limit", s, "offset", Math.max(page, 0) * s);
         long total = jdbc.queryForObject("SELECT COUNT(*) " + where, SqlRows.bind(p), Long.class);
         return new PageResult(q("""
-                SELECT t.id, t.name, t.status, t.created_via, t.created_at, o.email, o.phone, o.city, o.state, o.industry,
+                SELECT t.id, t.name, t.product, t.is_demo, t.status, t.created_via, t.created_at, o.email, o.phone, o.city, o.state, o.industry,
                        s.status AS subscription_status, s.billing_cycle, s.current_period_end, s.trial_ends_at, p.name AS plan_name, p.code AS plan_code,
                        (SELECT u.email FROM users u WHERE u.tenant_id = t.id AND u.is_owner ORDER BY u.id LIMIT 1) AS owner_email
                 """ + where
@@ -191,7 +204,7 @@ public class TenantAdminService {
                 Long remaining = jdbc.queryForObject("SELECT COUNT(*) FROM user_roles WHERE tenant_id = :t AND user_id = :u", SqlRows.bind(map("t", tenantId, "u", userId)), Long.class);
                 if (remaining != null && remaining == 0) {
                     jdbc.update("""
-                            INSERT INTO user_roles (tenant_id, user_id, role_id) SELECT :t, :u, id FROM roles WHERE tenant_id = :t AND code = 'BUSINESS_ADMINISTRATOR'""",
+                            INSERT INTO user_roles (tenant_id, user_id, role_id) SELECT :t, :u, id FROM roles WHERE tenant_id = :t AND code IN ('BUSINESS_ADMINISTRATOR', 'HOSPITAL_ADMINISTRATOR')""",
                             SqlRows.bind(map("t", tenantId, "u", userId)));
                 }
             }
@@ -258,8 +271,52 @@ public class TenantAdminService {
         });
     }
 
+    /** Closes an account that is no longer used, or brings it back. Nothing is deleted: a closed account can always be restored. */
+    public void setClosed(long id, boolean close, String reason) {
+        requireTenant(id);
+        tx.executeWithoutResult(s -> {
+            int n = jdbc.update("UPDATE tenants SET status = :to, status_reason = :r, suspended_at = CASE WHEN :to = 'CLOSED' THEN :now ELSE NULL END, updated_at = :now "
+                    + "WHERE id = :id AND " + (close ? "status <> 'CLOSED'" : "status = 'CLOSED'"), SqlRows.bind(map("to", close ? "CLOSED" : "ACTIVE", "r", reason, "now", Clock.now(), "id", id)));
+            if (n != 1) throw ApiException.conflict("STATUS_UNCHANGED", close ? "That account is already deactivated." : "That account is not deactivated.");
+            if (close) {
+                jdbc.update("UPDATE auth_sessions SET revoked_at = :now, revoked_reason = 'TENANT_CLOSED' WHERE tenant_id = :id AND revoked_at IS NULL",
+                        SqlRows.bind(map("now", Clock.now(), "id", id)));
+            }
+            String action = close ? "TENANT_DEACTIVATED" : "TENANT_RESTORED";
+            audit.platform(action, id, "TENANT", id, (close ? "Deactivated" : "Restored") + " account " + id + ": " + reason, Map.of("reason", reason));
+            TenantContext.runAs(id, () -> audit.record(action, "TENANT", id, "InventryPro " + (close ? "deactivated" : "restored") + " this account: " + reason));
+        });
+    }
+
+    public Row manualPayment(long tenantId, BigDecimal amount, String reference, String channel, String note) {
+        requireTenant(tenantId);
+        Row done = TenantContext.callAs(tenantId, () -> subscriptions.recordManualPayment(amount, reference, channel, note));
+        audit.platform("MANUAL_PAYMENT", tenantId, "PAYMENT", done.str("reference"), "Recorded a payment of NGN " + amount + " received by " + channel.toLowerCase().replace('_', ' ')
+                + ", reference " + reference, map("amount", amount, "channel", channel, "note", note, "invoice", done.str("invoiceNo")));
+        return done;
+    }
+
+    public void extend(long tenantId, boolean trial, java.time.LocalDate endsOn, String reason) {
+        requireTenant(tenantId);
+        String zone = one("SELECT timezone FROM organisations WHERE tenant_id = :id", map("id", tenantId)).str("timezone");
+        Instant end = endsOn.plusDays(1).atStartOfDay(java.time.ZoneId.of(zone)).toInstant();
+        TenantContext.runAs(tenantId, () -> subscriptions.setEndByPlatform(trial, end, reason));
+        audit.platform("SUBSCRIPTION_EXTENDED", tenantId, "SUBSCRIPTION", tenantId, (trial ? "Trial" : "Subscription") + " of account " + tenantId + " set to run to " + endsOn + ": " + reason,
+                map("trial", trial, "endsOn", endsOn.toString(), "reason", reason));
+    }
+
+    /** The hospital lifetime plan is a Super Admin's to give; billing staff can use every other plan. */
+    public void requireMayGrant(long planId) {
+        Row p = one("SELECT product, billing_type FROM subscription_plans WHERE id = :id", map("id", planId));
+        if ("HOSPITAL".equals(p.str("product")) && "LIFETIME".equals(p.str("billingType")) && !com.inventrypro.security.Principals.isSystem()
+                && !"SUPER_ADMIN".equals(com.inventrypro.security.Principals.require().adminRole())) {
+            throw ApiException.forbidden("SUPER_ADMIN_ONLY", "Only a Super Admin can give a hospital the lifetime plan.");
+        }
+    }
+
     public void assignPlan(long tenantId, long planId, BillingCycle cycle, String reason) {
         requireTenant(tenantId);
+        requireMayGrant(planId);
         String before = one("SELECT p.name FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id WHERE s.tenant_id = :id", map("id", tenantId)).str("name");
         TenantContext.runAs(tenantId, () -> subscriptions.assignByPlatform(planId, cycle, reason));
         String after = one("SELECT p.name FROM subscriptions s JOIN subscription_plans p ON p.id = s.plan_id WHERE s.tenant_id = :id", map("id", tenantId)).str("name");

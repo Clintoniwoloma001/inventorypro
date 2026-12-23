@@ -93,9 +93,9 @@ public class PlatformAdminController {
     // ------------------------------------------------------------------ businesses
 
     @GetMapping("/tenants")
-    PageResult tenantList(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String status,
+    PageResult tenantList(@RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String status, @RequestParam(defaultValue = "") String product,
                           @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
-        return tenants.tenants(q, status, page, size);
+        return tenants.tenants(q, status, product, page, size);
     }
 
     @GetMapping("/tenants/{id}")
@@ -121,6 +121,37 @@ public class PlatformAdminController {
     @PlatformRole({"SUPER_ADMIN", "BILLING"})
     void reactivate(@PathVariable long id, @Valid @RequestBody Reason r) {
         tenants.setStatus(id, false, r.reason());
+    }
+
+    @PostMapping("/tenants/{id}/deactivate")
+    @PlatformRole("SUPER_ADMIN")
+    void deactivate(@PathVariable long id, @Valid @RequestBody Reason r) {
+        tenants.setClosed(id, true, r.reason());
+    }
+
+    @PostMapping("/tenants/{id}/restore")
+    @PlatformRole("SUPER_ADMIN")
+    void restore(@PathVariable long id, @Valid @RequestBody Reason r) {
+        tenants.setClosed(id, false, r.reason());
+    }
+
+    public record ManualPayment(@NotNull java.math.BigDecimal amount, @NotBlank @Size(max = 40) @Pattern(regexp = "[A-Za-z0-9 ./_-]+") String reference,
+                                @NotBlank @Pattern(regexp = "BANK_TRANSFER|CHEQUE|CASH|POS") String channel, @Size(max = 200) String note) {}
+
+    public record Extension(boolean trial, @NotNull java.time.LocalDate endsOn, @NotBlank @Size(min = 3, max = 200) String reason) {}
+
+    /** A payment received outside Paystack, with its bank reference. */
+    @PostMapping("/tenants/{id}/manual-payment")
+    @PlatformRole({"SUPER_ADMIN", "BILLING"})
+    Row manualPayment(@PathVariable long id, @Valid @RequestBody ManualPayment p) {
+        return tenants.manualPayment(id, p.amount(), p.reference(), p.channel(), p.note());
+    }
+
+    /** Extends the trial or the paid period. */
+    @PostMapping("/tenants/{id}/extend")
+    @PlatformRole({"SUPER_ADMIN", "BILLING"})
+    void extend(@PathVariable long id, @Valid @RequestBody Extension e) {
+        tenants.extend(id, e.trial(), e.endsOn(), e.reason());
     }
 
     public record OwnerChange(boolean owner, @NotBlank @Size(max = 255) String reason) {}
