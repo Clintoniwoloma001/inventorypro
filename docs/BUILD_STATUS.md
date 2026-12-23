@@ -1,6 +1,6 @@
 # InventryPro build status
 
-Last updated 12 December 2026. **Newer work, hosting and next steps are in [HANDOVER.md](HANDOVER.md).** The database is now PostgreSQL; read "MySQL" below as history.
+Last updated 12 December 2026. **Newer work, hosting and next steps are in [HANDOVER.md](HANDOVER.md); Hospital OS is in [HOSPITAL_OS.md](HOSPITAL_OS.md).** The database is now PostgreSQL; read "MySQL" below as history.
 
 The application **runs**: `docker compose up -d --build` starts MySQL 8.4, the API, the web app and a mail catcher. Working today:
 
