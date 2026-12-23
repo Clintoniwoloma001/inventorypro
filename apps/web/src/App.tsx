@@ -5,6 +5,7 @@ import { ApiError } from "./lib/api";
 import { AdminSessionProvider, UserSessionProvider, useAdminSession, useUserSession } from "./lib/session";
 import { ConnectionStatus } from "./pwa/ConnectionStatus";
 import { UpdatePrompt } from "./pwa/UpdatePrompt";
+import { useAppIdentity } from "./pwa/identity";
 import { AdminLogin } from "./pages/admin/AdminAuth";
 import { AdminDashboard } from "./pages/admin/AdminDashboard";
 import { AdminLayout } from "./pages/admin/AdminLayout";
@@ -78,6 +79,9 @@ export function AppRoutes() {
       <Route path="/shop/:token" element={<Shop />} />
       <Route path="/shop/:token/:productId" element={<Shop />} />
       <Route path="/order/:token" element={<CustomerOrder />} />
+      {/* Inside /app so that they stay within the installed app. */}
+      <Route path="/app/login" element={<Login />} />
+      <Route path="/app/forgot-password" element={<ForgotPassword />} />
       <Route path="/app" element={<AppLayout />}>
         <Route index element={<Home />} />
         <Route path="pos" element={<Pos />} />
@@ -130,6 +134,12 @@ export function AppRoutes() {
   );
 }
 
+/** Business OS and Hospital OS install as two separate apps; the address decides which one the browser offers. */
+function AppIdentity() {
+  useAppIdentity();
+  return null;
+}
+
 /**
  * Everything the browser holds (cached lists, notifications, screen state) belongs to the person signed in. When that person
  * changes (sign-out, sign-in as someone else, another business), it is all thrown away before anything is drawn, so nothing
@@ -154,6 +164,7 @@ export function App() {
       <UserSessionProvider>
         <AdminSessionProvider>
           <BrowserRouter>
+            <AppIdentity />
             <ConnectionStatus />
             <AccountScope>
               <AppRoutes />

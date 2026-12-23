@@ -47,6 +47,14 @@
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
+/* Product switcher: the cards rise in one after the other, and the chosen icon answers the tap. */
+.product-card { transition: border-color .2s, background-color .2s, transform .2s; animation: product-in .32s cubic-bezier(.2, .8, .3, 1) backwards; }
+.product-card:nth-child(2) { animation-delay: .06s; }
+.product-card:active { transform: scale(.98); }
+.product-icon { transition: transform .3s cubic-bezier(.3, 1.6, .5, 1); }
+.product-card:hover .product-icon { transform: rotate(-4deg) scale(1.06); }
+@keyframes product-in { from { opacity: 0; transform: translateY(14px); } }
+
 /* Alarm banner: a pulsing ring so a ringing alert is impossible to miss. */
 @keyframes alarm-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgb(220 38 38 / 0.55); }

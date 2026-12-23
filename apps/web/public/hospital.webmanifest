@@ -4,7 +4,7 @@
   "short_name": "Hospital OS",
   "description": "Staff, attendance, stores, dispensing and approvals for hospitals.",
   "start_url": "/hospital/dashboard",
-  "scope": "/hospital/",
+  "scope": "/hospital",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#F4F7FA",

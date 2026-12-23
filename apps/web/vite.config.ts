@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -8,6 +8,38 @@ import { VitePWA } from "vite-plugin-pwa";
 // refresh-token cookie stays first-party.
 declare const process: { env: Record<string, string | undefined> };
 const apiTarget = process.env.VITE_API_PROXY ?? "http://localhost:8080";
+
+/**
+ * Writes hospital.html, the same page as index.html but announcing the Hospital OS app. The server sends it for /hospital, so
+ * the browser (and an iPhone's Add to Home Screen) sees the right app from the first byte.
+ */
+function hospitalPage(): Plugin {
+  return {
+    name: "hospital-page",
+    apply: "build",
+    enforce: "post",
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        const page = bundle["index.html"];
+        if (page?.type !== "asset" || typeof page.source !== "string") throw new Error("hospital.html: index.html is not in the build");
+        let html = page.source;
+        for (const [from, to] of [
+          ['href="/manifest.webmanifest"', 'href="/hospital.webmanifest"'],
+          ['href="/icons/apple-touch-icon.png"', 'href="/icons/hospital-touch.png"'],
+          ['name="apple-mobile-web-app-title" content="InventryPro"', 'name="apple-mobile-web-app-title" content="Hospital OS"'],
+          ['name="theme-color" content="#101C32"', 'name="theme-color" content="#0b2545"'],
+          ["<title>InventryPro — Smarter Business. Greater Profit.</title>", "<title>Hospital OS by InventryPro</title>"],
+          ['content="Business Management, Inventory, Sales and Accounting."', 'content="Staff, attendance, stores, dispensing and approvals for hospitals."'],
+        ]) {
+          if (!html.includes(from)) throw new Error(`hospital.html: ${from} is not in index.html`);
+          html = html.replace(from, to);
+        }
+        this.emitFile({ type: "asset", fileName: "hospital.html", source: html });
+      },
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [
@@ -29,8 +61,10 @@ export default defineConfig({
         name: "InventryPro",
         short_name: "InventryPro",
         description: "Business Management, Inventory, Sales and Accounting.",
+        // Only its own pages: an app that claims the whole site stops the browser offering Hospital OS beside it.
+        id: "/app",
         start_url: "/app",
-        scope: "/",
+        scope: "/app",
         display: "standalone",
         orientation: "any",
         background_color: "#F4F7FA",
@@ -45,6 +79,7 @@ export default defineConfig({
       },
       devOptions: { enabled: false },
     }),
+    hospitalPage(),
   ],
   server: {
     port: 5173,

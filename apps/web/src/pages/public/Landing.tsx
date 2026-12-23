@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Check, ShieldCheck } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Logo, Mark } from "../../brand/Logo";
 import { Button } from "../../components/ui";
@@ -8,6 +9,7 @@ import { InstallButton } from "../../pwa/InstallButton";
 import type { Plan } from "../admin/Plans";
 import { HospitalMark } from "../hospital/HospitalMark";
 import { PlanCards } from "./PlanCards";
+import { ProductDialog } from "./ProductSwitch";
 
 const BUSINESS = ["Counter and credit sales with receipts", "Stock by branch and warehouse", "Purchasing and supplier balances", "Double-entry accounts, VAT and withholding tax", "WhatsApp and online orders", "Profit by item, branch and period"];
 const HOSPITAL = ["GPS attendance with areas drawn on a map", "Shift rosters, leave and staff records", "Drug dispensing by patient and refill date", "Stores, batches and expiry", "Purchases and expenses with your own approval stages", "Attendance and stock reports in Excel and PDF"];
@@ -23,6 +25,7 @@ const DETAILS: [string, string][] = [
 const Points = ({ items }: { items: string[] }) => <ul className="mt-6 grid gap-x-6 gap-y-3 sm:grid-cols-2">{items.map((t) => <li key={t} className="flex gap-2.5"><Check className="mt-1 size-4 shrink-0 text-emerald" aria-hidden />{t}</li>)}</ul>;
 
 export function Landing() {
+  const [choosing, setChoosing] = useState(false);
   const plans = useQuery({ queryKey: ["public", "plans"], queryFn: () => get<Plan[]>("/api/public/plans") });
   return (
     <div className="min-h-screen bg-white">
@@ -32,10 +35,11 @@ export function Landing() {
           <nav className="flex items-center gap-1 text-sm font-semibold sm:gap-2" aria-label="Main">
             <InstallButton variant="ghost" className="hidden text-white hover:bg-white/10 lg:inline-flex" />
             <a href="#business" className="hidden rounded-xl px-3 py-2 text-white/80 hover:text-white md:block">For business</a><Link to="/hospital" className="hidden rounded-xl px-3 py-2 text-white/80 hover:text-white md:block">For hospitals</Link>
-            <Link to="/login" className="rounded-xl px-3 py-2 text-white/80 hover:text-white">Sign in</Link><Link to="/register" className="hidden sm:block"><Button size="sm">Start free trial</Button></Link>
+            <button type="button" aria-haspopup="dialog" onClick={() => setChoosing(true)} className="rounded-xl px-3 py-2 text-white/80 hover:text-white">Sign in</button><Link to="/register" className="hidden sm:block"><Button size="sm">Start free trial</Button></Link>
           </nav>
         </div>
       </header>
+      <ProductDialog open={choosing} onClose={() => setChoosing(false)} />
       <main>
         <section className="bg-navy text-white"><div className="mx-auto max-w-6xl px-4 pb-20 pt-14 lg:pb-28 lg:pt-20">
           <h1 className="max-w-3xl font-display text-4xl font-extrabold leading-[1.08] text-white sm:text-6xl">One Platform. Complete Operational Control.</h1>

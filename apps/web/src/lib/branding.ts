@@ -64,20 +64,6 @@ export function usePrivateImage(path: string | null, realm: Realm = "user") {
   return q.data ?? null;
 }
 
-/** Under /hospital the browser offers Hospital OS as its own app, with its own name and icon. */
-export function useHospitalApp() {
-  useEffect(() => {
-    const set = (selector: string, attribute: string, value: string) => {
-      const el = document.querySelector(selector);
-      const old = el?.getAttribute(attribute);
-      el?.setAttribute(attribute, value);
-      return () => { if (old) el?.setAttribute(attribute, old); };
-    };
-    const undo = [set('link[rel="manifest"]', "href", "/hospital.webmanifest"), set('link[rel="apple-touch-icon"]', "href", "/icons/hospital-touch.png"), set('meta[name="apple-mobile-web-app-title"]', "content", "Hospital OS"), set('meta[name="theme-color"]', "content", "#0b2545")];
-    return () => undo.forEach((u) => u());
-  }, []);
-}
-
 /** The browser tab shows the organisation's own icon and name while it is on screen. */
 export function useTab(title: string, icon: string | null) {
   useEffect(() => {

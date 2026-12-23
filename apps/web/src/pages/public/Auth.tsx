@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { Alert, Button, Input, Select } from "../../components/ui";
 import { ApiError, api, get, post } from "../../lib/api";
@@ -10,6 +10,8 @@ import { money } from "../../lib/format";
 import { homeFor, useUserSession } from "../../lib/session";
 import { AuthShell } from "../admin/AuthShell";
 import type { Plan } from "../admin/Plans";
+import { InstallButton } from "../../pwa/InstallButton";
+import { ProductSwitch, SignedInElsewhere, type Product, type SignInState } from "./ProductSwitch";
 
 const loginSchema = z.object({ email: z.email("Enter your email address"), password: z.string().min(1, "Enter your password") });
 
@@ -17,10 +19,13 @@ export function Login() {
   const { me, login } = useUserSession();
   const nav = useNavigate();
   const [error, setError] = useState<string | null>(null);
-  const f = useForm({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
+  const asked = useLocation().state as SignInState | null;
+  const f = useForm({ resolver: zodResolver(loginSchema), defaultValues: { email: asked?.email ?? "", password: "" } });
+  if (me?.product === "HOSPITAL" && asked?.chosen) return <SignedInElsewhere me={me} />;
   if (me) return <Navigate to={homeFor(me)} replace />;
   return (
     <AuthShell title="Sign in" subtitle={<>New to InventryPro? <Link className="font-semibold text-emerald-600 hover:underline" to="/register">Start a free trial</Link></>}>
+      <div className="mb-5"><ProductSwitch current="BUSINESS" email={f.watch("email")} /></div>
       <form noValidate className="space-y-4" onSubmit={f.handleSubmit(async (v) => {
         setError(null);
         try {
@@ -32,8 +37,9 @@ export function Login() {
         {error && <Alert tone="error">{error}</Alert>}
         <Input label="Email" type="email" autoComplete="username" {...f.register("email")} error={f.formState.errors.email?.message} />
         <Input label="Password" type="password" autoComplete="current-password" {...f.register("password")} error={f.formState.errors.password?.message} />
-        <div className="text-right text-sm"><Link to="/forgot-password" className="text-slate hover:text-navy">Forgot your password?</Link></div>
+        <div className="text-right text-sm"><Link to="/app/forgot-password" className="text-slate hover:text-navy">Forgot your password?</Link></div>
         <Button type="submit" className="w-full" loading={f.formState.isSubmitting}>Sign in</Button>
+        <InstallButton block variant="ghost" />
       </form>
     </AuthShell>
   );
@@ -144,12 +150,12 @@ export function Register() {
   );
 }
 
-export function ForgotPassword() {
+export function ForgotPassword({ product = "BUSINESS" }: { product?: Product }) {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
-    <AuthShell title="Reset your password">
+    <AuthShell product={product} title="Reset your password">
       {sent ? <Alert tone="success">If an account uses that address, we have sent a link to reset the password. It works for one hour.</Alert> : (
         <form className="space-y-4" onSubmit={async (e) => {
           e.preventDefault();
@@ -160,7 +166,7 @@ export function ForgotPassword() {
           <Button type="submit" className="w-full" loading={busy}>Send reset link</Button>
         </form>
       )}
-      <p className="mt-4 text-center text-sm"><Link to="/login" className="text-slate hover:text-navy">Back to sign in</Link></p>
+      <p className="mt-4 text-center text-sm"><Link to={product === "HOSPITAL" ? "/hospital/login" : "/app/login"} className="text-slate hover:text-navy">Back to sign in</Link></p>
     </AuthShell>
   );
 }

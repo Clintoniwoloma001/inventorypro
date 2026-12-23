@@ -29,6 +29,12 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 - **Email** never names patients or drugs given to them. Demo hospitals send no email.
 - **Tenant separation** is enforced in the API (`TenantDb`, `@Can`). Row-level security is enabled on every table with a `tenant_id` as a second wall against other database roles; the API connects as the tables' owner, which the policies do not restrict.
 
+## Two apps, two sign-ins
+
+- InventryPro and Hospital OS install as separate apps. Each manifest claims only its own pages (`/app` and `/hospital`). If one claims the whole site, Chrome stops offering the other once the first is installed. `/hospital` is served by `hospital.html`, which the build makes from `index.html` (`vite.config.ts`).
+- Sign-in pages are `/app/login` and `/hospital/login`, inside each app; `/login` still works. "Switch" opens the product chooser (`pages/public/ProductSwitch.tsx`).
+- On Android and computers both apps share one browser session, so signing in to one signs out of the other. Opening the other app asks which to use.
+
 ## Plans
 
 Starter, Professional and Enterprise are sold; prices are in the database and edited under Admin, Plans. The seeded prices (₦75,000, ₦180,000 and ₦400,000 a month) are starting values for the owner to confirm.

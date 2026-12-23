@@ -8,10 +8,12 @@ import { Logo } from "../../brand/Logo";
 import { ToastProvider } from "../../components/kit";
 import { Alert, Spinner } from "../../components/ui";
 import { hospitalPath } from "../hospital/paths";
-import { useUserSession } from "../../lib/session";
+import { homeFor, useUserSession } from "../../lib/session";
 import { InstallButton } from "../../pwa/InstallButton";
 import { installAudioUnlock } from "../../lib/alarm";
+import { isStandalone } from "../../pwa/install";
 import { signOutDevice, syncPush } from "../../pwa/push";
+import { rememberProduct, SignedInElsewhere } from "../public/ProductSwitch";
 import { AlarmBanner, AlarmNudge, NotificationBell } from "./Notifications";
 
 interface Item {
@@ -77,7 +79,7 @@ const SECTIONS: { title?: string; items: Item[] }[] = [
 /** Subscription screens do not exist for lifetime businesses; their links land on the dashboard. */
 export function NotForLifetime({ children }: { children: ReactNode }) {
   const { me } = useUserSession();
-  if (me?.subscription?.billingCycle === "LIFETIME") return <Navigate to="/app" replace />;
+  if (me?.subscription?.billingCycle === "LIFETIME") return <Navigate to={homeFor(me)} replace />;
   return <>{children}</>;
 }
 
@@ -86,14 +88,17 @@ export function AppLayout() {
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const userId = me?.user.id;
+  const product = me?.product;
   useEffect(() => {
     if (userId == null) return;
+    rememberProduct(product);
     installAudioUnlock();
     // A device that already allows notifications rings for whoever is signed in on it now, and only for them.
     syncPush(userId);
-  }, [userId]);
+  }, [userId, product]);
   if (loading) return <Spinner />;
-  if (!me) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!me) return <Navigate to="/app/login" replace state={{ from: location.pathname }} />;
+  if (me.product === "HOSPITAL" && isStandalone() && location.pathname === "/app") return <SignedInElsewhere me={me} />;
   // Shared screens and older notifications link to /app; hospital people have the same screens under /hospital.
   if (me.product === "HOSPITAL") return <Navigate to={hospitalPath(location.pathname, location.search)} replace />;
   const signOut = async () => {

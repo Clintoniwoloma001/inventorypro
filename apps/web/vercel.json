@@ -3,6 +3,8 @@
   "framework": "vite",
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://inventoryproone-api.vercel.app/api/:path*" },
+    { "source": "/hospital", "destination": "/hospital.html" },
+    { "source": "/hospital/:path*", "destination": "/hospital.html" },
     { "source": "/((?!api/|assets/|icons/).*)", "destination": "/index.html" }
   ],
   "headers": [

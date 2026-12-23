@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Alert, Button, Field, Input, Select } from "../../components/ui";
 import { ApiError, api, errorMessage, get } from "../../lib/api";
 import { useTab } from "../../lib/branding";
+import { InstallButton } from "../../pwa/InstallButton";
 import type { Plan } from "../admin/Plans";
 import { ApprovalExample, FenceScene } from "../public/Fragments";
 import { PlanCards } from "../public/PlanCards";
@@ -36,7 +37,7 @@ export function HospitalLanding() {
       <main>
         <section className="bg-navy text-white"><div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 lg:grid-cols-[1.05fr_1fr] lg:py-20">
           <div><h1 className="font-display text-4xl font-extrabold leading-[1.08] text-white sm:text-5xl">Know who is on duty and where every drug went.</h1><p className="mt-5 max-w-lg text-lg text-white/80">Hospital OS runs the working side of a hospital: attendance, shifts, leave, stores, dispensing, purchasing and approvals.</p>
-            <div className="mt-8 flex flex-wrap gap-3"><a href="#demo"><Button size="lg">Request a demo</Button></a><a href="#pricing"><Button size="lg" variant="ghost" className="text-white hover:bg-white/10">See pricing</Button></a></div></div>
+            <div className="mt-8 flex flex-wrap gap-3"><a href="#demo"><Button size="lg">Request a demo</Button></a><a href="#pricing"><Button size="lg" variant="ghost" className="text-white hover:bg-white/10">See pricing</Button></a><InstallButton variant="ghost" className="text-white hover:bg-white/10" /></div></div>
           <FenceScene className="text-white" />
         </div></section>
 

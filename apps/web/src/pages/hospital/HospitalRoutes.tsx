@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import { useHospitalApp } from "../../lib/branding";
+import { ForgotPassword } from "../public/Auth";
 import { Activity } from "../app/Activity";
 import { NotForLifetime } from "../app/AppLayout";
 import { Billing } from "../app/Billing";
@@ -29,11 +29,11 @@ import { ProcurementApprovals } from "./Workflows";
 
 /** Everything under /hospital. Loaded only when somebody goes there, so Business OS stays as light as it was. */
 export default function HospitalRoutes() {
-  useHospitalApp();
   return (
     <Routes>
       <Route index element={<HospitalLanding />} />
       <Route path="login/:slug?" element={<HospitalLogin />} />
+      <Route path="forgot-password" element={<ForgotPassword product="HOSPITAL" />} />
       <Route element={<HospitalLayout />}>
         <Route path="dashboard" element={<HospitalDashboard />} />
         <Route path="attendance" element={<Attendance />} />

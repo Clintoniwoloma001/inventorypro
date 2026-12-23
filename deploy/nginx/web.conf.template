@@ -25,6 +25,7 @@ server {
   # Files that must always be fetched fresh, or updates and configuration changes never reach the browser.
   location = /sw.js { include /etc/nginx/conf.d/security-headers.inc; add_header Cache-Control "no-cache" always; }
   location = /config.js { include /etc/nginx/conf.d/security-headers.inc; add_header Cache-Control "no-store" always; }
+  location = /hospital.webmanifest { include /etc/nginx/conf.d/security-headers.inc; add_header Cache-Control "no-cache" always; }
   location = /manifest.webmanifest { include /etc/nginx/conf.d/security-headers.inc; add_header Cache-Control "no-cache" always; }
 
   # Content-hashed build output: safe to cache for a year.
@@ -32,6 +33,13 @@ server {
     include /etc/nginx/conf.d/security-headers.inc;
     add_header Cache-Control "public, max-age=31536000, immutable" always;
     try_files $uri =404;
+  }
+
+  # Hospital OS is its own installable app, so its pages announce it from the start.
+  location ~ ^/hospital(/|$) {
+    include /etc/nginx/conf.d/security-headers.inc;
+    add_header Cache-Control "no-cache" always;
+    try_files /hospital.html =404;
   }
 
   # The single-page app: every other path serves index.html, which is never cached.

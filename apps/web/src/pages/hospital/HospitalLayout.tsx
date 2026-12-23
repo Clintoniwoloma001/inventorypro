@@ -8,7 +8,9 @@ import { installAudioUnlock } from "../../lib/alarm";
 import { brandStyle, usePrivateImage, useTab } from "../../lib/branding";
 import { useUserSession, type UserMe } from "../../lib/session";
 import { InstallButton } from "../../pwa/InstallButton";
+import { isStandalone } from "../../pwa/install";
 import { signOutDevice, syncPush } from "../../pwa/push";
+import { rememberProduct, SignedInElsewhere } from "../public/ProductSwitch";
 import { AlarmBanner, AlarmNudge, NotificationBell } from "../app/Notifications";
 import { HospitalMark } from "./HospitalMark";
 import { useH } from "./kit";
@@ -79,6 +81,7 @@ export function HospitalLayout() {
   const location = useLocation();
   if (loading) return <Spinner />;
   if (!me) return <Navigate to="/hospital/login" replace state={{ from: location.pathname + location.search }} />;
+  if (me.product !== "HOSPITAL" && isStandalone() && location.pathname === "/hospital/dashboard") return <SignedInElsewhere me={me} />;
   if (me.product !== "HOSPITAL") return <Navigate to="/app" replace />;
   return <ToastProvider><Shell me={me} /></ToastProvider>;
 }
@@ -94,6 +97,7 @@ function Shell({ me }: { me: UserMe }) {
   const name = b?.displayName || me.organisation?.name || "Hospital OS";
   useTab(name, icon);
   useEffect(() => {
+    rememberProduct("HOSPITAL");
     installAudioUnlock();
     syncPush(userId);
   }, [userId]);

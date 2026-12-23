@@ -47,6 +47,13 @@ export function installMode(): InstallMode {
   return "unsupported";
 }
 
+/** The page now belongs to the other app: an offer kept from before would install the wrong one. The browser makes a new one. */
+export function forgetInstallOffer() {
+  deferred = null;
+  installed = false;
+  notify();
+}
+
 /** Shows the browser's own install dialog. Returns true when the person accepted. */
 export async function promptInstall(): Promise<boolean> {
   if (!deferred) return false;
