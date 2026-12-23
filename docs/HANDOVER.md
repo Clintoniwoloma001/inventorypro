@@ -11,9 +11,9 @@ InventryPro is a multi-tenant business app for Nigerian traders: stock, sales, p
 |---|---|
 | API: Java 21, Spring Boot 3.5 | `apps/api` |
 | Web: React 19, Vite, Tailwind | `apps/web` |
-| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V18 are live; V19, Hospital OS, is not). `database/migrations/postgresql` is an older copy that nothing uses. |
+| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V19, all live). `database/migrations/postgresql` is an older copy that nothing uses. |
 | Deployment scripts | `deploy/scripts` |
-| Hospital OS, the second product: **built, not yet released** | [HOSPITAL_OS.md](HOSPITAL_OS.md), branch `feature/hospital-os` |
+| Hospital OS, the second product: released 23 December 2026 | [HOSPITAL_OS.md](HOSPITAL_OS.md) |
 | Older, detailed notes | [BUILD_STATUS.md](BUILD_STATUS.md) (12 December; it still says MySQL, but the project now uses PostgreSQL), [PAYMENTS_AND_PLANS.md](PAYMENTS_AND_PLANS.md) |
 
 ## What is live
@@ -89,7 +89,7 @@ docker compose up -d --build
 
 ## Known gaps and next steps
 
-0. Release Hospital OS: the steps are in [HOSPITAL_OS.md](HOSPITAL_OS.md#releasing).
+0. Hospital OS: create the demo hospital, confirm the plan prices, and try attendance on real phones. See [HOSPITAL_OS.md](HOSPITAL_OS.md#known-limits).
 1. On the live site, check a password-reset email, an order notification, and that an uploaded letterhead appears in the storage bucket. Move email to a sender on the owner's own domain.
 2. Re-upload any letterhead added to the live site before the API deployment of 22 December 2026, 14:46 Lagos time; those files were on a disk that restarts wipe.
 3. Products have no photos yet (`products.image_file_id` exists but is unused).

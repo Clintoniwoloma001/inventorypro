@@ -2,7 +2,7 @@
 
 The second product on the InventryPro platform. Business OS is at `/app`, Hospital OS at `/hospital`; both use the same API, database, sign-in, Super Admin portal, stock ledger, books, files and notifications. A hospital is a tenant whose `tenants.product` is `HOSPITAL`.
 
-**State on 23 December 2026: built and tested on the branch `feature/hospital-os`. Not released.** See [Releasing](#releasing).
+**State on 23 December 2026: released.** Migration V19 is live, so it must not be edited. [Releasing](#releasing) has the order used and how to go back.
 
 ## Where things are
 
