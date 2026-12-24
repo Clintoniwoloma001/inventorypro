@@ -39,7 +39,7 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 
 Starter, Professional and Enterprise are sold; prices are in the database and edited under Admin, Plans. The seeded prices (₦75,000, ₦180,000 and ₦400,000 a month) are starting values for the owner to confirm.
 
-**Hospital Lifetime** (`HOSPITAL_LIFETIME`) is never public: it is missing from the website and from the hospital's own subscription page. Only a SUPER_ADMIN can give it, in the hospital wizard or under the hospital's Subscription tab. InventryPro BILLING staff are refused by the API (`SUPER_ADMIN_ONLY`). A hospital on it has every module, no limits and no Subscription menu.
+**Hospital Lifetime** (`HOSPITAL_LIFETIME`) is never sold online. The Hospital OS page shows it as "Price is based on discussion", with a button to the request form; it is missing from the hospital's own subscription page. Only a SUPER_ADMIN can give it, in the hospital wizard or under the hospital's Subscription tab. InventryPro BILLING staff are refused by the API (`SUPER_ADMIN_ONLY`). A hospital on it has every module, no limits and no Subscription menu.
 
 When a plan expires, data stays and exports keep working.
 

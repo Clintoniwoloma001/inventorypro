@@ -8,7 +8,7 @@ import { get } from "../../lib/api";
 import { InstallButton } from "../../pwa/InstallButton";
 import type { Plan } from "../admin/Plans";
 import { HospitalMark } from "../hospital/HospitalMark";
-import { PlanCards } from "./PlanCards";
+import { LifetimeCard, PlanCards } from "./PlanCards";
 import { ProductDialog } from "./ProductSwitch";
 
 const BUSINESS = ["Counter and credit sales with receipts", "Stock by branch and warehouse", "Purchasing and supplier balances", "Double-entry accounts, VAT and withholding tax", "WhatsApp and online orders", "Profit by item, branch and period"];
@@ -27,6 +27,7 @@ const Points = ({ items }: { items: string[] }) => <ul className="mt-6 grid gap-
 export function Landing() {
   const [choosing, setChoosing] = useState(false);
   const plans = useQuery({ queryKey: ["public", "plans"], queryFn: () => get<Plan[]>("/api/public/plans") });
+  const email = useQuery({ queryKey: ["public", "info"], queryFn: () => get<{ registrationOpen: boolean; supportEmail: string }>("/api/public/info") }).data?.supportEmail;
   return (
     <div className="min-h-screen bg-white">
       <header className="bg-navy">
@@ -58,7 +59,8 @@ export function Landing() {
         <section className="mx-auto max-w-6xl px-4 py-20"><h2 className="max-w-xl text-3xl font-extrabold">What Business OS takes care of</h2>
           <dl className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">{DETAILS.map(([t, d]) => <div key={t} className="border-t-2 border-emerald pt-4"><dt className="font-bold text-navy">{t}</dt><dd className="mt-1 text-slate">{d}</dd></div>)}</dl></section>
         <section id="pricing" className="scroll-mt-4 bg-cloud py-20"><div className="mx-auto max-w-6xl px-4"><h2 className="text-3xl font-extrabold">Business OS pricing</h2><p className="mt-2 text-slate">No card needed for the trial. Prices in naira. <Link to="/hospital#pricing" className="font-semibold text-navy underline">Hospital OS has its own plans.</Link></p>
-          <PlanCards plans={plans.data ?? []} action={(p) => ({ to: `/register?plan=${p.code}`, label: `Start ${p.trialDays}-day trial` })} /></div></section>
+          <PlanCards plans={plans.data ?? []} action={(p) => ({ to: `/register?plan=${p.code}`, label: `Start ${p.trialDays}-day trial` })} />
+          <LifetimeCard>{email && <><a href={`mailto:${email}?subject=${encodeURIComponent("Business OS lifetime plan")}`}><Button className="w-full">Discuss the price</Button></a><p className="mt-2 break-all text-sm text-slate">{email}</p></>}</LifetimeCard></div></section>
       </main>
       <footer className="bg-navy py-10 text-sm text-white/70"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4"><Logo dark /><p className="flex items-center gap-2"><ShieldCheck className="size-4 text-emerald" aria-hidden />Your records are kept separate from every other organisation.</p><p>© {new Date().getFullYear()} InventryPro</p></div></footer>
     </div>

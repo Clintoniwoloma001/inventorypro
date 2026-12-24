@@ -57,7 +57,7 @@ A business on **Lifetime**:
 - is skipped by the renewal job;
 - is not counted in MRR or ARR.
 
-Lifetime is **never sold**: it does not appear on the pricing page, the sign-up form or the checkout. Only platform administrators (super admin or billing) can give it:
+Lifetime is **never sold online**: the home page shows it as "Price is based on discussion" with the support email (Settings), and it does not appear on the sign-up form or the checkout. Only platform administrators (super admin or billing) can give it:
 
 - **Existing business:** Platform admin → **Businesses** → open the business → **Change plan** → *Lifetime* → enter a reason → **Apply**. Any open invoice is voided and auto-renew is switched off.
 - **New business:** Platform admin → **Businesses** → **New business**, choose *Lifetime*. The owner receives an email invitation to choose a password.

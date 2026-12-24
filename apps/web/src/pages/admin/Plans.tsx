@@ -100,7 +100,7 @@ export function Plans() {
       )}
       <Card className="mt-6" title="About the Lifetime plan">
         <p className="text-sm text-slate">
-          An account on a lifetime plan is never invoiced, never charged and never expires. It is not offered on the sign-up page or at checkout: you give it to a
+          An account on a lifetime plan is never invoiced, never charged and never expires. The home pages show it as “Price is based on discussion”, but nobody can choose it at sign-up or checkout: you give it to a
           business or hospital with <strong>Change plan</strong> on its page, or when you create it. You can edit what it allows here.
         </p>
       </Card>

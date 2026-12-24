@@ -7,7 +7,7 @@ import { useTab } from "../../lib/branding";
 import { InstallButton } from "../../pwa/InstallButton";
 import type { Plan } from "../admin/Plans";
 import { ApprovalExample, FenceScene } from "../public/Fragments";
-import { PlanCards } from "../public/PlanCards";
+import { LifetimeCard, PlanCards } from "../public/PlanCards";
 import { HospitalMark } from "./HospitalMark";
 
 const DAY: [string, string][] = [
@@ -25,6 +25,7 @@ const STOCK: [string, string][] = [
 
 export function HospitalLanding() {
   useTab("Hospital OS by InventryPro", null);
+  const [message, setMessage] = useState("");
   const plans = useQuery({ queryKey: ["public", "plans", "HOSPITAL"], queryFn: () => get<Plan[]>("/api/public/plans?product=HOSPITAL") });
   return (
     <div className="theme-hospital min-h-screen bg-white text-charcoal">
@@ -55,18 +56,19 @@ export function HospitalLanding() {
         </div></section>
 
         <section id="pricing" className="scroll-mt-4 bg-cloud"><div className="mx-auto max-w-6xl px-4 py-16 lg:py-24"><h2 className="text-3xl font-extrabold">Pricing</h2><p className="mt-2 text-slate">Prices in naira. Reports can always be exported, whatever your plan or its status.</p>
-          {plans.error ? <div className="mt-6"><Alert tone="info">Prices could not be loaded. Request a demo and we will send them.</Alert></div> : <PlanCards plans={plans.data ?? []} action={() => ({ to: "#demo", label: "Request a demo" })} />}</div></section>
+          {plans.error ? <div className="mt-6"><Alert tone="info">Prices could not be loaded. Request a demo and we will send them.</Alert></div> : <PlanCards plans={plans.data ?? []} action={() => ({ to: "#demo", label: "Request a demo" })} />}
+          <LifetimeCard><a href="#demo" onClick={() => setMessage((m) => m || "We would like to discuss the lifetime plan.")}><Button className="w-full">Discuss the price</Button></a></LifetimeCard></div></section>
 
-        <section id="demo" className="mx-auto max-w-6xl scroll-mt-4 px-4 py-16 lg:py-24"><div className="grid gap-10 lg:grid-cols-[1fr_1.3fr]"><div><h2 className="text-3xl font-extrabold">See it with your own departments</h2><p className="mt-3 text-slate">Tell us about the hospital and we will arrange a time. Accounts are set up by InventryPro, so nobody can register a hospital in your name.</p></div><DemoForm /></div></section>
+        <section id="demo" className="mx-auto max-w-6xl scroll-mt-4 px-4 py-16 lg:py-24"><div className="grid gap-10 lg:grid-cols-[1fr_1.3fr]"><div><h2 className="text-3xl font-extrabold">See it with your own departments</h2><p className="mt-3 text-slate">Tell us about the hospital and we will arrange a time. Accounts are set up by InventryPro, so nobody can register a hospital in your name.</p></div><DemoForm message={message} onMessage={setMessage} /></div></section>
       </main>
       <footer className="bg-navy text-sm text-white/75"><div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-4 px-4 py-8"><p>© {new Date().getFullYear()} InventryPro</p><p className="flex gap-5"><Link to="/" className="hover:text-white">InventryPro</Link><Link to="/hospital/login" className="hover:text-white">Hospital sign in</Link></p></div></footer>
     </div>
   );
 }
 
-function DemoForm() {
-  const [f, setF] = useState({ fullName: "", organisation: "", email: "", phone: "", staffCount: "", message: "" });
-  const send = useMutation({ mutationFn: () => api("POST", "/api/public/demo-requests", { body: f }) });
+function DemoForm({ message, onMessage }: { message: string; onMessage: (m: string) => void }) {
+  const [f, setF] = useState({ fullName: "", organisation: "", email: "", phone: "", staffCount: "" });
+  const send = useMutation({ mutationFn: () => api("POST", "/api/public/demo-requests", { body: { ...f, message } }) });
   const e = send.error instanceof ApiError ? send.error.fields : {};
   const set = (k: keyof typeof f) => (x: { target: { value: string } }) => setF({ ...f, [k]: x.target.value });
   if (send.isSuccess) return <Alert tone="success" title="Request sent">We will write to {f.email}.</Alert>;
@@ -75,7 +77,7 @@ function DemoForm() {
       <Input label="Your name" required autoComplete="name" value={f.fullName} onChange={set("fullName")} error={e.fullName} /><Input label="Hospital" required autoComplete="organization" value={f.organisation} onChange={set("organisation")} error={e.organisation} />
       <Input label="Email" type="email" required autoComplete="email" value={f.email} onChange={set("email")} error={e.email} /><Input label="Phone (optional)" type="tel" autoComplete="tel" value={f.phone} onChange={set("phone")} error={e.phone} />
       <Select label="Staff (optional)" value={f.staffCount} onChange={set("staffCount")}><option value="">Choose…</option><option value="1-25">Up to 25</option><option value="26-100">26 to 100</option><option value="101-250">101 to 250</option><option value="250+">More than 250</option></Select>
-      <div className="sm:col-span-2"><Field label="What would you like to see? (optional)" htmlFor="demo-message"><textarea id="demo-message" rows={3} maxLength={1000} className="input" value={f.message} onChange={set("message")} /></Field></div>
+      <div className="sm:col-span-2"><Field label="What would you like to see? (optional)" htmlFor="demo-message"><textarea id="demo-message" rows={3} maxLength={1000} className="input" value={message} onChange={(x) => onMessage(x.target.value)} /></Field></div>
       {send.error && !Object.keys(e).length && <div className="sm:col-span-2"><Alert tone="error">{errorMessage(send.error)}</Alert></div>}
       <Button type="submit" size="lg" className="sm:col-span-2 sm:justify-self-start" loading={send.isPending}>Send request</Button>
     </form>

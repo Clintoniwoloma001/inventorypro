@@ -1,5 +1,5 @@
-import { Check } from "lucide-react";
-import { useState } from "react";
+import { Check, Crown } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { Link } from "react-router-dom";
 import { Button } from "../../components/ui";
@@ -39,5 +39,19 @@ export function PlanCards({ plans, action }: { plans: Plan[]; action: (p: Plan) 
         })}
       </div>
     </>
+  );
+}
+
+/** Shown for enquiries only: InventryPro staff give this plan, so it is never a choice at sign-up or checkout. */
+export function LifetimeCard({ children }: { children: ReactNode }) {
+  return (
+    <section aria-labelledby="lifetime-plan" className="mt-6 flex flex-col gap-6 rounded-2xl border border-line bg-white p-6 ring-2 ring-gold/60 md:flex-row md:items-center md:justify-between">
+      <div>
+        <h3 id="lifetime-plan" className="flex items-center gap-2 text-xl font-bold"><Crown className="size-5 text-gold" aria-hidden />Lifetime</h3>
+        <p className="mt-2 font-display text-2xl font-extrabold text-navy">Price is based on discussion</p>
+        <ul className="mt-4 flex flex-col gap-2 text-sm sm:flex-row sm:gap-6">{["No monthly or annual subscription", "Never expires"].map((l) => <li key={l} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-emerald" aria-hidden />{l}</li>)}</ul>
+      </div>
+      <div className="shrink-0">{children}</div>
+    </section>
   );
 }
