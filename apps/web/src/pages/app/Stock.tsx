@@ -323,12 +323,13 @@ interface ReorderLine extends ReorderRow {
   supplier: string;
 }
 
-/** Products at or below their re-order level, turned into purchase orders, one per supplier. */
-export function ReorderDialog({ open, warehouseId, onClose, title }: { open: boolean; warehouseId: number; onClose: () => void; title?: string }) {
+/** Products at or below their re-order level, or the one product given, turned into purchase orders, one per supplier. */
+export function ReorderDialog({ open, warehouseId, onClose, title, only }: { open: boolean; warehouseId: number; onClose: () => void; title?: string; only?: { productId: number } }) {
   const can = useCan();
   const qc = useQueryClient();
   const toast = useToast();
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(!!only);
+  const [find, setFind] = useState("");
   const [expected, setExpected] = useState(addDays(today(), 7));
   const [approve, setApprove] = useState(can("purchases.approve"));
   const [edits, setEdits] = useState<Record<number, Partial<ReorderLine>>>({});
@@ -336,10 +337,12 @@ export function ReorderDialog({ open, warehouseId, onClose, title }: { open: boo
   const [key, setKey] = useState(newKey);
   const rows = useQuery({ queryKey: ["reorder", warehouseId, all], queryFn: () => get<ReorderRow[]>(`/api/inventory/reorder?warehouseId=${warehouseId}&all=${all}`), enabled: open });
   const suppliers = useQuery({ queryKey: ["suppliers", "all"], queryFn: () => get<Page<Supplier>>("/api/suppliers?size=200&status=ACTIVE"), enabled: open });
-  const lines: ReorderLine[] = (rows.data ?? []).map((r) => ({
-    ...r, include: !all || Number(r.quantity) <= Number(r.reorderLevel), qty: String(r.suggestedQuantity), price: String(r.unitPrice), supplier: r.supplierId ? String(r.supplierId) : "", ...edits[r.productId],
+  const lines: ReorderLine[] = (rows.data ?? []).filter((r) => !only || r.productId === only.productId).map((r) => ({
+    ...r, include: !!only || !all || r.due, qty: String(r.suggestedQuantity), price: String(r.unitPrice), supplier: r.supplierId ? String(r.supplierId) : "", ...edits[r.productId],
   }));
   const chosen = lines.filter((l) => l.include);
+  const term = find.trim().toLowerCase();
+  const visible = lines.filter((l) => !term || l.name.toLowerCase().includes(term) || l.sku.toLowerCase().includes(term));
   const missingSupplier = chosen.some((l) => !l.supplier);
   const total = chosen.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const edit = (id: number, patch: Partial<ReorderLine>) => setEdits((e) => ({ ...e, [id]: { ...e[id], ...patch } }));
@@ -353,7 +356,7 @@ export function ReorderDialog({ open, warehouseId, onClose, title }: { open: boo
       setCreated(r.orders);
       setEdits({});
       setKey(newKey());
-      ["purchase-orders", "reorder", "stock", "alerts"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      ["purchase-orders", "reorder", "stock", "warehouse-stock", "alerts"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       toast({ tone: "success", title: `${r.orders.length} purchase order${r.orders.length === 1 ? "" : "s"} raised` });
     },
   });
@@ -379,10 +382,11 @@ export function ReorderDialog({ open, warehouseId, onClose, title }: { open: boo
         <>
           <div className="mb-4 flex flex-wrap items-end gap-4">
             <div className="w-44"><Input label="Expected delivery" type="date" value={expected} onChange={(e) => setExpected(e.target.value)} min={today()} /></div>
-            <div className="pb-2"><Toggle checked={all} onChange={(v) => { setAll(v); setEdits({}); }} label="Show all products" /></div>
+            {!only && <div className="pb-2"><Toggle checked={all} onChange={(v) => { setAll(v); setEdits({}); setFind(""); }} label="Show all products" /></div>}
             {can("purchases.approve") && <div className="pb-2"><Toggle checked={approve} onChange={setApprove} label="Approve now" /></div>}
           </div>
           {save.error && <div className="mb-3"><Alert tone="error">{errorMessage(save.error)}</Alert></div>}
+          {all && !only && <div className="mb-4"><SearchBox value={find} onChange={setFind} placeholder="Find a product to order" /></div>}
           {rows.isLoading ? <Spinner /> : lines.length === 0 ? (
             <p className="rounded-xl bg-emerald-50 px-4 py-8 text-center text-emerald-600">Nothing is at or below its re-order level. Turn on "Show all products" to order anything else.</p>
           ) : (
@@ -390,7 +394,7 @@ export function ReorderDialog({ open, warehouseId, onClose, title }: { open: boo
               <table className="w-full min-w-[820px] text-sm">
                 <thead><tr className="border-b border-line bg-cloud/60"><th className="w-10 py-2.5 pl-4" /><th className="table-head">Product</th><th className="table-head text-right">On hand</th><th className="table-head text-right">On order</th><th className="table-head">Supplier</th><th className="table-head text-right">Quantity</th><th className="table-head text-right">Unit price</th><th className="table-head pr-4 text-right">Amount</th></tr></thead>
                 <tbody>
-                  {lines.map((l) => (
+                  {visible.map((l) => (
                     <tr key={l.productId} className={clsx("border-b border-line/70 last:border-0", !l.include && "opacity-50")}>
                       <td className="pl-4"><input type="checkbox" checked={l.include} onChange={(e) => edit(l.productId, { include: e.target.checked })} aria-label={`Order ${l.name}`} /></td>
                       <td className="py-2.5"><p className="font-medium text-navy">{l.name}</p><p className="text-xs text-slate">{l.sku} · re-order at {Number(l.reorderLevel)}</p></td>

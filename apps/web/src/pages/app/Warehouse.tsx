@@ -17,9 +17,9 @@ import { reportPdf } from "../../lib/pdf";
 
 interface StockItem {
   productId: number; sku: string; name: string; unitCode: string; quantity: number; value: number; reorderLevel: number; reorderQuantity: number;
-  shopReorderLevel: number; inShops: number; inTransit: number; onOrder: number; lastReceivedOn: string | null; status: "OK" | "LOW" | "OUT";
+  shopReorderLevel: number; inShops: number; inTransit: number; onOrder: number; lastReceivedOn: string | null; status: "OK" | "LOW" | "OUT" | "NONE";
 }
-interface StockResponse { items: StockItem[]; summary: { products: number; units: number; value: number; low: number; out: number } }
+interface StockResponse { items: StockItem[]; summary: { products: number; held?: number; units: number; value: number; low: number; out: number } }
 interface RefillRow {
   shopId: number; shopName: string; branchId: number; branchName: string; productId: number; sku: string; name: string; unitCode: string; allowsFraction: boolean;
   reorderLevel: number; reorderQuantity: number; shopQuantity: number; warehouseQuantity: number; incoming: number; requested: number; suggestedQuantity: number;
@@ -67,7 +67,7 @@ export function Warehouse() {
         </>} />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Products in the warehouse" value={s?.products ?? "—"} hint={s ? `${qty(s.units)} units` : undefined} />
+        <Stat label="Products in the warehouse" value={s?.products ?? "—"} hint={s ? `${qty(s.held)} in stock now · ${qty(s.units)} units` : undefined} />
         <button className="text-left" onClick={() => choose("stock")}><Stat label="Low in the warehouse" value={s?.low ?? "—"} tone={s?.low ? "gold" : undefined} hint="At or below the warehouse re-order level" /></button>
         <button className="text-left" onClick={() => choose("stock")}><Stat label="Finished" value={s?.out ?? "—"} tone={s?.out ? "red" : undefined} hint="Order more from the supplier" /></button>
         <Stat label="Value (at cost)" value={s ? money(s.value) : "—"} />
@@ -125,6 +125,7 @@ function StockTab({ warehouseId }: { warehouseId: number }) {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<"" | "LOW" | "OUT">("");
   const [level, setLevel] = useState<StockItem | null>(null);
+  const [order, setOrder] = useState<StockItem | null>(null);
   const term = useDebounced(q, 250);
   const stock = useQuery({ queryKey: ["warehouse-stock", warehouseId, term], queryFn: () => get<StockResponse>(`/api/warehouse/${warehouseId}/stock?q=${encodeURIComponent(term)}`) });
   const rows = (stock.data?.items ?? []).filter((r) => !only || r.status === only || (only === "LOW" && r.status === "OUT"));
@@ -138,24 +139,25 @@ function StockTab({ warehouseId }: { warehouseId: number }) {
         ))}
       </div>
       {stock.isLoading ? <Spinner /> : (
-        <Table empty={rows.length === 0 && <p className="py-10 text-center text-slate">{only ? "Nothing here." : "The warehouse is empty. Add opening stock, or order from a supplier into it."}</p>}
+        <Table empty={rows.length === 0 && <p className="py-10 text-center text-slate">{only ? "Nothing here." : term ? "No product matches this search." : "No products yet. Every product you add under Inventory appears here by itself."}</p>}
           head={<><Th>Product</Th><Th right>In the warehouse</Th><Th right>Re-order at</Th><Th right>In the shops</Th><Th right>On the way to shops</Th><Th right>On order</Th><Th right>Value</Th><Th>Status</Th><Th /></>}>
           {rows.map((r) => (
             <tr key={r.productId}>
-              <td><p className="font-semibold text-navy">{r.name}</p><p className="text-xs text-slate">{r.sku}{r.lastReceivedOn ? ` · last in ${date(r.lastReceivedOn)}` : ""}</p></td>
+              <td className="min-w-44"><p className="font-semibold text-navy">{r.name}</p><p className="text-xs text-slate">{r.sku}{r.lastReceivedOn ? ` · last in ${date(r.lastReceivedOn)}` : ""}</p></td>
               <td className={clsx("num text-right font-semibold", r.status === "OUT" ? "text-danger" : r.status === "LOW" ? "text-[#9a6b00]" : "text-navy")}>{qty(r.quantity)} {r.unitCode}</td>
               <td className="num text-right text-slate">{n(r.reorderLevel) ? `${qty(r.reorderLevel)}${n(r.reorderQuantity) ? ` (buy ${qty(r.reorderQuantity)})` : ""}` : "Not set"}</td>
               <td className="num text-right">{qty(r.inShops)}</td>
               <td className="num text-right text-slate">{n(r.inTransit) || "—"}</td>
               <td className="num text-right text-slate">{n(r.onOrder) || "—"}</td>
               <td className="num text-right">{money(r.value)}</td>
-              <td><Badge tone={r.status === "OUT" ? "red" : r.status === "LOW" ? "gold" : "green"}>{r.status === "OUT" ? "Finished" : r.status === "LOW" ? "Low" : "In stock"}</Badge></td>
-              <td className="text-right"><Button size="sm" variant="secondary" onClick={() => setLevel(r)}>Re-order level</Button></td>
+              <td className="whitespace-nowrap"><Badge tone={r.status === "OUT" ? "red" : r.status === "LOW" ? "gold" : r.status === "NONE" ? "slate" : "green"}>{r.status === "NONE" ? "Not stocked yet" : r.status === "OUT" ? "Finished" : r.status === "LOW" ? "Low" : "In stock"}</Badge></td>
+              <td className="whitespace-nowrap text-right"><Button size="sm" onClick={() => setOrder(r)}>Order</Button> <Button size="sm" variant="secondary" onClick={() => setLevel(r)}>Re-order level</Button></td>
             </tr>
           ))}
         </Table>
       )}
       {level && <LevelDialog item={level} onClose={() => setLevel(null)} />}
+      {order && <ReorderDialog open warehouseId={warehouseId} only={order} title={`Order ${order.name} into the warehouse`} onClose={() => setOrder(null)} />}
     </Card>
   );
 }

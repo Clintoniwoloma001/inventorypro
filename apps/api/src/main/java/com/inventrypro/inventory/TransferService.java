@@ -101,7 +101,7 @@ public class TransferService {
         return w;
     }
 
-    /** Everything in a warehouse, with its reorder level, what the shops hold, what is on the way out and on order. */
+    /** Every product the business keeps in stock, whether or not this warehouse has held it yet, with its reorder level, what the shops hold, what is on the way out and on order. */
     @Transactional(readOnly = true)
     public Map<String, Object> stock(long warehouseId, String q) {
         Row w = warehouse(warehouseId);
@@ -109,7 +109,7 @@ public class TransferService {
         List<Row> rows = db.list("""
                 SELECT p.id AS product_id, p.sku, p.name, u.code AS unit_code, COALESCE(b.quantity, 0) AS quantity, COALESCE(b.total_value, 0) AS value,
                        COALESCE(p.warehouse_reorder_level, 0) AS reorder_level, COALESCE(p.warehouse_reorder_quantity, 0) AS reorder_quantity,
-                       p.reorder_level AS shop_reorder_level, p.purchase_price,
+                       p.reorder_level AS shop_reorder_level, p.purchase_price, b.id IS NOT NULL AS held_before,
                        (SELECT COALESCE(SUM(sb.quantity), 0) FROM stock_balances sb JOIN warehouses sw ON sw.tenant_id = sb.tenant_id AND sw.id = sb.warehouse_id
                          WHERE sb.tenant_id = p.tenant_id AND sb.product_id = p.id AND sw.kind = 'SHOP') AS in_shops,
                        (SELECT COALESCE(SUM(l.quantity), 0) FROM stock_transfer_lines l JOIN stock_transfers t ON t.tenant_id = l.tenant_id AND t.id = l.transfer_id
@@ -120,21 +120,24 @@ public class TransferService {
                   FROM products p JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.base_unit_id
                   LEFT JOIN stock_balances b ON b.tenant_id = p.tenant_id AND b.product_id = p.id AND b.warehouse_id = :w
                  WHERE p.tenant_id = :tenantId AND p.deleted_at IS NULL AND p.is_stocked AND p.status = 'ACTIVE'
-                   AND (b.id IS NOT NULL OR COALESCE(p.warehouse_reorder_level, 0) > 0)
                    AND (CAST(:like AS text) IS NULL OR p.name ILIKE :like OR p.sku ILIKE :like OR p.barcode = :q)
-                 ORDER BY p.name LIMIT 1000""", map("w", warehouseId, "like", like, "q", q == null ? null : q.trim()));
-        int low = 0, out = 0;
+                 ORDER BY p.name LIMIT 5000""", map("w", warehouseId, "like", like, "q", q == null ? null : q.trim()));
+        int low = 0, out = 0, held = 0;
         BigDecimal units = Money.ZERO, value = Money.ZERO;
         for (Row r : rows) {
             BigDecimal qty = r.dec("quantity"), level = r.dec("reorderLevel");
-            String status = qty.signum() <= 0 ? "OUT" : level.signum() > 0 && qty.compareTo(level) <= 0 ? "LOW" : "OK";
+            // Never held here and no level set: listed so it can be found and ordered, but nothing has run out.
+            boolean waiting = !r.bool("heldBefore") && level.signum() == 0;
+            r.remove("heldBefore");
+            String status = waiting ? "NONE" : qty.signum() <= 0 ? "OUT" : level.signum() > 0 && qty.compareTo(level) <= 0 ? "LOW" : "OK";
             r.put("status", status);
+            if (qty.signum() > 0) held++;
             if ("OUT".equals(status)) out++;
             if ("LOW".equals(status)) low++;
             units = units.add(qty.max(BigDecimal.ZERO));
             value = value.add(r.dec("value"));
         }
-        return map("warehouse", w, "items", rows, "summary", map("products", rows.size(), "units", units, "value", value, "low", low, "out", out));
+        return map("warehouse", w, "items", rows, "summary", map("products", rows.size(), "held", held, "units", units, "value", value, "low", low, "out", out));
     }
 
     /**

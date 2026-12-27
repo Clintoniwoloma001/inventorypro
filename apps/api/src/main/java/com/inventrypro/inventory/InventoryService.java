@@ -174,7 +174,8 @@ public class InventoryService {
         List<Row> rows = db.list("""
                 SELECT p.id AS product_id, p.sku, p.name, u.code AS unit_code,\s""" + levelCol + " AS reorder_level, " + targetCol + " AS reorder_quantity, " + inWarehouse + " AS in_warehouse, " + """
                 p.purchase_price, p.tax_code_id,
-                       COALESCE(b.quantity, 0) AS quantity,
+                       COALESCE(b.quantity, 0) AS quantity, (""" + due + """
+                       ) AS due,
                        (SELECT COALESCE(SUM(l.quantity), 0) FROM stock_transfer_lines l JOIN stock_transfers t ON t.tenant_id = l.tenant_id AND t.id = l.transfer_id
                          WHERE l.tenant_id = p.tenant_id AND l.product_id = p.id AND t.to_warehouse_id = :w AND t.status IN ('REQUESTED','IN_TRANSIT')) AS incoming,
                        (SELECT COALESCE(SUM(l.base_quantity - l.received_quantity), 0) FROM purchase_order_lines l JOIN purchase_orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id
@@ -188,7 +189,7 @@ public class InventoryService {
                  WHERE p.tenant_id = :tenantId AND p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.is_stocked
                    AND (:all OR\s""" + due + """
                    )
-                 ORDER BY COALESCE(b.quantity, 0) > 0, p.name LIMIT 500""", map("w", warehouseId, "all", includeAll));
+                 ORDER BY COALESCE(b.quantity, 0) > 0, p.name LIMIT 5000""", map("w", warehouseId, "all", includeAll));
         Map<Long, Row> suppliers = db.list("SELECT id, name FROM suppliers WHERE tenant_id = :tenantId").stream().collect(Collectors.toMap(r -> r.lng("id"), Function.identity()));
         for (Row r : rows) {
             BigDecimal qty = r.dec("quantity");

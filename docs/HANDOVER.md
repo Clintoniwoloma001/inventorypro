@@ -73,6 +73,8 @@ To see what is set: `vercel env ls production --scope imaginr --project inventor
 
 **Prices added later:** `SoldCost` is the one rule for profit in every report. The cost and selling price recorded at the sale win; where none was recorded, the product's price today is used, so older sales show their real profit or loss. Nothing is written back, so the accounts (profit and loss, ledger) keep the cost recorded on the day. Reports > "Sold for, against cost and selling price" compares the three (`PricingReport`), for people who may see costs only.
 
+**Warehouse list:** every active stock product is listed in every warehouse, read straight from the product list, so new products appear there by themselves. One the warehouse has never held shows as "Not stocked yet" and raises no alert until it has stock or a re-order level.
+
 ## Rules to keep
 
 - Every tenant query contains `:tenantId` and goes through `TenantDb`; outside a signed-in session use `TenantContext.callAs` or `ActingFor`.

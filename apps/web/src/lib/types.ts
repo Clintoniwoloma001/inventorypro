@@ -70,6 +70,8 @@ export interface StockRow {
 }
 
 export interface ReorderRow {
+  /** At or below its re-order level, or finished. */
+  due: boolean;
   productId: number;
   sku: string;
   name: string;
