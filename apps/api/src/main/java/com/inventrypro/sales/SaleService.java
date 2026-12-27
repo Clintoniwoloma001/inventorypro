@@ -323,7 +323,7 @@ public class SaleService {
     @Transactional(readOnly = true)
     public Row get(long id) {
         Row s = db.require("Sale", """
-                SELECT s.*, """ + STATUS + "\n" + """
+                SELECT s.*, """ + SoldCost.LATE_SALE + " AS late_cost, " + STATUS + "\n" + """
                         AS payment_status, COALESCE(o.open_amount, 0) AS balance, o.id AS open_item_id,
                        c.name AS customer_name, c.code AS customer_code, c.phone AS customer_phone, c.email AS customer_email, c.address_line AS customer_address,
                        c.city AS customer_city, c.state AS customer_state, c.tax_identification_number AS customer_tin,
@@ -353,8 +353,9 @@ public class SaleService {
                          JOIN open_items st ON st.tenant_id = a.tenant_id AND st.id = a.settlement_item_id
                         WHERE a.tenant_id = :tenantId AND ch.doc_type = 'SALE' AND ch.doc_id = :id AND st.doc_type = 'PAYMENT' AND a.reversed_at IS NULL))
                  ORDER BY p.id""", map("id", id)));
-        if (Principals.can("products.view_cost")) s.with("grossProfit", s.dec("netTotal").subtract(s.dec("costTotal")));
+        if (Principals.can("products.view_cost")) s.with("grossProfit", s.dec("netTotal").subtract(s.dec("costTotal")).subtract(s.dec("lateCost")));
         else s.remove("costTotal");
+        s.remove("lateCost");
         s.with("organisation", organisationHeader());
         return s;
     }

@@ -4,6 +4,7 @@ import com.inventrypro.common.ApiException;
 import com.inventrypro.common.BranchScope;
 import com.inventrypro.common.Row;
 import com.inventrypro.org.OrgSettings;
+import com.inventrypro.sales.SoldCost;
 import com.inventrypro.security.Principals;
 import com.inventrypro.tenancy.TenantDb;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ public class ReportService {
 
     private final TenantDb db;
     private final OrgSettings settings;
+    private final PricingReport pricing;
 
     @Transactional(readOnly = true)
     public Map<String, Object> overview(LocalDate from, LocalDate to, Long branchId) {
@@ -75,8 +77,10 @@ public class ReportService {
                            COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.net_total ELSE 0 END), 0) AS net_sales,
                            COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.tax_total ELSE 0 END), 0) AS tax,
                            COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.discount_total ELSE 0 END), 0) AS discounts,
-                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.cost_total ELSE 0 END), 0) AS cost,
-                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.net_total - s.cost_total ELSE 0 END), 0) AS gross_profit,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.cost_total + """ + SoldCost.LATE_SALE + """
+                           ELSE 0 END), 0) AS cost,
+                           COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN """ + SoldCost.PROFIT + """
+                           ELSE 0 END), 0) AS gross_profit,
                            COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.credit_amount ELSE 0 END), 0) AS credit_sales,
                            COALESCE(SUM(CASE WHEN s.status = 'COMPLETED' THEN s.returned_total ELSE 0 END), 0) AS returns,
                            COALESCE(COUNT(*) FILTER (WHERE s.status = 'CANCELLED'), 0) AS cancelled_count,
@@ -86,9 +90,12 @@ public class ReportService {
                     + " GROUP BY s.branch_id", p), "branchId");
             // Bargaining: how far below the list price goods were sold, by agreement with the customer.
             merge(byBranch, db.list("""
-                    SELECT s.branch_id, COALESCE(SUM(GREATEST(COALESCE(l.list_price, l.unit_price) - l.unit_price, 0) * l.quantity), 0) AS bargained,
-                           COALESCE(COUNT(*) FILTER (WHERE COALESCE(l.list_price, l.unit_price) > l.unit_price), 0) AS bargained_lines
+                    SELECT s.branch_id, COALESCE(SUM(""" + SoldCost.BARGAINED + """
+                    ), 0) AS bargained,
+                           COALESCE(COUNT(*) FILTER (WHERE """ + SoldCost.LISTED + """
+                           > l.unit_price), 0) AS bargained_lines
                       FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
+                      JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
                      WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to""" + scope("s.branch_id", branchId)
                     + " GROUP BY s.branch_id", p), "branchId");
             merge(byBranch, db.list("""
@@ -97,15 +104,18 @@ public class ReportService {
                     + scope("y.branch_id", branchId) + " GROUP BY y.branch_id", p), "branchId");
 
             out.put("daily", db.list("""
-                    SELECT s.sale_date AS day, s.branch_id, COUNT(*) AS sales_count, SUM(s.total) AS sales_total, SUM(s.net_total - s.cost_total) AS gross_profit
+                    SELECT s.sale_date AS day, s.branch_id, COUNT(*) AS sales_count, SUM(s.total) AS sales_total, SUM(""" + SoldCost.PROFIT + """
+                    ) AS gross_profit
                       FROM sales s WHERE s.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to"""
                     + scope("s.branch_id", branchId) + " GROUP BY s.sale_date, s.branch_id ORDER BY s.sale_date", p));
             out.put("staff", staff(p, branchId, activity));
             out.put("products", db.list("""
                     SELECT p.id, p.name, p.sku, u.code AS unit_code, SUM(l.base_quantity - l.returned_base_quantity) AS quantity,
                            SUM(l.gross_amount) AS sales_total, SUM(l.net_amount - l.returned_net) AS net_sales,
-                           SUM(l.net_amount - l.returned_net - l.cost_amount + l.returned_cost) AS gross_profit, COUNT(DISTINCT s.id) AS sales_count,
-                           COUNT(DISTINCT s.customer_id) AS customers, SUM(GREATEST(COALESCE(l.list_price, l.unit_price) - l.unit_price, 0) * l.quantity) AS bargained
+                           SUM(l.net_amount - l.returned_net - """ + SoldCost.LINE + """
+                           ) AS gross_profit, COUNT(DISTINCT s.id) AS sales_count,
+                           COUNT(DISTINCT s.customer_id) AS customers, SUM(""" + SoldCost.BARGAINED + """
+                           ) AS bargained
                       FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
                       JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
                       JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.base_unit_id
@@ -121,6 +131,7 @@ public class ReportService {
                      WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to"""
                     + scope("s.branch_id", branchId) + " GROUP BY p.id, p.name, p.sku, u.code ORDER BY quantity DESC, sales_total DESC LIMIT 10", p));
             out.putAll(customers(p, branchId));
+            if (costs) out.put("pricing", pricing.compare(p, scope("s.branch_id", branchId)));
             out.put("payments", db.list("""
                     SELECT y.method, y.branch_id, COUNT(*) AS count, SUM(y.amount) AS amount FROM payments y
                      WHERE y.tenant_id = :tenantId AND y.direction = 'IN' AND y.status = 'POSTED' AND y.payment_date BETWEEN :from AND :to"""
@@ -264,14 +275,18 @@ public class ReportService {
             byUser.put(u.lng("userId"), u);
         }
         merge(byUser, db.list("""
-                SELECT s.created_by AS user_id, COUNT(*) AS sales_count, SUM(s.total) AS sales_total, SUM(s.net_total - s.cost_total) AS gross_profit,
+                SELECT s.created_by AS user_id, COUNT(*) AS sales_count, SUM(s.total) AS sales_total, SUM(""" + SoldCost.PROFIT + """
+                ) AS gross_profit,
                        SUM(s.discount_total) AS discounts, SUM(s.returned_total) AS returns, MAX(s.created_at) AS last_sale_at
                   FROM sales s WHERE s.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to AND s.created_by IS NOT NULL"""
                 + scope("s.branch_id", branchId) + " GROUP BY s.created_by", p), "userId");
         merge(byUser, db.list("""
-                SELECT s.created_by AS user_id, COALESCE(SUM(GREATEST(COALESCE(l.list_price, l.unit_price) - l.unit_price, 0) * l.quantity), 0) AS bargained,
-                       COALESCE(COUNT(*) FILTER (WHERE COALESCE(l.list_price, l.unit_price) > l.unit_price), 0) AS bargained_lines
+                SELECT s.created_by AS user_id, COALESCE(SUM(""" + SoldCost.BARGAINED + """
+                ), 0) AS bargained,
+                       COALESCE(COUNT(*) FILTER (WHERE """ + SoldCost.LISTED + """
+                       > l.unit_price), 0) AS bargained_lines
                   FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id
+                  JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
                  WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to AND s.created_by IS NOT NULL"""
                 + scope("s.branch_id", branchId) + " GROUP BY s.created_by", p), "userId");
         merge(byUser, db.list("""

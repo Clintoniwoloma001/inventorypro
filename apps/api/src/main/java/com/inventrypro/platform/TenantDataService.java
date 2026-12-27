@@ -6,6 +6,7 @@ import com.inventrypro.common.Clock;
 import com.inventrypro.common.PageResult;
 import com.inventrypro.common.Row;
 import com.inventrypro.common.SqlRows;
+import com.inventrypro.sales.SoldCost;
 import com.inventrypro.security.Principals;
 import com.inventrypro.tenancy.TenantContext;
 import com.inventrypro.tenancy.TenantDb;
@@ -67,11 +68,12 @@ public class TenantDataService {
                            (SELECT COUNT(*) FROM audit_logs WHERE tenant_id = :tenantId) AS audit_entries""", map()));
             out.put("sales", one("""
                     SELECT COUNT(*) FILTER (WHERE status = 'COMPLETED') AS count, COALESCE(SUM(total) FILTER (WHERE status = 'COMPLETED'), 0) AS total,
-                           COALESCE(SUM(net_total - cost_total) FILTER (WHERE status = 'COMPLETED'), 0) AS gross_profit,
+                           COALESCE(SUM(""" + SoldCost.PROFIT + """
+                           ) FILTER (WHERE status = 'COMPLETED'), 0) AS gross_profit,
                            COALESCE(SUM(discount_total) FILTER (WHERE status = 'COMPLETED'), 0) AS discounts,
                            COALESCE(SUM(credit_amount) FILTER (WHERE status = 'COMPLETED'), 0) AS on_credit,
                            COUNT(*) FILTER (WHERE status = 'CANCELLED') AS cancelled_count, COALESCE(SUM(total) FILTER (WHERE status = 'CANCELLED'), 0) AS cancelled_total
-                      FROM sales WHERE tenant_id = :tenantId AND sale_date BETWEEN :from AND :to""", p));
+                      FROM sales s WHERE tenant_id = :tenantId AND sale_date BETWEEN :from AND :to""", p));
             // Profit and loss from the ledger, so it matches the business's own statement.
             Row pl = one("""
                     SELECT COALESCE(SUM(l.credit - l.debit) FILTER (WHERE a.type = 'REVENUE'), 0) AS revenue,
@@ -108,12 +110,14 @@ public class TenantDataService {
             out.put("email", e);
             out.put("branches", db.list("""
                     SELECT b.id, b.name, b.city, b.status, COUNT(s.id) AS sales_count, COALESCE(SUM(s.total), 0) AS sales_total,
-                           COALESCE(SUM(s.net_total - s.cost_total), 0) AS gross_profit
+                           COALESCE(SUM(""" + SoldCost.PROFIT + """
+                           ), 0) AS gross_profit
                       FROM branches b LEFT JOIN sales s ON s.tenant_id = b.tenant_id AND s.branch_id = b.id AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to
                      WHERE b.tenant_id = :tenantId GROUP BY b.id, b.name, b.city, b.status ORDER BY sales_total DESC, b.name""", p));
             out.put("topProducts", db.list("""
                     SELECT p.id, p.name, SUM(l.base_quantity - l.returned_base_quantity) AS quantity, SUM(l.net_amount - l.returned_net) AS net_sales,
-                           SUM(l.net_amount - l.returned_net - l.cost_amount + l.returned_cost) AS gross_profit
+                           SUM(l.net_amount - l.returned_net - """ + SoldCost.LINE + """
+                           ) AS gross_profit
                       FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
                      WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date BETWEEN :from AND :to
                      GROUP BY p.id, p.name ORDER BY net_sales DESC LIMIT 10""", p));
@@ -138,7 +142,7 @@ public class TenantDataService {
             p.put("like", "%" + q.trim() + "%");
             return switch (section) {
                 case "sales" -> db.page("s.id, s.invoice_no, s.receipt_no, s.channel, s.sale_date, s.status, b.name AS branch_name, c.name AS customer_name, u.full_name AS sold_by, "
-                                + "s.total, s.net_total - s.cost_total AS gross_profit, s.discount_total, s.credit_amount, s.returned_total, s.created_at", """
+                                + "s.total, " + SoldCost.PROFIT + " AS gross_profit, s.discount_total, s.credit_amount, s.returned_total, s.created_at", """
                         FROM sales s JOIN branches b ON b.tenant_id = s.tenant_id AND b.id = s.branch_id LEFT JOIN customers c ON c.tenant_id = s.tenant_id AND c.id = s.customer_id
                         LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.created_by
                         WHERE s.tenant_id = :tenantId AND s.sale_date BETWEEN :from AND :to
@@ -224,13 +228,16 @@ public class TenantDataService {
     public Map<String, Object> sale(long tenantId, long saleId) {
         return as(tenantId, () -> map(
                 "sale", db.require("Sale", """
-                        SELECT s.id, s.invoice_no, s.receipt_no, s.sale_date, s.due_date, s.status, s.subtotal, s.discount_total, s.tax_total, s.total, s.cost_total,
-                               s.net_total - s.cost_total AS gross_profit, s.paid_at_sale, s.credit_amount, s.notes, s.cancel_reason, s.cancelled_at, s.created_at,
+                        SELECT s.id, s.invoice_no, s.receipt_no, s.sale_date, s.due_date, s.status, s.subtotal, s.discount_total, s.tax_total, s.total, s.cost_total + """ + SoldCost.LATE_SALE + """
+                        AS cost_total,
+                               """ + SoldCost.PROFIT + """
+                               AS gross_profit, s.paid_at_sale, s.credit_amount, s.notes, s.cancel_reason, s.cancelled_at, s.created_at,
                                c.name AS customer_name, c.phone AS customer_phone, b.name AS branch_name, u.full_name AS sold_by
                           FROM sales s JOIN branches b ON b.tenant_id = s.tenant_id AND b.id = s.branch_id LEFT JOIN customers c ON c.tenant_id = s.tenant_id AND c.id = s.customer_id
                           LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.created_by WHERE s.tenant_id = :tenantId AND s.id = :s""", map("s", saleId)),
                 "lines", db.list("""
-                        SELECT l.id, p.name AS product_name, p.sku, un.code AS unit_code, l.quantity, l.unit_price, l.discount_amount, l.gross_amount, l.cost_amount
+                        SELECT l.id, p.name AS product_name, p.sku, un.code AS unit_code, l.quantity, l.unit_price, l.discount_amount, l.gross_amount, """ + SoldCost.LINE + """
+                        AS cost_amount
                           FROM sale_lines l JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id JOIN units un ON un.tenant_id = l.tenant_id AND un.id = l.unit_id
                          WHERE l.tenant_id = :tenantId AND l.sale_id = :s ORDER BY l.line_no""", map("s", saleId))));
     }

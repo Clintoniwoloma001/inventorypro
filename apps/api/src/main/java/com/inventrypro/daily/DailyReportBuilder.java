@@ -9,6 +9,7 @@ import com.inventrypro.common.Row;
 import com.inventrypro.hospital.AttendanceInsights;
 import com.inventrypro.org.Organisation;
 import com.inventrypro.org.OrgSettings;
+import com.inventrypro.sales.SoldCost;
 import com.inventrypro.tenancy.TenantDb;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -127,12 +128,15 @@ class DailyReportBuilder {
 
     private DailyReport.Section sales(Map<String, Object> p) {
         Row s = db.require("Sales", """
-                SELECT COUNT(*) AS count, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(net_total - cost_total), 0) AS profit FROM sales WHERE tenant_id = :tenantId AND status = 'COMPLETED' AND sale_date = :day""", p);
+                SELECT COUNT(*) AS count, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(""" + SoldCost.PROFIT + """
+                ), 0) AS profit FROM sales s WHERE tenant_id = :tenantId AND status = 'COMPLETED' AND sale_date = :day""", p);
         List<Row> best = db.list("""
                 SELECT p.name, SUM(l.quantity) AS quantity, SUM(l.gross_amount) AS revenue FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
                  WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date = :day GROUP BY p.id, p.name ORDER BY revenue DESC LIMIT 5""", p);
         long cancelled = db.count("SELECT COUNT(*) FROM audit_logs WHERE tenant_id = :tenantId AND action = 'SALE_CANCELLED' AND created_at >= :start AND created_at < :end", p);
-        return new DailyReport.Section("Sales").figure("Sales", s.lng("count"), false).figure("Sold", LossPrevention.naira(s.dec("total")), false).figure("Gross profit", LossPrevention.naira(s.dec("profit")), s.dec("profit").signum() < 0).watch("Sales cancelled", cancelled)
+        long atLoss = db.count("SELECT COUNT(*) FROM sale_lines l JOIN sales s ON s.tenant_id = l.tenant_id AND s.id = l.sale_id JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id "
+                + "WHERE l.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date = :day AND l.net_amount - l.returned_net < " + SoldCost.LINE, p);
+        return new DailyReport.Section("Sales").figure("Sales", s.lng("count"), false).figure("Sold", LossPrevention.naira(s.dec("total")), false).figure("Gross profit", LossPrevention.naira(s.dec("profit")), s.dec("profit").signum() < 0).watch("Sales cancelled", cancelled).watch("Items sold below cost", atLoss)
                 .list("Sold most", top(best, r -> r.str("name") + ": " + plain(r, "quantity") + ", " + LossPrevention.naira(r.dec("revenue"))), best.size());
     }
 

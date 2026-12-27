@@ -71,6 +71,8 @@ To see what is set: `vercel env ls production --scope imaginr --project inventor
 
 **How prices work at a sale:** each line sells at the selling price or at a price the seller types ("Other price"), and that price prints on the receipt or invoice. It needs `sales.negotiate`, which owners, administrators, managers, sales staff and cashiers have by default; a product's lowest price, if set, still applies. A selling price of 0 means "not set yet": the server refuses the sale until a price is typed (`PRICE_REQUIRED`), and the product cannot be offered online. If stock was entered without a cost, the sale uses the product's cost price, or the cost typed at the sale, and posts it against opening balance equity, so stock values and the books still agree.
 
+**Prices added later:** `SoldCost` is the one rule for profit in every report. The cost and selling price recorded at the sale win; where none was recorded, the product's price today is used, so older sales show their real profit or loss. Nothing is written back, so the accounts (profit and loss, ledger) keep the cost recorded on the day. Reports > "Sold for, against cost and selling price" compares the three (`PricingReport`), for people who may see costs only.
+
 ## Rules to keep
 
 - Every tenant query contains `:tenantId` and goes through `TenantDb`; outside a signed-in session use `TenantContext.callAs` or `ActingFor`.

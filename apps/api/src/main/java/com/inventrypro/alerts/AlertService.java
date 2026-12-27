@@ -5,6 +5,7 @@ import com.inventrypro.common.Row;
 import com.inventrypro.notification.NotificationEvent;
 import com.inventrypro.notification.NotificationService;
 import com.inventrypro.org.OrgSettings;
+import com.inventrypro.sales.SoldCost;
 import com.inventrypro.security.AuthPrincipal;
 import com.inventrypro.security.Principals;
 import com.inventrypro.tenancy.TenantDb;
@@ -280,7 +281,8 @@ public class AlertService {
         }
         Row t = db.require("Sales", "SELECT COUNT(*) AS count, COALESCE(SUM(total), 0) AS total FROM sales s WHERE s.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date = :today" + scope, p);
         Row m = db.require("Sales", """
-                SELECT COUNT(*) AS count, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(net_total - cost_total), 0) AS gross_profit
+                SELECT COUNT(*) AS count, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(""" + SoldCost.PROFIT + """
+                ), 0) AS gross_profit
                   FROM sales s WHERE s.tenant_id = :tenantId AND s.status = 'COMPLETED' AND s.sale_date >= :month""" + scope, p);
         out.put("salesToday", t);
         if (!financial) m.remove("grossProfit");

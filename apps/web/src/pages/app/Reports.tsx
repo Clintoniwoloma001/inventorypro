@@ -7,6 +7,8 @@ import { Table, Th, addDays, today, useCan } from "../../components/kit";
 import { Alert, Button, Card, PageHeader, Spinner, Stat } from "../../components/ui";
 import { errorMessage, get } from "../../lib/api";
 import { date, dateTime, money, titleCase } from "../../lib/format";
+import { percent, priceInsights, type Pricing } from "../../lib/priceInsights";
+import { PricingReport } from "./PricingReport";
 import { useBranches } from "./Team";
 import { CloseTill } from "./Till";
 import { PdfButtons } from "../../components/PdfButtons";
@@ -51,6 +53,7 @@ interface Overview {
   customers?: CustomerFigures[];
   walkIn?: { visits: number; total: number };
   warehouse?: { warehouses: number; units: number; value: number; transfersReceived: number; transferShortages: number };
+  pricing?: Pricing;
   payments?: { method: string; branchId: number; count: number; amount: number }[];
   movements?: { branchId: number; movementType: string; count: number; quantity: number; value?: number }[];
   tills?: TillRow[];
@@ -165,6 +168,7 @@ export function Reports() {
           <Headline r={r} />
           <BranchTable r={r} rows={shown} colour={colour} onPick={(id) => set({ branchId: String(id) })} />
           {r.sections.sales && r.daily && <SalesChart r={r} colour={colour} branchName={branchName} />}
+          {r.pricing && <PricingReport pricing={r.pricing} from={r.from} to={r.to} />}
           {r.sections.sales && r.staff && <StaffTable r={r} />}
           {r.sections.sales && (
             <div className="grid gap-6 xl:grid-cols-2">
@@ -189,7 +193,7 @@ function Headline({ r }: { r: Overview }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {s.sales && <Stat label="Sales" value={money(t.salesTotal)} hint={`${count(t.salesCount)} sales · average ${money(n(t.salesCount) ? n(t.salesTotal) / n(t.salesCount) : 0)}`} />}
-      {s.sales && s.costs && <Stat label="Gross profit" value={money(t.grossProfit)} tone="green" hint={`${pct(n(t.grossProfit), n(t.netSales))} of sales before VAT`} />}
+      {s.sales && s.costs && <Stat label="Gross profit" value={money(t.grossProfit)} tone="green" hint={n(r.pricing?.totals.noCostLines) > 0 ? `Too high: ${money(r.pricing?.totals.noCostSales)} of sales have no cost price yet` : `${pct(n(t.grossProfit), n(t.netSales))} of sales before VAT`} />}
       {s.sales && <Stat label="Money received" value={money(t.moneyIn)} hint={n(t.creditSales) > 0 ? `${money(t.creditSales)} sold on credit` : "Cash, transfer, card and customer payments"} />}
       {s.sales && <Stat label="Cancelled sales" value={count(t.cancelledCount)} tone={n(t.cancelledCount) > 0 ? "red" : undefined} hint={n(t.cancelledCount) > 0 ? `${money(t.cancelledTotal)} cancelled` : "None in this period"} />}
       {s.expenses && <Stat label="Expenses" value={money(t.expenses)} hint={`${count(t.expenseCount)} recorded`} />}
@@ -671,6 +675,15 @@ function overviewDoc(r: Overview, branchName: (id: number) => string): DocSpec {
       { label: "Received", align: "RIGHT", weight: 2 }, { label: "Till +/−", align: "RIGHT", weight: 2 }, ...(s.activity ? [{ label: "Red flags", align: "RIGHT" as const, weight: 1 }] : [])],
     lines: r.staff.map((u) => ({ cells: [u.fullName + (u.roles ? `\n${u.owner ? "Owner" : u.roles}` : ""), money(u.salesTotal), count(u.salesCount), money(u.discounts), money(u.bargained),
       n(u.cancelledCount) ? `${count(u.cancelledCount)} · ${money(u.cancelledTotal)}` : "—", money(u.moneyIn), n(u.tillsClosed) ? money(u.tillVariance) : "—", ...(s.activity ? [count(u.flags)] : [])] })) });
+  }
+  if (r.pricing && n(r.pricing.totals.lines) > 0) {
+    blocks.push({ type: "heading", text: "Sold for, against cost and selling price" });
+    priceInsights(r.pricing).forEach((i) => blocks.push({ type: "text", text: i.text }));
+    blocks.push({ type: "table", columns: [{ label: "Product", weight: 4, main: true }, { label: "Sold", align: "RIGHT", weight: 1 }, { label: "Cost each", align: "RIGHT", weight: 2 }, { label: "Selling price", align: "RIGHT", weight: 2 },
+      { label: "Sold for (average)", align: "RIGHT", weight: 2 }, { label: "Profit", align: "RIGHT", weight: 2 }, { label: "Margin", align: "RIGHT", weight: 1 }, { label: "Lost below cost", align: "RIGHT", weight: 2 }],
+    lines: r.pricing.products.slice(0, 40).map((p) => ({ cells: [p.name, count(p.quantity), p.averageCost == null ? "Not set" : money(p.averageCost), n(p.sellingPrice) > 0 ? money(p.sellingPrice) : "Not set", money(p.averagePrice),
+      p.averageCost == null ? "—" : money(p.profit), p.averageCost == null ? "—" : percent(n(p.profit), n(p.netSales)), n(p.loss) > 0 ? money(p.loss) : "—"] })) });
+    if (r.pricing.products.length > 40) blocks.push({ type: "text", text: `The first 40 of ${r.pricing.products.length} products are shown, biggest losses first. The CSV on the Reports page has them all.` });
   }
   if (r.productsByQuantity?.length) {
     blocks.push({ type: "heading", text: "Most sold items" });
