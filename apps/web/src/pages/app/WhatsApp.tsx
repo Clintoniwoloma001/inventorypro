@@ -295,12 +295,13 @@ function ProductChooser({ products: { shops, shop, setShop, picked, setPicked } 
         {found.isLoading && <li className="py-2 text-slate">Searching…</li>}
         {found.error && <li className="py-2 text-danger">{errorMessage(found.error)}</li>}
         {found.data?.items.map((p) => {
-          const out = p.stocked && Number(p.available) <= 0;
+          const priceless = !(Number(p.sellingPrice) > 0);
+          const out = priceless || (p.stocked && Number(p.available) <= 0);
           return (
             <li key={p.id}><label className={clsx("flex items-center gap-3 px-1 py-2", out ? "opacity-50" : "cursor-pointer")}>
               <input type="checkbox" checked={has(p.id)} disabled={out || (!has(p.id) && picked.length >= 20)} onChange={() => setPicked(has(p.id) ? picked.filter((x) => x.id !== p.id) : [...picked, p])} />
               <span className="flex-1 font-medium text-navy">{p.name}</span>
-              <span className="num text-xs text-slate">{money(p.sellingPrice)} · {out ? "out of stock" : p.stocked ? `${Number(p.available)} ${p.unitCode}` : "service"}</span>
+              <span className="num text-xs text-slate">{priceless ? "set a selling price first" : <>{money(p.sellingPrice)} · {out ? "out of stock" : p.stocked ? `${Number(p.available)} ${p.unitCode}` : "service"}</>}</span>
             </label></li>
           );
         })}

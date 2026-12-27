@@ -77,7 +77,7 @@ export function ImportDialog({ base, realm = "user", stores, storeId, onClose, o
             <span className="text-sm text-slate">Up to 4 MB and 1,000 products. A scanned or photographed PDF cannot be read.</span>
             <input type="file" className="sr-only" accept=".csv,.txt,.docx,.xlsx,.pdf" disabled={read.isPending} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) read.mutate(f); }} />
           </label>
-          <Field label="Or paste a list, for example from WhatsApp" htmlFor="import-text" hint="One product per line, separated by commas: name, quantity, cost price, selling price. With only one price, it is taken as the selling price.">
+          <Field label="Or paste a list, for example from WhatsApp" htmlFor="import-text" hint="One product per line, separated by commas: name, quantity, cost price, selling price. With only one price, it is taken as the selling price. Prices can be left out and added later.">
             <textarea id="import-text" className="input min-h-40 font-mono text-sm" value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder={"Rice 50kg, 10, 45000, 52000\nBeans, 5, 30000, 35500"} />
           </Field>
           {read.error && <Alert tone="error">{errorMessage(read.error)}</Alert>}

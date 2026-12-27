@@ -312,7 +312,7 @@ export function ProductPicker({ onPick, warehouseId, placeholder = "Search produ
                 className={clsx("flex w-full items-center justify-between gap-3 px-4 py-2 text-left", i === active ? "bg-emerald-50" : "hover:bg-cloud")}>
                 <span className="min-w-0"><span className="block truncate font-medium text-navy">{p.name}</span>
                   <span className="block text-xs text-slate">{p.sku}{p.barcode ? ` · ${p.barcode}` : ""}</span></span>
-                <span className="shrink-0 text-right text-sm"><span className="num block font-semibold">{money(p.sellingPrice)}</span>
+                <span className="shrink-0 text-right text-sm"><span className="num block font-semibold">{Number(p.sellingPrice) > 0 ? money(p.sellingPrice) : "No price set"}</span>
                   <span className={clsx("num block text-xs", Number(warehouseId ? p.available : p.onHand) <= 0 ? "text-danger" : "text-slate")}>
                     {Number(warehouseId ? p.available : p.onHand)} {p.unitCode}</span></span>
               </button>
@@ -387,11 +387,11 @@ export function Th({ children, right, className }: { children?: ReactNode; right
   return <th className={clsx("table-head whitespace-nowrap", right && "text-right", className)}>{children}</th>;
 }
 
-export function NumInput({ value, onChange, className, min = 0, step = "any", label, disabled }: {
-  value: string | number; onChange: (v: string) => void; className?: string; min?: number; step?: string; label: string; disabled?: boolean;
+export function NumInput({ value, onChange, className, min = 0, step = "any", label, disabled, placeholder, autoFocus }: {
+  value: string | number; onChange: (v: string) => void; className?: string; min?: number; step?: string; label: string; disabled?: boolean; placeholder?: string; autoFocus?: boolean;
 }) {
   return (
-    <input type="number" inputMode="decimal" min={min} step={step} aria-label={label} disabled={disabled} value={value}
+    <input type="number" placeholder={placeholder} autoFocus={autoFocus} inputMode="decimal" min={min} step={step} aria-label={label} disabled={disabled} value={value}
       onChange={(e) => onChange(e.target.value)} onFocus={(e) => e.target.select()}
       className={clsx("input num px-2.5 py-1.5 text-right", className)} />
   );

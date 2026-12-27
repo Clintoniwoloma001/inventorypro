@@ -116,7 +116,7 @@ public class OnlineOrderService {
         Map<Long, Row> found = products(ids, warehouseId);
         for (Long id : ids) {
             Row p = found.get(id);
-            if (p == null) throw ApiException.rule("PRODUCT_NOT_SOLD_ONLINE", "One of these products is not active, or is sold by serial or batch number, so it cannot be ordered online.");
+            if (p == null) throw ApiException.rule("PRODUCT_NOT_SOLD_ONLINE", "One of these products has no selling price, is not active, or is sold by serial or batch number, so it cannot be ordered online.");
             if (!p.bool("inStock")) throw ApiException.rule("OUT_OF_STOCK", p.str("name") + " is out of stock in this shop.");
         }
         String token = Tokens.random();
@@ -130,7 +130,7 @@ public class OnlineOrderService {
         return out.toString();
     }
 
-    /** Products as a customer sees them: price including VAT, and whether there is any left. */
+    /** Products as a customer sees them: price including VAT, and whether there is any left. Those with no price yet are not offered. */
     private Map<Long, Row> products(List<Long> ids, long warehouseId) {
         Organisation org = settings.current();
         Map<Long, Row> out = new LinkedHashMap<>();
@@ -140,7 +140,7 @@ public class OnlineOrderService {
                   FROM products p JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.base_unit_id
                   LEFT JOIN product_categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
                   LEFT JOIN stock_balances b ON b.tenant_id = p.tenant_id AND b.product_id = p.id AND b.warehouse_id = :w
-                 WHERE p.tenant_id = :tenantId AND p.id IN (:ids) AND p.deleted_at IS NULL AND p.status = 'ACTIVE' AND NOT p.track_serial AND NOT p.track_batch""",
+                 WHERE p.tenant_id = :tenantId AND p.id IN (:ids) AND p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.selling_price > 0 AND NOT p.track_serial AND NOT p.track_batch""",
                 map("ids", ids.isEmpty() ? List.of(0L) : ids, "w", warehouseId))) {
             p.put("price", gross(org, p, BigDecimal.ONE));
             p.put("inStock", !p.bool("isStocked") || p.dec("available").signum() > 0);
@@ -295,7 +295,7 @@ public class OnlineOrderService {
                 .forEach(p -> now.put(p.lng("id"), p));
         // The customer pays the price they were shown, even if it has changed since.
         List<SaleService.Line> items = lines.stream().map(l -> new SaleService.Line(l.lng("productId"), l.dec("quantity"),
-                now.get(l.lng("productId")).dec("sellingPrice").compareTo(l.dec("listPrice")) == 0 ? null : l.dec("listPrice"), null)).toList();
+                now.get(l.lng("productId")).dec("sellingPrice").compareTo(l.dec("listPrice")) == 0 ? null : l.dec("listPrice"), null, null)).toList();
         DocRef sale = sales.create(new SaleService.SaleRequest(o.lng("warehouseId"), customer(o.str("customerPhone")), null, null, "POS", items,
                 List.of(new SaleService.Tender("BANK_TRANSFER", o.dec("total"), null, o.str("orderNo"))), null,
                 "Online order " + o.str("orderNo") + " from " + o.str("customerName") + ", +" + o.str("customerPhone")));

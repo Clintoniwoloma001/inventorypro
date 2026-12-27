@@ -23,7 +23,7 @@ export function useCatalogRefs() {
 }
 
 export function toLabel(p: Pick<Product, "name" | "barcode" | "sku" | "sellingPrice">, withPrice: boolean): LabelData {
-  return { name: p.name, code: p.barcode || p.sku, sku: p.sku, price: withPrice ? money(p.sellingPrice) : undefined };
+  return { name: p.name, code: p.barcode || p.sku, sku: p.sku, price: withPrice && Number(p.sellingPrice) > 0 ? money(p.sellingPrice) : undefined };
 }
 
 export function Inventory() {
@@ -120,8 +120,8 @@ export function Inventory() {
                     ) : <Badge tone="gold">No barcode</Badge>}
                   </td>
                   <td className="text-slate">{p.categoryName ?? "—"}</td>
-                  <td className="num text-right font-medium">{money(p.sellingPrice)}{p.wholesalePrice ? <span className="block text-xs text-slate">Wholesale {money(p.wholesalePrice)}</span> : null}</td>
-                  {cost && <td className="num text-right text-slate">{money(p.purchasePrice)}</td>}
+                  <td className="num text-right font-medium">{Number(p.sellingPrice) > 0 ? money(p.sellingPrice) : <Badge tone="gold"><span className="whitespace-nowrap">Not set</span></Badge>}{p.wholesalePrice ? <span className="block text-xs text-slate">Wholesale {money(p.wholesalePrice)}</span> : null}</td>
+                  {cost && <td className="num text-right text-slate">{Number(p.purchasePrice) > 0 ? money(p.purchasePrice) : "Not set"}</td>}
                   <td className={clsx("num text-right font-semibold", !p.stocked ? "text-slate" : Number(p.onHand) <= 0 ? "text-danger" : lowStock ? "text-[#9a6b00]" : "text-navy")}>
                     {p.stocked ? `${Number(p.onHand)} ${p.unitCode}` : "Service"}
                   </td>
@@ -167,7 +167,7 @@ function ProductDialog({ product, onClose, onSaved }: { product: Product | null;
   const [f, setF] = useState<ProductFormState>(() => ({
     name: product?.name ?? "", sku: product?.sku ?? "", barcode: product?.barcode ?? "", description: product?.description ?? "",
     categoryId: product?.categoryId ? String(product.categoryId) : "", brand: product?.brand ?? "", baseUnitId: product ? String(product.baseUnitId) : "",
-    purchasePrice: product?.purchasePrice != null ? String(product.purchasePrice) : "", sellingPrice: product ? String(product.sellingPrice) : "",
+    purchasePrice: Number(product?.purchasePrice) > 0 ? String(product!.purchasePrice) : "", sellingPrice: Number(product?.sellingPrice) > 0 ? String(product!.sellingPrice) : "",
     wholesalePrice: product?.wholesalePrice != null ? String(product.wholesalePrice) : "", reorderLevel: product ? String(Number(product.reorderLevel)) : "",
     reorderQuantity: product ? String(Number(product.reorderQuantity)) : "", taxCodeId: product?.taxCodeId ? String(product.taxCodeId) : "",
     preferredSupplierId: product?.preferredSupplierId ? String(product.preferredSupplierId) : "", stocked: product?.stocked ?? true,
@@ -212,7 +212,7 @@ function ProductDialog({ product, onClose, onSaved }: { product: Product | null;
         {product && <Button variant="ghost" className="mr-auto" loading={status.isPending} onClick={() => status.mutate(product.status === "ACTIVE" ? "INACTIVE" : "ACTIVE")}>
           {product.status === "ACTIVE" ? "Deactivate" : "Reactivate"}</Button>}
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button loading={save.isPending} onClick={() => save.mutate()} disabled={!f.name || !f.sellingPrice}>{product ? "Save changes" : "Add product"}</Button>
+        <Button loading={save.isPending} onClick={() => save.mutate()} disabled={!f.name}>{product ? "Save changes" : "Add product"}</Button>
       </>}>
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         {save.error && <div className="sm:col-span-2"><Alert tone="error">{errorMessage(save.error)}</Alert></div>}
@@ -231,8 +231,8 @@ function ProductDialog({ product, onClose, onSaved }: { product: Product | null;
           <option value="">Business default</option>{refs.taxCodes.filter((t) => t.kind === "VAT").map((t) => <option key={t.id} value={t.id}>{t.name}{Number(t.rate) ? ` (${Number(t.rate)}%)` : ""}</option>)}
         </Select>
         <Input label="Cost price (₦)" type="number" min="0" step="0.01" value={f.purchasePrice} onChange={set("purchasePrice")} error={errors.purchasePrice} />
-        <Input label="Selling price (₦)" type="number" min="0" step="0.01" value={f.sellingPrice} onChange={set("sellingPrice")} error={errors.sellingPrice} required
-          hint={margin != null ? `Margin ${margin.toFixed(1)}%` : undefined} />
+        <Input label="Selling price (₦)" type="number" min="0" step="0.01" value={f.sellingPrice} onChange={set("sellingPrice")} error={errors.sellingPrice}
+          hint={margin != null ? `Margin ${margin.toFixed(1)}%` : f.sellingPrice ? undefined : "Leave blank and staff enter the price at each sale"} />
         <Input label="Wholesale price (₦)" type="number" min="0" step="0.01" value={f.wholesalePrice} onChange={set("wholesalePrice")} hint="Charged to wholesale customers" />
         <Input label="Lowest price (₦)" type="number" min="0" step="0.01" value={f.minPrice} onChange={set("minPrice")} error={errors.minPrice}
           hint="Staff may bargain down to this. Leave blank for no limit (selling below cost always alerts you)." />

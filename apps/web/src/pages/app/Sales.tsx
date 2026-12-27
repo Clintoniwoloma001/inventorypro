@@ -6,7 +6,8 @@ import { NumInput, Pager, ProductPicker, SearchBox, Table, Th, addDays, today, u
 import { Alert, Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Spinner, Stat, statusTone } from "../../components/ui";
 import { api, errorMessage, get } from "../../lib/api";
 import { date, dateTime, money, newKey, titleCase } from "../../lib/format";
-import { lineAmounts, outputRate, sumLines } from "../../lib/pricing";
+import { PriceChoice } from "../../components/PriceChoice";
+import { basePrice, lineAmounts, outputRate, priceProblem, priceSent, reprice, sumLines, type PricedLine } from "../../lib/pricing";
 import { PdfButtons } from "../../components/PdfButtons";
 import { recordPdf } from "../../lib/pdf";
 import { logPrint } from "./Till";
@@ -77,9 +78,9 @@ export function Sales() {
 
 // ------------------------------------------------------------------ invoice builder
 
-interface InvLine {
-  productId: number; name: string; sku: string; unitCode: string; available: number; stocked: boolean; taxCodeId: number | null;
-  listPrice: number; wholesalePrice: number | null; quantity: string; price: string; discount: string;
+interface InvLine extends PricedLine {
+  productId: number; sku: string; unitCode: string; available: number; stocked: boolean; taxCodeId: number | null;
+  quantity: string; discount: string;
 }
 
 function InvoiceDialog({ onClose }: { onClose: () => void }) {
@@ -112,7 +113,7 @@ function InvoiceDialog({ onClose }: { onClose: () => void }) {
   const add = (p: Product) => setLines((ls) => ls.some((l) => l.productId === p.id) ? ls : [...ls, {
     productId: p.id, name: p.name, sku: p.sku, unitCode: p.unitCode, available: Number(p.available), stocked: p.stocked, taxCodeId: p.taxCodeId,
     listPrice: Number(p.sellingPrice), wholesalePrice: p.wholesalePrice == null ? null : Number(p.wholesalePrice), quantity: "1",
-    price: String(wholesale && p.wholesalePrice != null ? p.wholesalePrice : p.sellingPrice), discount: "",
+    needsCost: p.needsCost, price: String(basePrice({ listPrice: Number(p.sellingPrice), wholesalePrice: Number(p.wholesalePrice) || null }, wholesale) || ""), discount: "",
   }]);
   const upd = (i: number, patch: Partial<InvLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
@@ -122,8 +123,7 @@ function InvoiceDialog({ onClose }: { onClose: () => void }) {
       body: {
         warehouseId: warehouse?.id, customerId: customer?.id, channel: "INVOICE", date: saleDate, dueDate: due, notes: notes || undefined,
         lines: lines.map((l) => {
-          const base = wholesale && l.wholesalePrice != null ? l.wholesalePrice : l.listPrice;
-          return { productId: l.productId, quantity: Number(l.quantity), unitPrice: Number(l.price) !== base ? Number(l.price) : undefined, discount: Number(l.discount) > 0 ? Number(l.discount) : undefined };
+          return { productId: l.productId, quantity: Number(l.quantity), ...priceSent(l, wholesale), discount: Number(l.discount) > 0 ? Number(l.discount) : undefined };
         }),
         payments: paying > 0 ? [{ method, amount: paying, reference: reference || undefined }] : [],
       },
@@ -134,7 +134,7 @@ function InvoiceDialog({ onClose }: { onClose: () => void }) {
       navigate(`/app/sales/${r.id}`);
     },
   });
-  const valid = !!customer && lines.length > 0 && lines.every((l) => Number(l.quantity) > 0);
+  const valid = !!customer && lines.length > 0 && lines.every((l) => Number(l.quantity) > 0 && !priceProblem(l, wholesale));
 
   return (
     <Dialog open onClose={onClose} title="New invoice" size="xl"
@@ -144,7 +144,7 @@ function InvoiceDialog({ onClose }: { onClose: () => void }) {
         <Button loading={save.isPending} disabled={!valid || (t.total - paying > 0 && !can("sales.credit"))} onClick={() => save.mutate()}>Create invoice</Button>
       </>}>
       <div className="grid gap-4 md:grid-cols-4">
-        <div className="md:col-span-2"><CustomerSelect value={customer} onChange={setCustomer} required /></div>
+        <div className="md:col-span-2"><CustomerSelect value={customer} onChange={(c) => { setCustomer(c); setLines((ls) => ls.map((l) => reprice(l, c?.priceTier === "WHOLESALE"))); }} required /></div>
         <Input label="Invoice date" type="date" value={saleDate} onChange={(e) => setSaleDate(e.target.value)} disabled={!can("sales.backdate")} />
         <Input label="Due date" type="date" value={due} min={saleDate} onChange={(e) => setDueDate(e.target.value)} hint={!dueDate ? `${terms} days' terms` : undefined} />
       </div>
@@ -161,7 +161,7 @@ function InvoiceDialog({ onClose }: { onClose: () => void }) {
               <tr key={l.productId} className="border-b border-line/70 last:border-0">
                 <td className="py-2 pl-4"><p className="font-medium text-navy">{l.name}</p><p className="text-xs text-slate">{l.sku}{l.stocked ? ` · ${l.available} ${l.unitCode} available` : ""}</p></td>
                 <td className="px-2"><NumInput label={`Quantity of ${l.name}`} value={l.quantity} onChange={(v) => upd(i, { quantity: v })} className="ml-auto w-20" /></td>
-                <td className="px-2"><NumInput label={`Price of ${l.name}`} value={l.price} onChange={(v) => upd(i, { price: v })} className="ml-auto w-32" disabled={!can("sales.price_override", "sales.negotiate")} /></td>
+                <td className="px-2 py-2"><PriceChoice line={l} wholesale={wholesale} canBargain={can("sales.price_override", "sales.negotiate")} onChange={(p) => upd(i, p)} /></td>
                 <td className="px-2"><NumInput label={`Discount on ${l.name}`} value={l.discount} onChange={(v) => upd(i, { discount: v })} className="ml-auto w-28" /></td>
                 <td className="num px-2 text-right text-slate">{money(priced[i].tax)}</td>
                 <td className="num px-2 text-right font-semibold">{money(priced[i].gross)}</td>

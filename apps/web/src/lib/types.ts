@@ -25,7 +25,9 @@ export interface Product {
   unitCode: string;
   allowsFraction: boolean;
   purchasePrice?: number;
+  /** 0 means not set yet: the price is typed at each sale. */
   sellingPrice: number;
+  needsCost?: boolean;
   wholesalePrice: number | null;
   /** The lowest price staff may agree with a customer (bargaining). */
   minPrice?: number | null;

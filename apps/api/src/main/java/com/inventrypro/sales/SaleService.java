@@ -67,8 +67,9 @@ public class SaleService {
     private final TillService tills;
     private final com.inventrypro.audit.LossPrevention flags;
 
+    /** unitPrice: what it was sold for, when not the listed price. unitCost: used only when the product has no cost on record. */
     public record Line(@NotNull Long productId, @NotNull @DecimalMin(value = "0.0001") BigDecimal quantity,
-                       @DecimalMin("0") BigDecimal unitPrice, @DecimalMin("0") BigDecimal discount) {}
+                       @DecimalMin("0") BigDecimal unitPrice, @DecimalMin("0") BigDecimal discount, @DecimalMin("0") BigDecimal unitCost) {}
 
     public record Tender(@NotNull @Pattern(regexp = "CASH|BANK_TRANSFER|CARD|CHEQUE") String method,
                          @NotNull @DecimalMin("0.01") BigDecimal amount, Long moneyAccountId, @Size(max = 100) String reference) {}
@@ -108,7 +109,7 @@ public class SaleService {
 
         List<Long> ids = r.lines().stream().map(Line::productId).distinct().toList();
         Map<Long, Row> products = db.list("""
-                SELECT p.id, p.name, p.sku, p.base_unit_id, p.selling_price, p.wholesale_price, p.min_price, p.tax_code_id, p.is_stocked, p.status, p.track_serial, p.track_batch,
+                SELECT p.id, p.name, p.sku, p.base_unit_id, p.selling_price, p.purchase_price, p.wholesale_price, p.min_price, p.tax_code_id, p.is_stocked, p.status, p.track_serial, p.track_batch,
                        u.code AS unit_code, u.allows_fraction
                   FROM products p JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.base_unit_id
                  WHERE p.tenant_id = :tenantId AND p.id IN (:ids) AND p.deleted_at IS NULL""", map("ids", ids))
@@ -138,12 +139,17 @@ public class SaleService {
             if (!p.bool("allowsFraction") && !Money.whole(qty)) {
                 throw ApiException.rule("WHOLE_UNITS", p.str("name") + " is sold in whole " + p.str("unitCode") + "; enter a whole number.");
             }
-            BigDecimal listPrice = wholesale && p.get("wholesalePrice") != null ? p.dec("wholesalePrice") : p.dec("sellingPrice");
+            BigDecimal listPrice = wholesale && p.get("wholesalePrice") != null && p.dec("wholesalePrice").signum() > 0 ? p.dec("wholesalePrice") : p.dec("sellingPrice");
             BigDecimal price = l.unitPrice() == null ? listPrice : Money.of(l.unitPrice());
+            // No price on record yet: whoever sells it says what it was sold for.
+            boolean unpriced = listPrice.signum() == 0;
+            if (unpriced && price.signum() <= 0) {
+                throw ApiException.rule("PRICE_REQUIRED", p.str("name") + " has no selling price yet. Enter the price it was sold for.", map("productId", p.lng("id")));
+            }
             if (price.compareTo(listPrice) != 0) {
                 // Bargaining: the price agreed with the customer, down to the product's lowest price. Lower needs a manager.
                 boolean override = Principals.can("sales.price_override");
-                if (!override && !Principals.can("sales.negotiate")) {
+                if (!unpriced && !override && !Principals.can("sales.negotiate")) {
                     throw ApiException.forbidden("NOT_PERMITTED", "Your role cannot change the price of " + p.str("name") + ".");
                 }
                 BigDecimal floor = p.get("minPrice") == null ? null : p.dec("minPrice");
@@ -152,7 +158,7 @@ public class SaleService {
                         throw ApiException.rule("BELOW_LOWEST_PRICE", "The lowest price for " + p.str("name") + " is " + naira(floor)
                                 + ". A manager must approve a lower price.", map("productId", p.lng("id"), "lowestPrice", floor));
                     }
-                    concerns.add(p.str("name") + " sold at " + naira(price) + ", below its lowest price of " + naira(floor) + " (list price " + naira(listPrice) + ")");
+                    concerns.add(p.str("name") + " sold at " + naira(price) + ", below its lowest price of " + naira(floor) + (unpriced ? "" : " (list price " + naira(listPrice) + ")"));
                 }
             }
             BigDecimal amount = Money.times(price, qty);
@@ -210,7 +216,7 @@ public class SaleService {
                 "paid_at_sale", paid, "credit_amount", credit, "amount_tendered", tendered.add(paid.subtract(cash)), "change_given", change,
                 "cost_total", 0, "currency", org.getCurrency(), "notes", r.notes()));
         StockLedger.Source src;
-        BigDecimal costTotal = Money.ZERO;
+        BigDecimal costTotal = Money.ZERO, unvalued = Money.ZERO;
         int n = 1;
         for (Priced x : priced) {
             long lineId = db.insert("sale_lines", map("sale_id", saleId, "line_no", n++, "product_id", x.product().lng("id"), "unit_id", x.product().lng("baseUnitId"),
@@ -220,6 +226,12 @@ public class SaleService {
             if (x.product().bool("isStocked")) {
                 src = new StockLedger.Source("SALE", saleId, lineId, invoiceNo);
                 BigDecimal cost = ledger.issue("SALE", x.product().lng("id"), r.warehouseId(), x.qty(), date, src, null, null, null);
+                if (cost.signum() == 0) {
+                    // The stock was entered before its cost was known: use the product's cost price, or the one typed at the sale.
+                    BigDecimal each = x.product().dec("purchasePrice").signum() > 0 ? x.product().dec("purchasePrice") : Money.of(x.in().unitCost());
+                    cost = Money.times(each, x.qty());
+                    unvalued = unvalued.add(cost);
+                }
                 db.update("UPDATE sale_lines SET cost_amount = :c WHERE tenant_id = :tenantId AND id = :id", map("c", cost, "id", lineId));
                 costTotal = costTotal.add(cost);
                 if (x.a().net().compareTo(cost) < 0) {
@@ -240,7 +252,8 @@ public class SaleService {
                 .cr(SystemAccount.SALES_REVENUE, branch, netTotal.add(discountNet), "Sales")
                 .cr(SystemAccount.OUTPUT_VAT, branch, taxTotal, "Output VAT")
                 .dr(SystemAccount.COGS, branch, costTotal, "Cost of goods sold")
-                .cr(SystemAccount.INVENTORY, branch, costTotal, "Stock issued");
+                .cr(SystemAccount.INVENTORY, branch, costTotal.subtract(unvalued), "Stock issued")
+                .cr(SystemAccount.OPENING_EQUITY, branch, unvalued, "Cost of stock entered without a value");
         Long journalId = j.isEmpty() ? null : posting.post(j).id();
         for (Priced x : priced) {
             tax.record(TaxService.Direction.OUTPUT, branch, x.rule(), x.a().net(), x.a().tax(), true, date, "SALE", saleId, invoiceNo, "CUSTOMER", customerId, journalId);
@@ -360,7 +373,7 @@ public class SaleService {
 
     // ------------------------------------------------------------------ cancellation
 
-    /** Puts the goods back at the cost they left at, reverses the journal and tax, and voids the tenders. */
+    /** Puts the goods back at the value they left stock at, reverses the journal and tax, and voids the tenders. */
     @Transactional
     public DocRef cancel(long id, String reason) {
         Row s = db.require("Sale", "SELECT * FROM sales WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", id));
@@ -372,12 +385,14 @@ public class SaleService {
         }
         LocalDate date = settings.today();
         List<Row> lines = db.list("""
-                SELECT l.*, p.is_stocked FROM sale_lines l JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+                SELECT l.*, p.is_stocked, COALESCE((SELECT -SUM(m.value) FROM stock_movements m WHERE m.tenant_id = l.tenant_id AND m.source_type = 'SALE'
+                          AND m.source_id = l.sale_id AND m.source_line_id = l.id AND m.movement_type = 'SALE'), 0) AS stock_value
+                  FROM sale_lines l JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
                  WHERE l.tenant_id = :tenantId AND l.sale_id = :id ORDER BY l.line_no""", map("id", id));
         ledger.lock(lines.stream().filter(l -> l.bool("isStocked")).map(l -> new StockLedger.Key(l.lng("productId"), s.lng("warehouseId"))).toList());
         for (Row l : lines) {
             if (!l.bool("isStocked")) continue;
-            ledger.receive("SALE_CANCEL", l.lng("productId"), s.lng("warehouseId"), l.dec("baseQuantity"), l.dec("costAmount"), date,
+            ledger.receive("SALE_CANCEL", l.lng("productId"), s.lng("warehouseId"), l.dec("baseQuantity"), l.dec("stockValue"), date,
                     new StockLedger.Source("SALE", id, l.lng("id"), s.str("invoiceNo")), null, null, "Cancelled: " + clip(reason));
         }
         if (db.count("SELECT COUNT(*) FROM journal_entries WHERE tenant_id = :tenantId AND source_type = 'SALE' AND source_id = :id", map("id", id)) > 0) {

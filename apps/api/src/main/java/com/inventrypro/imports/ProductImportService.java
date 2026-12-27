@@ -90,7 +90,7 @@ public class ProductImportService {
                 Long unit = blank(i.line().unit()) ? defaultUnit(known) : unit(units, i.line().unit());
                 cost = cost == null ? BigDecimal.ZERO : cost;
                 id = products.create(new ProductService.ProductForm(trim(i.line().sku()), trim(i.line().barcode()), i.line().name().trim(), null, category, null, unit,
-                        cost, i.selling(), null, i.reorder(), null, null, null, true, null, null, null, null, null, null)).lng("id");
+                        cost, i.selling() == null ? BigDecimal.ZERO : i.selling(), null, i.reorder(), null, null, null, true, null, null, null, null, null, null)).lng("id");
                 created++;
             } else {
                 Row p = i.product();
@@ -151,15 +151,14 @@ public class ProductImportService {
             else if (bad(l.sellingPrice(), selling)) error = "\"" + l.sellingPrice().trim() + "\" is not a price";
             else if (bad(l.costPrice(), cost)) error = "\"" + l.costPrice().trim() + "\" is not a cost price";
             else if (bad(l.reorderLevel(), reorder)) error = "\"" + l.reorderLevel().trim() + "\" is not a re-order level";
-            else if (p == null && selling == null) error = "New product: enter its selling price";
             else if (p == null && !blank(l.barcode()) && !l.barcode().trim().matches("[A-Za-z0-9\\-. $/+%]{1,60}")) error = "The barcode has characters that cannot be used";
             else if (p == null && !blank(l.sku()) && l.sku().trim().length() > 50) error = "The SKU is too long (50 characters at most)";
             else if (quantity != null && quantity.stripTrailingZeros().scale() > (fraction ? 4 : 0)) error = "This product is counted in whole units";
             else if (p != null && quantity != null && !p.bool("isStocked")) error = "This is a service and does not hold stock";
             else if (p != null && quantity != null && !"ACTIVE".equals(p.str("status"))) error = "This product is not active";
             else if (p != null && quantity != null && (p.bool("trackSerial") || p.bool("trackBatch"))) error = "This product is tracked by serial or batch number; receive it through Purchasing";
-            else if (p != null && selling != null && p.get("wholesalePrice") != null && p.dec("wholesalePrice").compareTo(selling) > 0) error = "The selling price would be below the wholesale price";
-            else if (p != null && selling != null && p.get("minPrice") != null && p.dec("minPrice").compareTo(selling) > 0) error = "The selling price would be below the lowest price allowed";
+            else if (p != null && selling != null && selling.signum() > 0 && p.get("wholesalePrice") != null && p.dec("wholesalePrice").compareTo(selling) > 0) error = "The selling price would be below the wholesale price";
+            else if (p != null && selling != null && selling.signum() > 0 && p.get("minPrice") != null && p.dec("minPrice").compareTo(selling) > 0) error = "The selling price would be below the lowest price allowed";
             Integer earlier = error != null ? null : seen.putIfAbsent(p != null ? p.lng("id") : key(l.name()), n);
             if (earlier == null && error == null && p == null) {
                 if (!blank(l.barcode())) earlier = seen.putIfAbsent("barcode " + key(l.barcode()), n);
@@ -172,7 +171,8 @@ public class ProductImportService {
                 continue;
             }
             items.add(new Item(n, l, p, quantity, selling, cost, reorder));
-            String note = p == null && cost == null && quantity != null && quantity.signum() > 0 ? "No cost price: profit on this stock will be overstated" : null;
+            String note = p == null && cost == null && quantity != null && quantity.signum() > 0 ? "No cost price: enter it later, or at the sale, so profit is right"
+                    : p == null && selling == null ? "No selling price: staff enter the price at each sale" : null;
             checked.add(new Checked(n, p == null ? "NEW" : "EXISTING", note, p == null ? null : p.lng("id"), p == null ? null : p.str("name"), held,
                     quantity == null ? held : r.quantities() == Quantities.ADD ? held.add(quantity) : quantity));
         }

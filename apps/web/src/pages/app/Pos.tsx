@@ -4,31 +4,28 @@ import { Banknote, CreditCard, Landmark, Minus, NotebookPen, Plus, ScanBarcode, 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { NumInput, ProductPicker, ScanButton, WarehouseSelect, useCan, useDebounced, useScanner, useToast, useWarehouse } from "../../components/kit";
+import { PriceChoice } from "../../components/PriceChoice";
 import { Alert, Button, Card, Empty } from "../../components/ui";
 import { ApiError, api, errorMessage, get } from "../../lib/api";
 import { money, newKey } from "../../lib/format";
-import { lineAmounts, outputRate, sumLines } from "../../lib/pricing";
+import { lineAmounts, outputRate, priceProblem, priceSent, reprice, sumLines, type PricedLine } from "../../lib/pricing";
 import { useUserSession } from "../../lib/session";
 import type { Customer, DocRef, Page, Product, TaxCode } from "../../lib/types";
 import { useFinancialTransaction } from "../../pwa/busy";
 import { ReceiptDialog } from "./SaleDocs";
 import { TillBar, logVoid } from "./Till";
 
-interface CartLine {
+interface CartLine extends PricedLine {
   productId: number;
-  name: string;
   sku: string;
   barcode: string | null;
   unitCode: string;
   allowsFraction: boolean;
-  listPrice: number;
-  wholesalePrice: number | null;
   minPrice?: number | null;
   taxCodeId: number | null;
   available: number;
   stocked: boolean;
   quantity: string;
-  price: string;
   discount: string;
 }
 
@@ -117,7 +114,8 @@ export function Pos() {
         productId: p.id, name: p.name, sku: p.sku, barcode: p.barcode, unitCode: p.unitCode, allowsFraction: p.allowsFraction,
         listPrice: Number(p.sellingPrice), wholesalePrice: p.wholesalePrice == null ? null : Number(p.wholesalePrice),
         minPrice: p.minPrice == null ? null : Number(p.minPrice), taxCodeId: p.taxCodeId,
-        available: Number(p.available), stocked: p.stocked, quantity: "1", price: String(Number(p.sellingPrice)), discount: "",
+        available: Number(p.available), stocked: p.stocked, quantity: "1", needsCost: p.needsCost,
+        price: Number(p.sellingPrice) > 0 ? String(Number(p.sellingPrice)) : "", discount: "",
       }, ...c];
     });
   }, []);
@@ -154,11 +152,7 @@ export function Pos() {
 
   // Wholesale customers buy at the wholesale price unless someone has typed a different one.
   useEffect(() => {
-    setCart((c) => c.map((l) => {
-      const base = wholesale && l.wholesalePrice != null ? l.wholesalePrice : l.listPrice;
-      const other = wholesale ? l.listPrice : l.wholesalePrice ?? l.listPrice;
-      return Number(l.price) === other ? { ...l, price: String(base) } : l;
-    }));
+    setCart((c) => c.map((l) => reprice(l, wholesale)));
   }, [wholesale]);
 
   const priced = useMemo(() => cart.map((l) => {
@@ -188,7 +182,9 @@ export function Pos() {
   if (onAccount < 0) problems.push("The payments add up to more than the total. Enter the extra cash under “Cash given” to work out the change.");
   priced.forEach(({ line: l }) => {
     if (!(Number(l.quantity) > 0)) problems.push(`Enter a quantity for ${l.name}.`);
-    if (!canPrice && l.minPrice != null && Number(l.price) < l.minPrice) problems.push(`The lowest price for ${l.name} is ${money(l.minPrice)}. A manager must approve a lower price.`);
+    const priceless = priceProblem(l, wholesale);
+    if (priceless) problems.push(priceless);
+    else if (!canPrice && l.minPrice != null && Number(l.price) < l.minPrice) problems.push(`The lowest price for ${l.name} is ${money(l.minPrice)}. A manager must approve a lower price.`);
     else if (!l.allowsFraction && !Number.isInteger(Number(l.quantity))) problems.push(`${l.name} is sold in whole ${l.unitCode}.`);
   });
 
@@ -204,7 +200,7 @@ export function Pos() {
           lines: cart.map((l) => ({
             productId: l.productId,
             quantity: Number(l.quantity),
-            unitPrice: Number(l.price) !== (wholesale && l.wholesalePrice != null ? l.wholesalePrice : l.listPrice) ? Number(l.price) : undefined,
+            ...priceSent(l, wholesale),
             discount: Number(l.discount) > 0 ? Number(l.discount) : undefined,
           })),
           payments,
@@ -270,58 +266,39 @@ export function Pos() {
           {cart.length === 0 ? (
             <div className="p-6"><Empty title="The checkout list is empty">Scan an item's barcode label to add it. Scanning the same item again adds one more.</Empty></div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-sm">
-                <thead><tr className="border-b border-line">
-                  <th className="table-head py-3 pl-5">Item</th><th className="table-head text-center">Qty</th><th className="table-head text-right">Price</th>
-                  <th className="table-head text-right">Discount</th><th className="table-head text-right">Amount</th><th className="w-10 pr-4" />
-                </tr></thead>
-                <tbody>
-                  {priced.map(({ line: l, a }, i) => {
-                    const over = l.stocked && Number(l.quantity) > l.available;
-                    return (
-                      <tr key={l.productId} className="border-b border-line/70 last:border-0">
-                        <td className="py-3 pl-5">
-                          <p className="font-semibold text-navy">{l.name}</p>
-                          <p className="text-xs text-slate">{l.sku}{l.barcode ? ` · ${l.barcode}` : ""}</p>
-                          {over && <p className="text-xs font-medium text-danger">Only {l.available} {l.unitCode} in {warehouse.name}</p>}
-                        </td>
-                        <td className="px-2">
-                          <div className="flex items-center justify-center gap-1">
-                            <button type="button" onClick={() => step(i, -1)} className="rounded-lg p-1.5 text-slate ring-1 ring-line hover:bg-cloud" aria-label={`One less ${l.name}`}><Minus className="size-3.5" /></button>
-                            <NumInput label={`Quantity of ${l.name}`} value={l.quantity} onChange={(v) => update(i, { quantity: v })} className="w-20" step={l.allowsFraction ? "any" : "1"} />
-                            <button type="button" onClick={() => step(i, 1)} className="rounded-lg p-1.5 text-slate ring-1 ring-line hover:bg-cloud" aria-label={`One more ${l.name}`}><Plus className="size-3.5" /></button>
-                          </div>
-                          <p className="mt-0.5 text-center text-[11px] text-slate">{l.unitCode}</p>
-                        </td>
-                        <td className="px-2 text-right align-top pt-3">
-                          <NumInput label={`Price of ${l.name}`} value={l.price} onChange={(v) => update(i, { price: v })} className="ml-auto w-32" disabled={!canBargain} />
-                          {(() => {
-                            const base = wholesale && l.wholesalePrice != null ? l.wholesalePrice : l.listPrice;
-                            const p = Number(l.price);
-                            const tooLow = !canPrice && l.minPrice != null && p < l.minPrice;
-                            return (
-                              <p className={clsx("mt-0.5 text-[11px]", tooLow ? "font-semibold text-danger" : "text-slate")}>
-                                {p !== base && <>List <span className="num line-through">{money(base)}</span></>}
-                                {p !== base && l.minPrice != null && !canPrice && " · "}
-                                {l.minPrice != null && !canPrice && canBargain && <>Lowest <span className="num">{money(l.minPrice)}</span></>}
-                              </p>
-                            );
-                          })()}
-                        </td>
-                        <td className="px-2 text-right">
-                          <NumInput label={`Discount on ${l.name}`} value={l.discount} onChange={(v) => update(i, { discount: v })} className="ml-auto w-28" />
-                        </td>
-                        <td className="num px-2 text-right font-semibold text-navy">{money(inclusive ? a.gross : a.net)}</td>
-                        <td className="pr-4 text-right">
-                          <button type="button" onClick={() => { logVoid(warehouse.id, false, [cart[i]]); setCart((c) => c.filter((_, j) => j !== i)); }} className="rounded-lg p-1.5 text-slate hover:bg-danger-50 hover:text-danger" aria-label={`Remove ${l.name}`}><Trash2 className="size-4" /></button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ul className="divide-y divide-line/70 text-sm">
+              {priced.map(({ line: l, a }, i) => {
+                const over = l.stocked && Number(l.quantity) > l.available;
+                return (
+                  <li key={l.productId} className="px-4 py-4 sm:px-5">
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-navy">{l.name}</p>
+                        <p className="text-xs text-slate">{l.sku}{l.barcode ? ` · ${l.barcode}` : ""}</p>
+                        {over && <p className="text-xs font-medium text-danger">Only {l.available} {l.unitCode} in {warehouse.name}</p>}
+                      </div>
+                      <span className="num py-1 text-base font-semibold text-navy">{money(inclusive ? a.gross : a.net)}</span>
+                      <button type="button" onClick={() => { logVoid(warehouse.id, false, [cart[i]]); setCart((c) => c.filter((_, j) => j !== i)); }} className="rounded-lg p-1.5 text-slate hover:bg-danger-50 hover:text-danger" aria-label={`Remove ${l.name}`}><Trash2 className="size-4" /></button>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-start gap-x-5 gap-y-3">
+                      <div>
+                        <p className="mb-1 text-xs font-medium text-slate">Quantity ({l.unitCode})</p>
+                        <div className="flex items-center gap-1">
+                          <button type="button" onClick={() => step(i, -1)} className="rounded-lg p-2 text-slate ring-1 ring-line hover:bg-cloud" aria-label={`One less ${l.name}`}><Minus className="size-3.5" /></button>
+                          <NumInput label={`Quantity of ${l.name}`} value={l.quantity} onChange={(v) => update(i, { quantity: v })} className="!w-16" step={l.allowsFraction ? "any" : "1"} />
+                          <button type="button" onClick={() => step(i, 1)} className="rounded-lg p-2 text-slate ring-1 ring-line hover:bg-cloud" aria-label={`One more ${l.name}`}><Plus className="size-3.5" /></button>
+                        </div>
+                      </div>
+                      <PriceChoice line={l} wholesale={wholesale} canBargain={canBargain} floor={canPrice || !canBargain ? null : l.minPrice} onChange={(p) => update(i, p)} />
+                      <div>
+                        <p className="mb-1 text-xs font-medium text-slate">Discount</p>
+                        <NumInput label={`Discount on ${l.name}`} value={l.discount} onChange={(v) => update(i, { discount: v })} className="!w-28" />
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </Card>
       </div>

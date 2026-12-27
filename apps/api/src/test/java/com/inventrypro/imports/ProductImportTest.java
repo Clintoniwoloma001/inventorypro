@@ -39,15 +39,15 @@ class ProductImportTest extends IntegrationTest {
                 Map.of("name", "Garri", "quantity", "3"),
                 Map.of("name", "Oil", "quantity", "lots", "sellingPrice", "100")));
         JsonNode checked = post("/api/catalog/import/check", b.token(), list(store, "ADD", rows)).body();
-        assertThat(checked.findValuesAsText("status")).containsExactly("NEW", "NEW", "ERROR", "ERROR", "ERROR");
+        assertThat(checked.findValuesAsText("status")).containsExactly("NEW", "NEW", "ERROR", "NEW", "ERROR");
         assertThat(checked.get(2).path("message").asText()).isEqualTo("Same product as row 1");
 
         String key = UUID.randomUUID().toString();
         for (int twice = 0; twice < 2; twice++) {   // a double tap saves once
             Res r = call("POST", "/api/catalog/import", b.token(), list(store, "ADD", rows), key);
             assertStatus(r, 200);
-            assertThat(r.body().path("created").asInt()).isEqualTo(2);
-            assertThat(r.body().path("skipped").asInt()).isEqualTo(3);
+            assertThat(r.body().path("created").asInt()).isEqualTo(3);
+            assertThat(r.body().path("skipped").asInt()).isEqualTo(2);
         }
         JsonNode rice = product(b, "Rice 50kg");
         assertThat(rice.path("onHand").asInt()).isEqualTo(10);
@@ -63,7 +63,7 @@ class ProductImportTest extends IntegrationTest {
         assertThat(product(b, "Beans").path("onHand").asInt()).isEqualTo(7);
         assertThat(product(b, "Beans").path("sellingPrice").decimalValue()).isEqualByComparingTo("36000");
         assertThat(get("/api/accounting/trial-balance", b.token()).body().toString()).doesNotContain("\"balanced\":false");
-        assertThat(postOnce("/api/catalog/import", b.token(), list(store, "ADD", List.of(Map.of("name", "Oil")))).code()).isEqualTo("NOTHING_TO_IMPORT");
+        assertThat(postOnce("/api/catalog/import", b.token(), list(store, "ADD", List.of(Map.of("name", "Oil", "quantity", "lots")))).code()).isEqualTo("NOTHING_TO_IMPORT");
     }
 
     @Test

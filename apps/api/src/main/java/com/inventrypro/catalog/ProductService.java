@@ -105,6 +105,8 @@ public class ProductService {
     }
 
     private static Row hideCost(Row r) {
+        // Tells the till to ask for a cost, without telling staff what anything costs.
+        r.put("needsCost", r.bool("stocked") && r.dec("purchasePrice").signum() == 0 && r.dec("stockValue").signum() == 0);
         if (!Principals.isSystem() && !Principals.can("products.view_cost")) {
             r.remove("purchasePrice");
             r.remove("stockValue");
@@ -226,10 +228,12 @@ public class ProductService {
     }
 
     private void check(ProductForm f, Long id) {
-        if (f.wholesalePrice() != null && f.wholesalePrice().compareTo(f.sellingPrice()) > 0) {
+        // A selling price of 0 means it is not set yet; the price is then typed at each sale.
+        boolean priced = f.sellingPrice().signum() > 0;
+        if (priced && f.wholesalePrice() != null && f.wholesalePrice().compareTo(f.sellingPrice()) > 0) {
             throw ApiException.rule("WHOLESALE_ABOVE_RETAIL", "The wholesale price should not be above the selling price.");
         }
-        if (f.minPrice() != null && f.minPrice().compareTo(f.sellingPrice()) > 0) {
+        if (priced && f.minPrice() != null && f.minPrice().compareTo(f.sellingPrice()) > 0) {
             throw ApiException.rule("LOWEST_ABOVE_RETAIL", "The lowest price cannot be above the selling price.", map("field", "minPrice"));
         }
         db.require("Unit", "SELECT id FROM units WHERE tenant_id = :tenantId AND id = :id AND is_active", map("id", f.baseUnitId()));

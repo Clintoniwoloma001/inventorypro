@@ -5,6 +5,45 @@ import type { TaxCode } from "./types";
  * to kobo, tax is worked out per line, and document totals are sums of rounded lines. The server remains the authority.
  */
 
+/** The part of a sale line that decides its price. A listed price of 0 means none has been set yet. */
+export interface PricedLine {
+  name: string;
+  listPrice: number;
+  wholesalePrice: number | null;
+  price: string;
+  /** Sold at a price typed by the seller, not the listed one. */
+  own?: boolean;
+  /** Nothing on record says what it cost, so the seller may say. */
+  needsCost?: boolean;
+  cost?: string;
+}
+
+export const basePrice = (l: Pick<PricedLine, "listPrice" | "wholesalePrice">, wholesale: boolean) => (wholesale && l.wholesalePrice ? l.wholesalePrice : l.listPrice);
+
+export const soldAtOwnPrice = (l: PricedLine, wholesale: boolean) => {
+  const base = basePrice(l, wholesale);
+  return base === 0 || !!l.own || Number(l.price) !== base;
+};
+
+/** Why a line cannot be sold at the price typed, if it cannot. */
+export function priceProblem(l: PricedLine, wholesale: boolean) {
+  if (l.price.trim() === "" || (basePrice(l, wholesale) === 0 && !(Number(l.price) > 0))) return `Enter the price you sold ${l.name} for.`;
+  return null;
+}
+
+/** What the server is told about the price; nothing when it sold at the listed price. */
+export const priceSent = (l: PricedLine, wholesale: boolean) => ({
+  unitPrice: soldAtOwnPrice(l, wholesale) ? Number(l.price) : undefined,
+  unitCost: basePrice(l, wholesale) === 0 && l.needsCost && Number(l.cost) > 0 ? Number(l.cost) : undefined,
+});
+
+/** Moves a line to the wholesale or retail price when the customer changes, unless someone typed a price. */
+export function reprice<T extends PricedLine>(l: T, wholesale: boolean): T {
+  if (l.own) return l;
+  const was = basePrice(l, !wholesale), base = basePrice(l, wholesale);
+  return was === base || Number(l.price) !== was ? l : { ...l, price: base > 0 ? String(base) : "" };
+}
+
 const toKobo = (naira: number) => Math.round(Number(naira) * 100);
 const round = (v: number) => Math.round(v + 1e-9);
 
