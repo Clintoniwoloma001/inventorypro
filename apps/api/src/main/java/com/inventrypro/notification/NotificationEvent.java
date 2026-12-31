@@ -46,7 +46,23 @@ public enum NotificationEvent {
     EXPENSE_TO_PAY("An approved expense is ready to pay", "hospital.expenses.pay", true, true),
     REFILL_DUE("Patients due or late for a refill", "hospital.dispensing.create", true, true),
     RECEIPT_TO_CONFIRM("Goods are waiting for you to confirm you received them", "hospital.attendance.self", true, true),
-    RECEIPT_CONFIRMED("Goods you handed over were confirmed", "hospital.attendance.self", true, false);
+    RECEIPT_CONFIRMED("Goods you handed over were confirmed", "hospital.attendance.self", true, false),
+    // Clinical. Emails never carry a patient's name, a medicine or a result: those stay behind the sign-in.
+    PRESCRIPTION_NEW("A prescription is waiting in the pharmacy", "hospital.dispensing.create", true, false),
+    PRESCRIPTION_UPDATE("Progress of prescriptions you wrote or give", "hospital.attendance.self", true, false),
+    LAB_ORDER_NEW("A laboratory request arrived", "lab.work", true, false),
+    LAB_TO_VERIFY("Laboratory results are waiting for verification", "lab.verify", true, false),
+    RESULT_READY("A result you asked for is ready", "hospital.attendance.self", true, true),
+    SERVICE_ORDER_NEW("An imaging or other service was requested", "clinical.reports", true, false),
+    PATIENT_ESCALATION("A nurse asked for a patient to be seen", "clinical.consult", true, true),
+    HANDOVER_WAITING("A ward handover is waiting for you", "hospital.attendance.self", true, true),
+    CHART_EMERGENCY_ACCESS("Emergency access to a patient chart", "clinical.access_review", true, true),
+    APPOINTMENT_BOOKED("Appointments booked, moved or cancelled", "appointments.manage", true, false),
+    APPOINTMENT_MINE("Your own appointments", "hospital.attendance.self", true, false),
+    REPORT_OVERDUE("End-of-day reports not filed, and clock-outs without one", "accountability.review", true, true),
+    STOCK_VARIANCE("A stock count did not agree", "accountability.review", true, true),
+    EXPLANATION_REQUESTED("You are asked to explain a stock variance", "hospital.attendance.self", true, true),
+    EXPLANATION_ANSWERED("A stock variance was explained", "accountability.review", true, true);
 
     /** Selling belongs to Business OS and people's work to Hospital OS; the rest is shared. */
     private static final java.util.Set<NotificationEvent> BUSINESS_ONLY = java.util.EnumSet.of(SALE_COMPLETED, ONLINE_ORDER, SALE_CANCELLED, INVOICE_ISSUED, CUSTOMER_PAYMENT, CREDIT_LIMIT, CUSTOMER_OVERDUE,

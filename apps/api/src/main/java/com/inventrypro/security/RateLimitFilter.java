@@ -41,7 +41,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     /** Orders and payment pictures from customers, who are not signed in. */
     private static boolean shop(HttpServletRequest r) {
-        return "POST".equals(r.getMethod()) && (r.getRequestURI().startsWith("/api/public/shop/") || r.getRequestURI().startsWith("/api/public/orders/"));
+        return "POST".equals(r.getMethod()) && (r.getRequestURI().startsWith("/api/public/shop/") || r.getRequestURI().startsWith("/api/public/orders/") || r.getRequestURI().startsWith("/api/public/booking/") || r.getRequestURI().startsWith("/api/public/appointment/"));
     }
 
     @Override

@@ -61,19 +61,23 @@ public enum RoleTemplate {
             "hospital.patients.manage", "hospital.dispensing.view", "hospital.stock.issue", "hospital.stock.manage", "hospital.quotations.manage",
             "hospital.procurement.view_all", "hospital.workflows.manage", "hospital.reports.view", "products.view", "products.view_cost", "products.manage",
             "inventory.view", "inventory.movements", "suppliers.view", "suppliers.manage", "purchases.view", "purchases.create", "purchases.receive",
-            "purchases.invoice", "expenses.view", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage"))),
+            "purchases.invoice", "expenses.view", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage",
+            "clinical.queue", "clinical.settings", "clinical.access_review", "clinical.analytics", "appointments.view", "appointments.manage", "appointments.exceptions", "appointments.settings", "accountability.report", "accountability.review", "accountability.override", "accountability.settings", "hospital.stock.use"))),
     DEPARTMENT_HEAD("Department Head", "Leads a department: its staff, roster, leave, requests and approvals.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.staff.view", "hospital.attendance.view", "hospital.attendance.approve", "hospital.shifts.manage", "hospital.leave.approve",
-            "products.view", "inventory.view", "purchases.view"))),
+            "products.view", "inventory.view", "purchases.view",
+            "accountability.report", "accountability.review", "accountability.override", "hospital.stock.use"))),
     HR_OFFICER("HR Officer", "Keeps staff records, rosters, attendance and leave.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.staff.view", "hospital.staff.manage", "hospital.attendance.view", "hospital.attendance.approve", "hospital.attendance.manage",
             "hospital.shifts.manage", "hospital.leave.approve", "hospital.leave.manage", "hospital.reports.view"))),
     PHARMACIST("Pharmacist", "Dispenses drugs and consumables to patients.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "hospital.dispensing.view", "hospital.dispensing.create", "hospital.dispensing.early",
-            "products.view", "inventory.view", "inventory.movements"))),
+            "products.view", "inventory.view", "inventory.movements",
+            "clinical.returns", "accountability.report", "hospital.stock.use"))),
     HOSPITAL_STOREKEEPER("Storekeeper", "Receives, issues, moves and counts stock.", with(Hospital.STAFF, List.of(
             "dashboard.view", "products.view", "products.view_cost", "products.manage", "inventory.view", "inventory.movements", "hospital.stock.issue", "hospital.stock.manage",
-            "hospital.dispensing.view", "suppliers.view", "purchases.view", "purchases.receive"))),
+            "hospital.dispensing.view", "suppliers.view", "purchases.view", "purchases.receive",
+            "accountability.report", "hospital.stock.use"))),
     PROCUREMENT_OFFICER("Procurement Officer", "Collects quotations and manages orders and suppliers.", with(Hospital.STAFF, List.of(
             "dashboard.view", "products.view", "products.view_cost", "inventory.view", "suppliers.view", "suppliers.manage", "hospital.quotations.manage",
             "hospital.procurement.view_all", "purchases.view", "purchases.create", "purchases.receive", "purchases.invoice", "purchases.return", "hospital.reports.view"))),
@@ -84,7 +88,20 @@ public enum RoleTemplate {
     HOSPITAL_AUDITOR("Auditor", "Read-only access to records, dispensing, reports and the audit trail.", with(Hospital.STAFF, List.of(
             "dashboard.view", "dashboard.financial", "hospital.staff.view", "hospital.attendance.view", "hospital.patients.view", "hospital.dispensing.view",
             "hospital.procurement.view_all", "hospital.reports.view", "products.view", "products.view_cost", "inventory.view", "inventory.movements", "suppliers.view",
-            "purchases.view", "expenses.view", "audit.view")));
+            "purchases.view", "expenses.view", "audit.view",
+            "clinical.analytics"))),
+    DOCTOR("Doctor", "Consults, prescribes, orders tests and discharges patients.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "clinical.queue", "clinical.chart", "clinical.consult", "clinical.prescribe", "clinical.theatre", "clinical.reports", "appointments.view", "appointments.manage", "appointments.exceptions", "products.view", "hospital.stock.use"))),
+    NURSE("Nurse", "Cares for patients on the ward: observations, medicines, notes and handover.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "clinical.queue", "clinical.chart", "clinical.nursing", "clinical.theatre", "appointments.view", "products.view", "inventory.view", "hospital.stock.use", "accountability.report"))),
+    LAB_SCIENTIST("Laboratory Scientist", "Receives specimens and enters results.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "lab.work", "products.view", "inventory.view", "hospital.stock.use", "accountability.report"))),
+    LAB_SUPERVISOR("Laboratory Supervisor", "Verifies and releases results and runs the laboratory.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "lab.work", "lab.verify", "products.view", "inventory.view", "hospital.stock.use", "accountability.report", "accountability.review"))),
+    IMAGING_OFFICER("Imaging and Services Officer", "Carries out and reports on imaging and other ordered services.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "clinical.reports", "products.view", "hospital.stock.use"))),
+    FRONT_DESK("Front Desk and Records", "Registers patients, books appointments and runs the queue.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "clinical.queue", "appointments.view", "appointments.manage")));
 
     /** What every member of a hospital's staff can do for themselves. */
     private static final class Hospital {

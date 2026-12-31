@@ -47,12 +47,12 @@ public class ReceiptService {
                FROM goods_receipts g JOIN suppliers s ON s.tenant_id = g.tenant_id AND s.id = g.supplier_id JOIN warehouses w ON w.tenant_id = g.tenant_id AND w.id = g.warehouse_id
                LEFT JOIN users u ON u.tenant_id = g.tenant_id AND u.id = g.created_by WHERE g.tenant_id = :tenantId
              UNION ALL
-             SELECT 'TRANSFER', t.id, t.transfer_no, f.name, w.name, t.to_branch_id, t.dispatched_by, COALESCE(u.full_name, 'InventryPro'), NULL, NULL, NULL, t.created_at
+             SELECT 'TRANSFER', t.id, t.transfer_no, f.name, w.name, t.to_branch_id, t.dispatched_by, COALESCE(u.full_name, 'InventryPro'), NULL, NULL, w.department_id, t.created_at
                FROM stock_transfers t JOIN warehouses f ON f.tenant_id = t.tenant_id AND f.id = t.from_warehouse_id JOIN warehouses w ON w.tenant_id = t.tenant_id AND w.id = t.to_warehouse_id
                LEFT JOIN users u ON u.tenant_id = t.tenant_id AND u.id = t.dispatched_by WHERE t.tenant_id = :tenantId AND t.status = 'RECEIVED')""";
     /** Who may confirm: for a department, whoever collected the items, its head or its staff; otherwise people who keep stock. */
     private static final String MINE = """
-            (x.giver_id IS DISTINCT FROM :me AND (:admin OR CASE WHEN x.type = 'DEPARTMENT' THEN x.employee_id = :emp OR x.department_id IN (:deps) ELSE :keeper END))""";
+            (x.giver_id IS DISTINCT FROM :me AND (:admin OR CASE WHEN x.type = 'DEPARTMENT' THEN x.employee_id = :emp OR x.department_id IN (:deps) WHEN x.type = 'TRANSFER' THEN :keeper OR x.department_id IN (:deps) ELSE :keeper END))""";
     private static final Map<String, String> LINES = Map.of(
             "DEPARTMENT", "SELECT l.id, l.product_name AS name, l.unit_code, l.batch_no, l.quantity FROM dispensing_lines l WHERE l.tenant_id = :tenantId AND l.dispensing_id = :id ORDER BY l.line_no",
             "SUPPLIER", """

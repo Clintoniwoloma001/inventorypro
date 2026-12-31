@@ -161,7 +161,7 @@ public class StoreService {
     // ------------------------------------------------------------------ posting
 
     /** One item as every posting needs it. */
-    Row item(long id) {
+    public Row item(long id) {
         Row p = db.require("Item", """
                 SELECT p.id, p.name, p.base_unit_id, p.purchase_price, p.is_stocked, p.status, p.track_batch, u.code AS unit_code, u.allows_fraction, c.supply_type
                   FROM products p JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.base_unit_id LEFT JOIN product_categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
@@ -170,17 +170,44 @@ public class StoreService {
         return p;
     }
 
-    static BigDecimal quantity(Row p, BigDecimal q, boolean zero) {
+    public static BigDecimal quantity(Row p, BigDecimal q, boolean zero) {
         BigDecimal v = Money.qty(q);
         if (v.signum() < 0 || (!zero && v.signum() == 0)) throw ApiException.badRequest("QUANTITY", "Enter a quantity for " + p.str("name") + ".");
         if (!p.bool("allowsFraction") && !Money.whole(v)) throw ApiException.rule("WHOLE_UNITS", p.str("name") + " is counted in whole " + p.str("unitCode") + ".");
         return v;
     }
 
-    static String batch(Row p, String batchNo) {
+    public static String batch(Row p, String batchNo) {
         String b = batchNo == null || batchNo.isBlank() ? null : batchNo.trim();
         if (p.bool("trackBatch") && b == null) throw ApiException.rule("BATCH_REQUIRED", "Enter the batch number of " + p.str("name") + ".");
         return p.bool("trackBatch") ? b : null;
+    }
+
+    /** Batches to take an item from: the one named, or the first to expire. Expired stock is never given out. An item without batches gives one entry with an empty key. */
+    public Map<String, BigDecimal> allocate(Row item, BigDecimal quantity, String batchNo, long store, LocalDate today) {
+        Map<String, BigDecimal> out = new java.util.LinkedHashMap<>();
+        if (!item.bool("trackBatch")) {
+            out.put("", quantity);
+            return out;
+        }
+        long product = item.lng("id");
+        String name = item.str("name");
+        List<Row> batches = batches(product, store, null);
+        if (batchNo != null && !batchNo.isBlank()) {
+            Row b = batches.stream().filter(r -> r.str("batchNo").equalsIgnoreCase(batchNo.trim())).findFirst().orElseThrow(() -> ApiException.rule("INSUFFICIENT_STOCK", "Batch " + batchNo.trim() + " of " + name + " is not in this store."));
+            if (b.get("expiryDate") != null && b.date("expiryDate").isBefore(today)) throw ApiException.rule("BATCH_EXPIRED", "Batch " + b.str("batchNo") + " of " + name + " expired on " + b.date("expiryDate") + " and cannot be given out.");
+            out.put(b.str("batchNo"), quantity);
+            return out;
+        }
+        BigDecimal left = quantity;
+        for (Row b : batches) {
+            if (b.get("expiryDate") != null && b.date("expiryDate").isBefore(today)) continue;
+            BigDecimal take = left.min(b.dec("quantity"));
+            out.put(b.str("batchNo"), take);
+            left = left.subtract(take);
+            if (left.signum() == 0) return out;
+        }
+        throw ApiException.rule("INSUFFICIENT_STOCK", "Only " + plain(quantity.subtract(left)) + " " + item.str("unitCode") + " of " + name + " in date in this store; " + plain(quantity) + " requested.", map("productId", product));
     }
 
     private void lock(long warehouse, List<Line> lines) {
@@ -349,7 +376,7 @@ public class StoreService {
                 .filter(b -> b.dec("quantity").signum() > 0).map(b -> Money.unitCost(b.dec("totalValue"), b.dec("quantity"))).orElse(p.dec("purchasePrice"));
     }
 
-    static String plain(BigDecimal v) {
+    public static String plain(BigDecimal v) {
         return v.stripTrailingZeros().toPlainString();
     }
 }
