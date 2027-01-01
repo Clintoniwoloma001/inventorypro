@@ -120,7 +120,10 @@ class PlatformHospitalTest extends HospitalTest {
         Res made = post("/api/platform/demo-hospital", admin(), Map.of("password", password));
         assertStatus(made, 200);
         long id = made.body().path("tenant").path("id").asLong();
-        assertThat(count("employees", id)).isEqualTo(28);
+        assertThat(count("employees", id)).isEqualTo(40);
+        assertThat(made.body().path("clinical").asBoolean()).isTrue();
+        assertThat(post("/api/platform/demo-hospital/clinic", admin(), Map.of("password", password)).code()).isEqualTo("ALREADY_ADDED");
+        clinicalWeek(id, password);
         for (String t : List.of("attendance_records", "shift_assignments", "leave_requests", "dispensings", "stock_movements", "suppliers", "purchase_requisitions", "supplier_quotations", "purchase_orders", "goods_receipts",
                 "supplier_invoices", "approval_actions", "expense_requests", "notifications", "audit_logs")) assertThat(count(t, id)).as(t).isPositive();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment_transactions WHERE tenant_id = :t", Map.of("t", id), Long.class)).as("no invented payments").isZero();
@@ -156,6 +159,39 @@ class PlatformHospitalTest extends HospitalTest {
         assertThat(hospitalMrr()).isEqualByComparingTo(before);
         assertStatus(call("DELETE", "/api/platform/demo-hospital", admin(), null), 200);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tenants WHERE is_demo", Map.of(), Long.class)).isZero();
+    }
+
+    /** The demo's clinical week: every feature has something to show, and its stock adds up like anybody else's. */
+    private void clinicalWeek(long id, String password) throws Exception {
+        for (String t : List.of("encounters", "admissions", "clinical_notes", "observations", "diagnoses", "medication_lines", "medication_administrations", "medication_losses", "lab_results", "lab_controls", "order_reports", "procedures", "stock_usages", "handovers", "escalations", "day_reports", "stock_variances",
+                "variance_explanations", "clock_out_exceptions", "appointments", "appointment_waitlist", "patient_access_grants")) assertThat(count(t, id)).as(t).isPositive();
+        String doctor = login("doctor@demo-hospital.example", password), desk = login("frontdesk@demo-hospital.example", password), admin = login("admin@demo-hospital.example", password);
+        java.util.Set<String> kinds = new java.util.HashSet<>();
+        for (JsonNode p : get("/api/hospital/clinical/board", doctor).body().path("patients")) kinds.add(p.path("category").asText());
+        assertThat(kinds).contains("INPATIENT", "OUTPATIENT", "EMERGENCY", "IN_THEATRE", "POST_THEATRE");
+        assertThat(get("/api/hospital/clinical/board?referred=true", doctor).body().path("patients").size()).isGreaterThanOrEqualTo(3);
+        assertThat(get("/api/hospital/appointments/need-time", desk).body().size()).isEqualTo(2);
+        java.util.Set<String> states = new java.util.HashSet<>(jdbc.queryForList("SELECT DISTINCT status FROM stock_variances WHERE tenant_id = :t", Map.of("t", id), String.class));
+        assertThat(states).contains("OPEN", "EXPLANATION_REQUESTED", "RESOLVED");
+        // Shelf by shelf, the ledger and the balances agree, nothing is below zero, and doses never outrun what was supplied.
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT product_id, warehouse_id, SUM(quantity) AS q FROM stock_movements WHERE tenant_id = :t GROUP BY 1, 2) m FULL JOIN (SELECT product_id, warehouse_id, quantity AS q FROM stock_balances WHERE tenant_id = :t) b USING (product_id, warehouse_id) WHERE COALESCE(m.q, 0) <> COALESCE(b.q, 0) OR COALESCE(b.q, 0) < 0", Map.of("t", id), Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM dispensing_lines l WHERE l.tenant_id = :t AND l.original_line_id IS NULL AND l.quantity < (SELECT COALESCE(SUM(u.quantity), 0) FROM medication_uses u WHERE u.tenant_id = l.tenant_id AND u.dispensing_line_id = l.id)", Map.of("t", id), Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_movements m WHERE m.tenant_id = :t AND m.source_type = 'DISPENSING' GROUP BY m.source_id, m.source_line_id, m.batch_no ORDER BY 1 DESC LIMIT 1", Map.of("t", id), Long.class)).as("one movement for one dispensed line").isEqualTo(1);
+        for (String path : List.of("/clinical/analytics?step=day", "/clinical/quality", "/clinical/usage/analysis", "/clinical/home", "/clinical/rules", "/clinical/people?can=clinical.consult", "/accountability/centre", "/accountability/management?from=" + TODAY.minusDays(7) + "&to=" + TODAY)) assertStatus(get("/api/hospital" + path, admin), 200);
+        for (String f : List.of("xlsx", "pdf")) assertThat(get("/api/hospital/accountability/management/file?format=" + f + "&from=" + TODAY.minusDays(7) + "&to=" + TODAY, admin).raw().getResponse().getStatus()).isEqualTo(200);
+        assertThat(get("/api/hospital/clinical/rules", desk).status()).isEqualTo(403);
+        Map<String, Object> rules = new java.util.HashMap<>(Map.of("restrictCharts", true, "administrationChecks", "Right patient", "overdueDoseMinutes", 45, "missedDoseMinutes", 240, "highVarianceValue", 20000, "waitlistEnabled", true, "bookingWindowDays", 60, "bookingNoticeMinutes", 120));
+        assertThat(call("PUT", "/api/hospital/clinical/rules", admin, rules).body().path("overdueDoseMinutes").asInt()).isEqualTo(45);
+        rules.put("overdueDoseMinutes", 1);
+        assertStatus(call("PUT", "/api/hospital/clinical/rules", admin, rules), 400);
+        // A new store: the department's staff work from it, and it closes only when it is empty.
+        Res store = post("/api/hospital/stock/stores", admin, Map.of("name", "Night cupboard"));
+        assertStatus(store, 200);
+        assertThat(post("/api/hospital/stock/stores", admin, Map.of("name", "night cupboard")).code()).isEqualTo("NAME_IN_USE");
+        assertStatus(call("PUT", "/api/hospital/stock/stores/" + store.body().asLong(), admin, Map.of("name", "Night cupboard", "status", "INACTIVE")), 200);
+        long pharmacy = jdbc.queryForObject("SELECT id FROM warehouses WHERE tenant_id = :t AND name = 'Pharmacy store'", Map.of("t", id), Long.class);
+        assertThat(call("PUT", "/api/hospital/stock/stores/" + pharmacy, admin, Map.of("name", "Pharmacy store", "status", "INACTIVE")).code()).isEqualTo("STORE_HAS_STOCK");
+        assertStatus(post("/api/hospital/stock/stores", doctor, Map.of("name", "Mine")), 403);
     }
 
     private java.math.BigDecimal hospitalMrr() throws Exception {

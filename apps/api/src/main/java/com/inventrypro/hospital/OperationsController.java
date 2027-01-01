@@ -114,6 +114,20 @@ public class OperationsController {
         stores.setSupplyType(id, t.supplyType());
     }
 
+    @PostMapping("/stock/stores")
+    @Can({"hospital.stock.manage", "clinical.settings"})
+    @RequiresFeature(Feature.HOSPITAL_STORES)
+    long addStore(@Valid @RequestBody StoreService.StoreForm f) {
+        return stores.saveStore(null, f);
+    }
+
+    @PutMapping("/stock/stores/{id}")
+    @Can({"hospital.stock.manage", "clinical.settings"})
+    @RequiresFeature(Feature.HOSPITAL_STORES)
+    long editStore(@PathVariable long id, @Valid @RequestBody StoreService.StoreForm f) {
+        return stores.saveStore(id, f);
+    }
+
     @PostMapping("/stock/opening")
     @Can("hospital.stock.manage")
     @RequiresFeature(Feature.HOSPITAL_STORES)

@@ -109,9 +109,36 @@ public class StoreService {
     @Transactional(readOnly = true)
     public List<Row> stores() {
         return db.list("""
-                SELECT w.id, w.code, w.name, w.branch_id, b.name AS branch_name, w.is_default AS default_store, w.status FROM warehouses w
-                  JOIN branches b ON b.tenant_id = w.tenant_id AND b.id = w.branch_id WHERE w.tenant_id = :tenantId""" + BranchScope.clause("w.branch_id")
+                SELECT w.id, w.code, w.name, w.branch_id, b.name AS branch_name, w.is_default AS default_store, w.status, w.department_id, d.name AS department_name FROM warehouses w
+                  JOIN branches b ON b.tenant_id = w.tenant_id AND b.id = w.branch_id LEFT JOIN departments d ON d.tenant_id = w.tenant_id AND d.id = w.department_id WHERE w.tenant_id = :tenantId""" + BranchScope.clause("w.branch_id")
                 + " ORDER BY w.status, w.is_default DESC, w.name", BranchScope.params(map()));
+    }
+
+    public record StoreForm(@NotBlank @Size(max = 120) String name, Long departmentId, Long branchId, @Pattern(regexp = "ACTIVE|INACTIVE") String status) {}
+
+    /** A ward, laboratory, theatre or pharmacy store. Its department's staff record what they use from it and count it at the end of the day. */
+    @Transactional
+    public long saveStore(Long id, StoreForm f) {
+        String name = f.name().trim();
+        if (f.departmentId() != null) db.require("Department", "SELECT id FROM departments WHERE tenant_id = :tenantId AND id = :id", map("id", f.departmentId()));
+        if (db.count("SELECT COUNT(*) FROM warehouses WHERE tenant_id = :tenantId AND lower(name) = lower(:n) AND id <> :id", map("n", name, "id", id == null ? 0L : id)) > 0) throw ApiException.conflict("NAME_IN_USE", "There is already a store with that name.");
+        boolean close = "INACTIVE".equals(f.status());
+        if (id == null) {
+            long branch = f.branchId() == null ? settings.defaultBranchId() : f.branchId();
+            db.require("Branch", "SELECT id FROM branches WHERE tenant_id = :tenantId AND id = :id", map("id", branch));
+            Principals.requireBranch(branch);
+            long n = db.count("SELECT COUNT(*) FROM warehouses WHERE tenant_id = :tenantId", map()) + 1;
+            while (db.count("SELECT COUNT(*) FROM warehouses WHERE tenant_id = :tenantId AND code = :c", map("c", "STORE-" + n)) > 0) n++;
+            id = db.insertDoc("warehouses", map("branch_id", branch, "code", "STORE-" + n, "name", name, "department_id", f.departmentId(), "status", "ACTIVE", "is_default", false));
+        } else {
+            Row w = db.require("Store", "SELECT branch_id, is_default FROM warehouses WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", id));
+            Principals.requireBranch(w.lng("branchId"));
+            if (close && w.bool("isDefault")) throw ApiException.rule("MAIN_STORE", "The main store stays open.");
+            if (close && db.count("SELECT COUNT(*) FROM stock_balances WHERE tenant_id = :tenantId AND warehouse_id = :id AND quantity > 0", map("id", id)) > 0) throw ApiException.rule("STORE_HAS_STOCK", "Move the stock to another store before closing this one.");
+            db.update("UPDATE warehouses SET name = :n, department_id = :d, status = :s, updated_at = :now WHERE tenant_id = :tenantId AND id = :id", map("n", name, "d", f.departmentId(), "s", close ? "INACTIVE" : "ACTIVE", "now", Clock.now(), "id", id));
+        }
+        audit.record("STORE_SAVED", "WAREHOUSE", id, "Saved the store " + name + (close ? " as closed" : ""));
+        return id;
     }
 
     private static final String BATCHES = """

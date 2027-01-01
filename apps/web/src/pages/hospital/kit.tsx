@@ -346,7 +346,7 @@ export interface Stock {
 export interface StockOptions {
   categories: { id: number; name: string; supplyType: string | null; active: boolean }[];
   units: { id: number; code: string; name: string; allowsFraction: boolean }[];
-  stores: { id: number; name: string; branchId: number; branchName: string; status: string; defaultStore: boolean }[];
+  stores: { id: number; name: string; branchId: number; branchName: string; status: string; defaultStore: boolean; departmentId: number | null; departmentName: string | null }[];
 }
 export const useStockOptions = () => useH<StockOptions>("/stock/options");
 

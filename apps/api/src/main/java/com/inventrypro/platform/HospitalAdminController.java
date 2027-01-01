@@ -283,6 +283,12 @@ public class HospitalAdminController {
         return demo.reset(f.password());
     }
 
+    /** Adds patients, wards, laboratory, bookings and end-of-day reports to the demo hospital that is already there. */
+    @PostMapping("/demo-hospital/clinic")
+    Map<String, Object> addDemoClinic(@Valid @RequestBody DemoForm f) {
+        return demo.addClinic(f.password());
+    }
+
     @DeleteMapping("/demo-hospital")
     void removeDemo() {
         demo.remove();

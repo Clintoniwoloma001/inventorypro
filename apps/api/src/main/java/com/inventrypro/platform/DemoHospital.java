@@ -72,6 +72,7 @@ public class DemoHospital {
     private final ApprovalService approvals;
     private final PurchaseService purchases;
     private final ExpenseRequestService expenses;
+    private final DemoClinic clinic;
 
     private Row current() {
         return jdbc.query("SELECT id, name, created_at FROM tenants WHERE is_demo AND product = 'HOSPITAL' ORDER BY id LIMIT 1", Map.of(), SqlRows.MAPPER).stream().findFirst().orElse(null);
@@ -80,7 +81,7 @@ public class DemoHospital {
     public Map<String, Object> view() {
         Row t = current();
         if (t == null) return map("exists", false);
-        return map("exists", true, "tenant", t, "accounts", jdbc.query("""
+        return map("exists", true, "clinical", TenantContext.callAs(t.lng("id"), clinic::exists), "tenant", t, "accounts", jdbc.query("""
                 SELECT u.full_name, u.email, (SELECT string_agg(r.name, ', ') FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id WHERE ur.tenant_id = u.tenant_id AND ur.user_id = u.id) AS roles
                   FROM users u WHERE u.tenant_id = :t ORDER BY u.is_owner DESC, u.id""", Map.of("t", t.lng("id")), SqlRows.MAPPER));
     }
@@ -103,12 +104,25 @@ public class DemoHospital {
         try {
             tenants.extend(p.tenantId(), true, LocalDate.now(java.time.ZoneOffset.UTC).plusDays(365), "Demo hospital");
             TenantContext.runAs(p.tenantId(), () -> new Seeder(p.tenantId(), p.ownerId(), password).run());
+            clinic.fill(p.tenantId(), password);
         } catch (RuntimeException e) {
             // Half a demo is worse than none.
             eraser.erase(p.tenantId(), NAME, "Demo hospital could not be completed");
             throw e;
         }
         audit.platform("DEMO_HOSPITAL_RESET", p.tenantId(), "TENANT", p.tenantId(), old == null ? "Created the demo hospital" : "Reset the demo hospital", null);
+        return view();
+    }
+
+    /** Adds the clinical week to a demo hospital made before Hospital OS had one. Nothing already in it is changed or removed. */
+    public synchronized Map<String, Object> addClinic(String password) {
+        PasswordPolicy.check(password, "demo" + DOMAIN);
+        Row t = current();
+        if (t == null) throw ApiException.notFound("Demo hospital");
+        long id = t.lng("id");
+        if (TenantContext.callAs(id, clinic::exists)) throw ApiException.conflict("ALREADY_ADDED", "The demo hospital already has its clinical records. Reset the demo to start them again.");
+        clinic.fill(id, password);
+        audit.platform("DEMO_HOSPITAL_CLINIC", id, "TENANT", id, "Added clinical records to the demo hospital", null);
         return view();
     }
 
@@ -153,7 +167,7 @@ public class DemoHospital {
             people.clear();
             time();
             does("owner", this::workflows);
-            does("store", this::stock);
+            Clock.earlier(today.minusDays(15).atTime(9, 0).atZone(java.time.ZoneId.of("Africa/Lagos")).toInstant(), () -> does("store", this::stock));
             does("pharmacy", this::patients);
             buying();
             spending();

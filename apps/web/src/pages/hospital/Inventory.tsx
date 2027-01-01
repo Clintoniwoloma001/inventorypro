@@ -29,8 +29,8 @@ export function HospitalInventory() {
         {can("hospital.stock.issue") && <Link to="/hospital/dispensing/department"><Button variant="secondary">Issue to a department</Button></Link>}
         {can("products.manage") && <Button onClick={() => setItem("new")}><Plus className="size-4" aria-hidden />Add item</Button>}
       </>} />
-      <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "stock", label: "Items" }, { value: "expiry", label: "Batches and expiry" }, { value: "categories", label: "Categories", hidden: !can("products.manage") }]} />
-      {tab === "expiry" ? <Expiry o={o.data} /> : tab === "categories" ? <Categories o={o.data} /> : <Items o={o.data} start={params.get("filter") ?? ""} onOpen={can("products.manage") ? setItem : undefined} />}
+      <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "stock", label: "Items" }, { value: "expiry", label: "Batches and expiry" }, { value: "stores", label: "Stores", hidden: !manage && !can("clinical.settings") }, { value: "categories", label: "Categories", hidden: !can("products.manage") }]} />
+      {tab === "expiry" ? <Expiry o={o.data} /> : tab === "stores" ? <Stores o={o.data} /> : tab === "categories" ? <Categories o={o.data} /> : <Items o={o.data} start={params.get("filter") ?? ""} onOpen={can("products.manage") ? setItem : undefined} />}
       {work && o.data && <StockWork key={work} kind={work} o={o.data} onClose={() => setWork(null)} />}
       {item && o.data && <ItemForm item={item === "new" ? null : item} o={o.data} onClose={() => setItem(null)} />}
     </>
@@ -72,6 +72,24 @@ function Expiry({ o }: { o?: StockOptions }) {
       <div className="mb-5 flex flex-wrap gap-2"><Pick label="Expiring" value={days} onChange={setDays} all="All batches" options={[["0", "Expired"], ["30", "Within 30 days"], ["90", "Within 90 days"], ["180", "Within 180 days"]]} />{(o?.stores.length ?? 0) > 1 && <Pick label="Store" value={store} onChange={setStore} all="All stores" options={o!.stores.map((s) => [s.id, s.name])} />}</div>
       <List q={q} rows={q.data} empty="No batches expire in this time." keyOf={(b) => `${b.productId}-${b.warehouseId}-${b.batchNo}`} cols={[{ head: "Item", main: true, cell: (b) => b.productName }, { head: "Batch", cell: (b) => b.batchNo }, { head: "Store", cell: (b) => b.warehouseName }, { head: "Quantity", right: true, cell: (b) => `${Number(b.quantity)} ${b.unitCode}` },
         { head: "Expires", cell: (b) => (b.expiryDate ? <>{date(b.expiryDate)} {left(b.expiryDate) < 0 ? <Badge tone="red">Expired</Badge> : left(b.expiryDate) <= 90 && <Badge tone="gold">{left(b.expiryDate)} days</Badge>}</> : "Not recorded") }]} />
+    </Card>
+  );
+}
+
+/** Each ward, the laboratory, theatre and pharmacy can hold its own stock, so that what it uses is recorded and counted there. */
+function Stores({ o }: { o?: StockOptions }) {
+  const departments = useH<{ id: number; name: string }[]>("/departments");
+  const [edit, setEdit] = useState<StockOptions["stores"][number] | "new" | null>(null);
+  const item = edit === "new" ? null : edit;
+  const branches = [...new Map((o?.stores ?? []).map((s) => [s.branchId, s.branchName])).entries()];
+  const fields: F[] = [
+    { name: "name", label: "Name", required: true, wide: true, placeholder: "Female ward store" }, { name: "departmentId", label: "Department", type: "select", options: departments.data?.map((d) => [d.id, d.name]) ?? [], hint: "Its staff record what they use from this store and count it." },
+    ...(item || branches.length < 2 ? [] : [{ name: "branchId", label: "Branch", type: "select", options: branches } satisfies F]), ...(item ? [{ name: "status", label: "Status", type: "select", required: true, options: [["ACTIVE", "Open"], ["INACTIVE", "Closed"]] } satisfies F] : []),
+  ];
+  return (
+    <Card title="Stores" description="Give each ward, the laboratory, theatre and pharmacy its own store, then move items to it. What is used there is recorded there." actions={<Button onClick={() => setEdit("new")}><Plus className="size-4" aria-hidden />Add store</Button>}>
+      <List rows={o?.stores} empty="No stores yet." onOpen={setEdit} cols={[{ head: "Store", main: true, cell: (s) => s.name }, { head: "Department", cell: (s) => s.departmentName ?? (s.defaultStore ? "Main store" : "Not set") }, { head: "Branch", cell: (s) => s.branchName }, { head: "Status", cell: (s) => <Badge tone={s.status === "ACTIVE" ? "green" : "slate"}>{s.status === "ACTIVE" ? "Open" : "Closed"}</Badge> }]} />
+      {edit && departments.data && <FormDialog title={item ? `Edit ${item.name}` : "Add store"} fields={fields} initial={valuesFrom(fields, item)} say="Store saved" onClose={() => setEdit(null)} send={() => (item ? { method: "PUT", path: `/stock/stores/${item.id}` } : { path: "/stock/stores" })} />}
     </Card>
   );
 }
