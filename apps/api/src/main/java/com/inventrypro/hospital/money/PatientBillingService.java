@@ -127,17 +127,17 @@ public class PatientBillingService {
                     JOIN (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(id) END AS id, CASE WHEN COUNT(*) = 1 THEN MAX(price) END AS price, COUNT(*) AS n FROM service_prices WHERE tenant_id = :tenantId AND kind = 'CONSULTATION' AND status = 'ACTIVE') s ON s.n > 0
                    WHERE e.tenant_id = :tenantId AND e.started_at IS NOT NULL AND e.status <> 'CANCELLED' AND e.arrival <> 'INPATIENT'
                      AND NOT EXISTS (SELECT 1 FROM patient_bill_lines b JOIN patient_bills h ON h.tenant_id = b.tenant_id AND h.id = b.bill_id JOIN service_prices k ON k.tenant_id = b.tenant_id AND k.id = b.service_id AND k.kind = 'CONSULTATION'
-                                      WHERE b.tenant_id = e.tenant_id AND b.active AND b.source_type IS NULL AND h.patient_id = e.patient_id AND h.billed_on BETWEEN CAST(COALESCE(e.arrived_at, e.started_at) AS date) AND CAST(e.started_at AS date) + 1)
+                                      WHERE b.tenant_id = e.tenant_id AND b.active AND b.source_type IS NULL AND h.patient_id = e.patient_id AND h.billed_on BETWEEN CAST((CAST(COALESCE(e.arrived_at, e.started_at) AS timestamp) AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) AND CAST((CAST(e.started_at AS timestamp) AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) + 1)
                   UNION ALL SELECT 'STAY', a.id, a.patient_id, COALESCE(a.discharged_at, :now), 'Ward bed by the day, ' || w.name, NULL, NULL, NULL, s.id,
-                         GREATEST(1, CAST(COALESCE(a.discharged_at, :now) AS date) - CAST(a.admitted_at AS date)) - COALESCE((SELECT SUM(b.quantity) FROM patient_bill_lines b WHERE b.tenant_id = a.tenant_id AND b.active AND b.source_type = 'STAY' AND b.source_id = a.id), 0), s.price, a.admission_no
+                         GREATEST(1, CAST((CAST(COALESCE(a.discharged_at, :now) AS timestamp) AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) - CAST((CAST(a.admitted_at AS timestamp) AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date)) - COALESCE((SELECT SUM(b.quantity) FROM patient_bill_lines b WHERE b.tenant_id = a.tenant_id AND b.active AND b.source_type = 'STAY' AND b.source_id = a.id), 0), s.price, a.admission_no
                     FROM admissions a JOIN wards w ON w.tenant_id = a.tenant_id AND w.id = a.ward_id
                     CROSS JOIN LATERAL (SELECT COUNT(*) AS n, CASE WHEN COUNT(*) FILTER (WHERE own) = 1 THEN MAX(id) FILTER (WHERE own) WHEN COUNT(*) = 1 THEN MAX(id) END AS id, CASE WHEN COUNT(*) FILTER (WHERE own) = 1 THEN MAX(price) FILTER (WHERE own) WHEN COUNT(*) = 1 THEN MAX(price) END AS price
                                           FROM (SELECT id, price, lower(name) LIKE '%' || lower(w.name) || '%' AS own FROM service_prices WHERE tenant_id = a.tenant_id AND kind = 'BED' AND status = 'ACTIVE') k) s
                    WHERE a.tenant_id = :tenantId AND a.status <> 'CANCELLED' AND s.n > 0
                 ) z JOIN patients p ON p.tenant_id = :tenantId AND p.id = z.patient_id
-                 WHERE z.quantity > 0 AND (CAST(:p AS bigint) IS NULL OR z.patient_id = :p) AND (CAST(:from AS date) IS NULL OR z.at >= :from) AND (CAST(:to AS date) IS NULL OR z.at < CAST(:to AS date) + 1)
+                 WHERE z.quantity > 0 AND (CAST(:p AS bigint) IS NULL OR z.patient_id = :p) AND (CAST(:from AS date) IS NULL OR CAST((CAST(z.at AS timestamp) AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) >= :from) AND (CAST(:to AS date) IS NULL OR CAST((CAST(z.at AS timestamp) AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) <= :to)
                    AND NOT EXISTS (SELECT 1 FROM patient_bill_lines b WHERE b.tenant_id = :tenantId AND b.active AND z.source_type <> 'STAY' AND b.source_type = z.source_type AND b.source_id = z.source_id)
-                 ORDER BY z.at DESC, z.source_id DESC LIMIT 1000""", map("p", patientId, "from", from, "to", to, "now", Clock.now()));
+                 ORDER BY z.at DESC, z.source_id DESC LIMIT 1000""", map("p", patientId, "from", from, "to", to, "now", Clock.now(), "zone", settings.current().getTimezone()));
     }
 
     // ------------------------------------------------------------------ making a bill

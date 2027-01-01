@@ -164,6 +164,14 @@ class RecruitmentTest extends HospitalTest {
         ok(h.post("owner", "/bills/prices", m("kind", "CONSULTATION", "name", "Consultation", "price", 5000)));
         ok(h.post("owner", "/bills/prices", m("kind", "BED", "name", "Private room", "price", 50000)));
         ok(h.post("owner", "/bills/prices", m("kind", "BED", "name", "Ward A, one day", "price", 12000)));
+        // Days turn at midnight in Nigeria, which the database keeps as 23:00 the evening before.
+        for (String[] x : new String[][] {{"2026-03-01 23:30", "2026-03-04 10:00", "2", "2026-03-04"}, {"2026-03-01 12:00", "2026-03-04 23:30", "4", "2026-03-05"}, {"2026-03-01 23:30", "2026-03-02 22:30", "1", "2026-03-02"}}) {
+            jdbc.update("UPDATE admissions SET admitted_at = CAST(:a AS timestamp), discharged_at = CAST(:b AS timestamp) WHERE tenant_id = :t", Map.of("a", x[0], "b", x[1], "t", h.id));
+            JsonNode on = ok(h.get("cashier", "/bills/unbilled?patientId=" + p + "&from=" + x[3] + "&to=" + x[3]));
+            assertThat(on).as(x[0] + " to " + x[1]).hasSize(1);
+            assertThat(on.path(0).path("quantity").asText()).as(x[0] + " to " + x[1]).isEqualTo(x[2]);
+        }
+        jdbc.update("UPDATE admissions SET admitted_at = (SELECT created_at FROM encounters WHERE id = :v), discharged_at = NULL WHERE tenant_id = :t", Map.of("v", visit, "t", h.id));
         jdbc.update("UPDATE admissions SET admitted_at = admitted_at - INTERVAL '3 days' WHERE tenant_id = :t", Map.of("t", h.id));
         JsonNode due = ok(h.get("cashier", "/bills/unbilled?patientId=" + p));
         assertThat(due).hasSize(2);

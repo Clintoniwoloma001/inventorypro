@@ -44,6 +44,14 @@ export interface QueueRow extends Omit<Person, "id" | "fullName"> {
   id: number; encounterNo: string; kind: string; arrival: string; referredFrom: string | null; referralReason: string | null; triage: Triage | null; complaint: string | null; status: string; stage: string; stageAt: string; arrivedAt: string; startedAt: string | null; clinicianId: number | null; clinicianName: string | null;
   departmentName: string | null; appointmentAt: string | null; patientId: number; patientName: string; vitalsTaken: number; testsWaiting: number;
 }
+/** The names of a ward's beds: those written, made up to the number asked for, or cut down to it without touching a bed with a patient in it. */
+export function bedLabels(written: string, count: number | null, taken: string[] = []) {
+  const out = [...new Set(written.split(",").map((x) => x.trim()).filter(Boolean))];
+  if (count === null) return out;
+  for (let i = 1; out.length < count; i++) if (!out.includes(`Bed ${i}`)) out.push(`Bed ${i}`);
+  for (let i = out.length - 1; i >= 0 && out.length > count; i--) if (!taken.includes(out[i])) out.splice(i, 1);
+  return out;
+}
 export interface Ward { id: number; name: string; kind: string; status: string; departmentId: number | null; departmentName: string | null; warehouseId: number | null; storeName: string | null; patients: number; beds: { id: number; label: string; status: string; admissionId: number | null }[]; staff: { id: number; employeeId: number; fullName: string; jobTitle: string | null; fromDate: string; toDate: string | null }[] }
 export interface Store { id: number; name: string; departmentName: string | null; wardId: number | null; wardKind: string | null }
 export interface Colleague { id: number; fullName: string; jobTitle: string | null; departmentName?: string | null }

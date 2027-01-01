@@ -124,7 +124,7 @@ public class ReportService {
         LocalDate today = settings.today(), to = in.to() == null ? today : in.to(), from = in.from() == null ? to.withDayOfMonth(1) : in.from();
         if (to.isBefore(from) || from.plusDays(366).isBefore(to)) throw ApiException.badRequest("DATES", "Choose a period of up to one year.");
         Filter f = new Filter(from, to, in.departmentId(), in.warehouseId(), in.supplierId(), in.employeeId(), in.patientId(), in.branchId());
-        Map<String, Object> p = BranchScope.params(staff.scope(map("from", from, "to", to, "d", f.departmentId(), "w", f.warehouseId(), "s", f.supplierId(), "e", f.employeeId(), "pt", f.patientId(), "today", today)));
+        Map<String, Object> p = BranchScope.params(staff.scope(map("from", from, "to", to, "d", f.departmentId(), "w", f.warehouseId(), "s", f.supplierId(), "e", f.employeeId(), "pt", f.patientId(), "today", today, "zone", staff.zone().getId())));
         boolean cost = Principals.can("products.view_cost");
         String cols;
         List<? extends Map<String, Object>> rows;
@@ -214,7 +214,7 @@ public class ReportService {
                                (SELECT STRING_AGG(o.order_no, ', ') FROM purchase_orders o WHERE o.tenant_id = r.tenant_id AND o.requisition_id = r.id) AS order_no FROM purchase_requisitions r
                           LEFT JOIN departments d ON d.tenant_id = r.tenant_id AND d.id = r.department_id LEFT JOIN users u ON u.tenant_id = r.tenant_id AND u.id = r.created_by
                           LEFT JOIN approval_requests a ON a.tenant_id = r.tenant_id AND a.document_type = 'REQUISITION' AND a.document_id = r.id
-                         WHERE r.tenant_id = :tenantId AND CAST(r.created_at AS date) BETWEEN :from AND :to AND (CAST(:d AS bigint) IS NULL OR r.department_id = :d)""" + BranchScope.clause("r.branch_id") + " ORDER BY r.id", p);
+                         WHERE r.tenant_id = :tenantId AND CAST((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) BETWEEN :from AND :to AND (CAST(:d AS bigint) IS NULL OR r.department_id = :d)""" + BranchScope.clause("r.branch_id") + " ORDER BY r.id", p);
             }
             case PURCHASE_ORDERS -> {
                 cols = "orderNo:Order;orderDate:Date:date;supplierName:Supplier;requisitionNo:Requisition;expectedDate:Expected:date;status:Status;received:Received:percent;total:Total:money";
@@ -249,7 +249,7 @@ public class ReportService {
                 rows = db.list("""
                         SELECT r.request_no, r.created_at, r.kind, d.name AS department_name, a.name AS category_name, r.description, u.full_name AS requester_name, r.status, r.paid_at, r.amount FROM expense_requests r
                           JOIN accounts a ON a.tenant_id = r.tenant_id AND a.id = r.expense_account_id LEFT JOIN departments d ON d.tenant_id = r.tenant_id AND d.id = r.department_id LEFT JOIN users u ON u.tenant_id = r.tenant_id AND u.id = r.created_by
-                         WHERE r.tenant_id = :tenantId AND CAST(r.created_at AS date) BETWEEN :from AND :to AND (CAST(:d AS bigint) IS NULL OR r.department_id = :d)""" + BranchScope.clause("r.branch_id") + " ORDER BY r.id", p);
+                         WHERE r.tenant_id = :tenantId AND CAST((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) BETWEEN :from AND :to AND (CAST(:d AS bigint) IS NULL OR r.department_id = :d)""" + BranchScope.clause("r.branch_id") + " ORDER BY r.id", p);
             }
             case EXPENSES_BY_DEPARTMENT -> {
                 cols = "departmentName:Department;categoryName:Category;requests:Requests:number;paid:Paid:money;approved:Approved, not paid:money;pending:Waiting for approval:money";
@@ -257,7 +257,7 @@ public class ReportService {
                         SELECT d.name AS department_name, a.name AS category_name, COUNT(*) AS requests, COALESCE(SUM(r.amount) FILTER (WHERE r.status = 'PAID'), 0) AS paid, COALESCE(SUM(r.amount) FILTER (WHERE r.status = 'APPROVED'), 0) AS approved,
                                COALESCE(SUM(r.amount) FILTER (WHERE r.status IN ('SUBMITTED','RETURNED')), 0) AS pending FROM expense_requests r JOIN accounts a ON a.tenant_id = r.tenant_id AND a.id = r.expense_account_id
                           LEFT JOIN departments d ON d.tenant_id = r.tenant_id AND d.id = r.department_id
-                         WHERE r.tenant_id = :tenantId AND CAST(r.created_at AS date) BETWEEN :from AND :to AND (CAST(:d AS bigint) IS NULL OR r.department_id = :d)""" + BranchScope.clause("r.branch_id") + " GROUP BY d.name, a.name ORDER BY d.name, a.name", p);
+                         WHERE r.tenant_id = :tenantId AND CAST((r.created_at AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) BETWEEN :from AND :to AND (CAST(:d AS bigint) IS NULL OR r.department_id = :d)""" + BranchScope.clause("r.branch_id") + " GROUP BY d.name, a.name ORDER BY d.name, a.name", p);
             }
             default -> {
                 cols = "area:Area;measure:Measure;value:Value";
@@ -339,11 +339,11 @@ public class ReportService {
         }
         add(out, "Dispensing", "Patients served", db.count("SELECT COUNT(DISTINCT w.patient_id) FROM dispensings w WHERE w.tenant_id = :tenantId AND w.kind = 'PATIENT' AND w.dispensed_on BETWEEN :from AND :to" + b, p));
         add(out, "Dispensing", "Dispensed before refill date", db.count("SELECT COUNT(*) FROM dispensings w WHERE w.tenant_id = :tenantId AND w.early_refill AND w.dispensed_on BETWEEN :from AND :to" + b, p));
-        add(out, "Procurement", "Requisitions raised", db.count("SELECT COUNT(*) FROM purchase_requisitions w WHERE w.tenant_id = :tenantId AND CAST(w.created_at AS date) BETWEEN :from AND :to" + b, p));
+        add(out, "Procurement", "Requisitions raised", db.count("SELECT COUNT(*) FROM purchase_requisitions w WHERE w.tenant_id = :tenantId AND CAST((w.created_at AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) BETWEEN :from AND :to" + b, p));
         add(out, "Procurement", "Waiting for approval", db.count("SELECT COUNT(*) FROM purchase_requisitions w WHERE w.tenant_id = :tenantId AND w.status = 'SUBMITTED'" + b, p));
         add(out, "Procurement", "Orders placed", money(db.decimal("SELECT COALESCE(SUM(w.total), 0) FROM purchase_orders w WHERE w.tenant_id = :tenantId AND w.status NOT IN ('DRAFT','CANCELLED') AND w.order_date BETWEEN :from AND :to" + b, p)));
         add(out, "Money", "Owed to suppliers", money(db.decimal("SELECT COALESCE(SUM(w.open_amount), 0) FROM open_items w WHERE w.tenant_id = :tenantId AND w.party_type = 'SUPPLIER' AND w.side = 'CREDIT'" + b, p)));
-        add(out, "Money", "Expense requests paid", money(db.decimal("SELECT COALESCE(SUM(w.amount), 0) FROM expense_requests w WHERE w.tenant_id = :tenantId AND w.status = 'PAID' AND CAST(w.paid_at AS date) BETWEEN :from AND :to" + b, p)));
+        add(out, "Money", "Expense requests paid", money(db.decimal("SELECT COALESCE(SUM(w.amount), 0) FROM expense_requests w WHERE w.tenant_id = :tenantId AND w.status = 'PAID' AND CAST((w.paid_at AT TIME ZONE 'UTC') AT TIME ZONE :zone AS date) BETWEEN :from AND :to" + b, p)));
         return out;
     }
 

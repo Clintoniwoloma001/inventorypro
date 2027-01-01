@@ -7,6 +7,8 @@ import { PdfButtons } from "../../components/PdfButtons";
 import { PdfPreview } from "../../components/PdfPreview";
 import { Tabs, ToastProvider, useDebounced, useToast } from "../../components/kit";
 import { Alert, Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, Toggle } from "../../components/ui";
+import { usePrivateImage, type Branding } from "../../lib/branding";
+import { useUserSession } from "../../lib/session";
 import { ApiError, api, apiFile, errorMessage, get, upload, type Realm } from "../../lib/api";
 import { pdfBlob, type PdfSource } from "../../lib/pdf";
 
@@ -430,6 +432,38 @@ function describe(p: Paper, sizes: PaperSizeInfo[]): string {
   return s.thermal ? s.label : `${s.label} ${p.orientation === "LANDSCAPE" ? "landscape" : "portrait"}`;
 }
 
+/** The picture this business's people see in the browser tab, in place of InventryPro's. */
+function BrowserIcon() {
+  const { me, reload } = useUserSession();
+  const input = useRef<HTMLInputElement>(null);
+  const id = me?.branding?.faviconFileId;
+  const icon = usePrivateImage(id ? `/api/branding/favicon?v=${id}` : null);
+  const save = useMutation({
+    mutationFn: async (f: File | null) => {
+      if (f && f.size > 2 * 1024 * 1024) throw new ApiError(413, "TOO_LARGE", "Choose a picture of up to 2 MB.");
+      await (f ? upload<Branding>("/api/branding/favicon", f) : api<Branding>("DELETE", "/api/branding/favicon"));
+      await reload();
+    },
+  });
+  if (!me?.permissions.includes("org.manage")) return null;
+  return (
+    <section className="card p-5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate">Business settings</p>
+      <p className="mt-1 font-semibold text-navy">Browser icon</p>
+      <div className="mt-3 flex items-center gap-4">
+        <img src={icon ?? "/favicon.svg"} alt="Current browser icon" className="size-12 rounded-lg object-contain ring-1 ring-line" />
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" loading={save.isPending} onClick={() => input.current?.click()}>{id ? "Replace" : "Upload"}</Button>
+          {id && <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate(null)}>Remove</Button>}
+        </div>
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Browser icon" onChange={(e) => { const f = e.target.files?.[0]; if (f) save.mutate(f); e.target.value = ""; }} />
+      </div>
+      <p className="mt-2 text-sm text-slate">{id ? "Your staff see it on the browser tab." : "Your staff see InventryPro's icon until you add yours."} PNG, JPG or WebP, square looks best.</p>
+      {save.isError && <div className="mt-2"><Alert tone="error">{errorMessage(save.error)}</Alert></div>}
+    </section>
+  );
+}
+
 export function SettingsHome(): ReactNode {
   return (
     <>
@@ -450,6 +484,7 @@ export function SettingsHome(): ReactNode {
           <p className="mt-1 font-semibold text-navy">Team and branches</p>
           <p className="mt-1 text-sm text-slate">Staff, roles, branches, shops and warehouses.</p>
         </Link>
+        <BrowserIcon />
       </div>
     </>
   );

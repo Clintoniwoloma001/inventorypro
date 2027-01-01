@@ -8,7 +8,9 @@ import { GeofenceStudio } from "../../components/geofence/GeofenceStudio";
 import { useUserSession } from "../../lib/session";
 import type { Page } from "../../lib/types";
 import { Settings } from "../app/Settings";
+import { BranchesTab } from "../app/Team";
 import { BrandingEditor } from "./BrandingEditor";
+import { Wards } from "./clinical/ClinicalSettings";
 import { bodyFrom, Fields, FormDialog, List, Status, useDepartments, useH, useSave, valuesFrom, type Department, type F } from "./kit";
 
 export function GeofencePage() {
@@ -21,7 +23,7 @@ export function HospitalSettings() {
   const [params, setParams] = useSearchParams();
   const org = can("org.manage");
   const tabs = [
-    { value: "hospital", label: "Hospital", hidden: !org }, { value: "departments", label: "Departments", hidden: !can("hospital.staff.manage", "org.manage") }, { value: "attendance", label: "Attendance rules", hidden: !can("hospital.attendance.manage") || !me!.entitlements.features.HOSPITAL_ATTENDANCE },
+    { value: "hospital", label: "Hospital", hidden: !org }, { value: "departments", label: "Departments", hidden: !can("hospital.staff.manage", "org.manage") }, { value: "branches", label: "Branches", hidden: !can("branches.manage", "org.manage") }, { value: "wards", label: "Wards and beds", hidden: !can("clinical.settings") || !me!.entitlements.features.HOSPITAL_CLINICAL }, { value: "attendance", label: "Attendance rules", hidden: !can("hospital.attendance.manage") || !me!.entitlements.features.HOSPITAL_ATTENDANCE },
     { value: "branding", label: "Branding", hidden: !org }, { value: "documents", label: "Documents", hidden: !org },
   ];
   const tab = params.get("tab") ?? tabs.find((t) => !t.hidden)?.value ?? "";
@@ -29,7 +31,7 @@ export function HospitalSettings() {
     <>
       <PageHeader title="Settings" actions={<>{can("hospital.attendance.manage") && <Link to="/hospital/geofence"><Button variant="secondary">Attendance areas</Button></Link>}{can("hospital.workflows.manage") && <Link to="/hospital/settings/procurement-approvals"><Button variant="secondary">Approval workflows</Button></Link>}</>} />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={tabs} />
-      {tab === "hospital" ? <One path="/settings" title="Hospital" fields={HOSPITAL} /> : tab === "departments" ? <Departments /> : tab === "attendance" ? <One path="/attendance/rules" title="Attendance rules" fields={RULES} />
+      {tab === "hospital" ? <One path="/settings" title="Hospital" fields={HOSPITAL} /> : tab === "departments" ? <Departments /> : tab === "branches" ? <BranchesTab /> : tab === "wards" ? <Wards /> : tab === "attendance" ? <One path="/attendance/rules" title="Attendance rules" fields={RULES} />
         : tab === "branding" ? (me!.entitlements.features.HOSPITAL_BRANDING ? <BrandingEditor root="/api/branding" name={me!.organisation?.name ?? ""} onSaved={reload} /> : <Alert tone="info" title="Branding is not in your plan">The hospital's owner can ask InventryPro to add it.</Alert>) : tab === "documents" ? <Settings embedded /> : null}
     </>
   );

@@ -342,7 +342,7 @@ function TemporaryPassword({ user, onClose }: { user: StaffRow; onClose: () => v
 
 // ------------------------------------------------------------------ branches
 
-function BranchesTab() {
+export function BranchesTab() {
   const { me } = useUserSession();
   const can = useCan();
   const branches = useBranches();
@@ -425,7 +425,8 @@ function BranchesTab() {
 
 function BranchForm({ branch, onClose }: { branch: BranchRow | null; onClose: () => void }) {
   const qc = useQueryClient();
-  const { reload } = useUserSession();
+  const { me, reload } = useUserSession();
+  const hospital = me?.product === "HOSPITAL";
   const toast = useToast();
   const [f, setF] = useState({
     code: branch?.code ?? "", name: branch?.name ?? "", addressLine: branch?.addressLine ?? "", city: branch?.city ?? "", state: branch?.state ?? "",
@@ -450,7 +451,7 @@ function BranchForm({ branch, onClose }: { branch: BranchRow | null; onClose: ()
       <div className="space-y-4">
         {save.isError && <Alert tone="error">{errorMessage(save.error)}</Alert>}
         <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-          <Input label="Branch name" value={f.name} onChange={set("name")} placeholder="e.g. Lekki Shop" autoFocus />
+          <Input label="Branch name" value={f.name} onChange={set("name")} placeholder={hospital ? "e.g. Lekki Clinic" : "e.g. Lekki Shop"} autoFocus />
           <Input label="Short code" value={f.code} onChange={set("code")} placeholder="LEKKI" hint="On documents. Capitals, digits, hyphens." />
         </div>
         <Input label="Address" value={f.addressLine} onChange={set("addressLine")} />
@@ -461,9 +462,9 @@ function BranchForm({ branch, onClose }: { branch: BranchRow | null; onClose: ()
           <Input label="Email" type="email" value={f.email} onChange={set("email")} />
         </div>
         <Select label="Status" value={f.status} onChange={set("status")} disabled={branch?.headOffice}
-          hint={branch?.headOffice ? "The head office always stays active." : "Only active branches can sell and receive stock. Closing a branch needs its stock moved out first."}>
-          <option value="ACTIVE">Active: trading</option>
-          <option value="RESERVED">Not trading yet</option>
+          hint={branch?.headOffice ? "The head office always stays active." : `Only active branches can ${hospital ? "see patients" : "sell"} and receive stock. Closing a branch needs its stock moved out first.`}>
+          <option value="ACTIVE">{hospital ? "Open" : "Active: trading"}</option>
+          <option value="RESERVED">{hospital ? "Not open yet" : "Not trading yet"}</option>
           <option value="INACTIVE">Closed</option>
         </Select>
       </div>

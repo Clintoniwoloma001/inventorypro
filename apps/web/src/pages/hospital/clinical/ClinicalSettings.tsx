@@ -6,7 +6,7 @@ import { Alert, Badge, Button, Card, Dialog, Field, Input, PageHeader, Spinner }
 import { ApiError, errorMessage } from "../../../lib/api";
 import { date, money } from "../../../lib/format";
 import { bodyFrom, departmentOptions, Fields, FormDialog, ItemPicker, List, query, sentence, Status, useDepartments, useH, useHospitalTime, useSave, useStockOptions, valuesFrom, type F } from "../kit";
-import { PersonPicker, type Ward } from "./shared";
+import { bedLabels, PersonPicker, type Ward } from "./shared";
 import type { Medicine } from "./prescribe";
 
 const ON: F = { name: "status", label: "Status", type: "select", required: true, options: [["ACTIVE", "In use"], ["INACTIVE", "Not in use"]] };
@@ -19,24 +19,26 @@ export function ClinicalSettings() {
   return (
     <>
       <PageHeader title="Clinical settings" />
-      <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "wards", label: "Wards and theatre", hidden: !settings }, { value: "rules", label: "Rules", hidden: !settings }, { value: "medicines", label: "Medicines", hidden: !settings }, { value: "safety", label: "Safety rules", hidden: !settings }, { value: "vitals", label: "Vitals", hidden: !settings }, { value: "notes", label: "Note templates", hidden: !settings }, { value: "tests", label: "Laboratory tests", hidden: !settings }, { value: "operations", label: "Usual items", hidden: !settings }, { value: "access", label: "Emergency access", hidden: !can("clinical.access_review") }]} />
+      <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "wards", label: "Wards and beds", hidden: !settings }, { value: "rules", label: "Rules", hidden: !settings }, { value: "medicines", label: "Medicines", hidden: !settings }, { value: "safety", label: "Safety rules", hidden: !settings }, { value: "vitals", label: "Vitals", hidden: !settings }, { value: "notes", label: "Note templates", hidden: !settings }, { value: "tests", label: "Laboratory tests", hidden: !settings }, { value: "operations", label: "Usual items", hidden: !settings }, { value: "access", label: "Emergency access", hidden: !can("clinical.access_review") }]} />
       {{ wards: <Wards />, rules: <Rules />, medicines: <Medicines />, safety: <Safety />, vitals: <Vitals />, notes: <Templates />, tests: <LabTests />, operations: <Usual />, access: <Access /> }[tab]}
     </>
   );
 }
 
 const KINDS: Record<string, string> = { WARD: "Ward", ICU: "Intensive care", MATERNITY: "Maternity", EMERGENCY: "Emergency", THEATRE: "Theatre" };
-function Wards() {
+export function Wards() {
   const q = useH<Ward[]>("/clinical/wards");
   const departments = useDepartments(), stores = useStockOptions();
   const [edit, setEdit] = useState<Ward | "new" | null>(null);
   const [staff, setStaff] = useState<Ward | null>(null);
   const e = edit === "new" ? null : edit;
-  const fields: F[] = [{ name: "name", label: "Name", required: true }, { name: "kind", label: "Kind", type: "select", required: true, options: Object.entries(KINDS) }, { name: "departmentId", label: "Department", type: "select", options: departmentOptions(departments.data), hint: "Its nurses see this ward's patients." }, { name: "warehouseId", label: "Ward store", type: "select", options: (stores.data?.stores ?? []).map((s) => [s.id, s.name]), hint: "Gauze, gloves and ward medicines." }, { name: "beds", label: "Beds", wide: true, hint: "Separate with commas, for example A1, A2, A3." }, ON];
+  const fields: F[] = [{ name: "name", label: "Name", required: true }, { name: "kind", label: "Kind", type: "select", required: true, options: Object.entries(KINDS) }, { name: "departmentId", label: "Department", type: "select", options: departmentOptions(departments.data), hint: "Its nurses see this ward's patients." }, { name: "warehouseId", label: "Ward store", type: "select", options: (stores.data?.stores ?? []).map((s) => [s.id, s.name]), hint: "Gauze, gloves and ward medicines. The ward belongs to this store's branch." }, { name: "count", label: "Number of beds", type: "number", min: 0, max: 200 }, { name: "beds", label: "Bed names", wide: true, hint: "Leave empty to have them named Bed 1, Bed 2 and so on. Or write your own with commas between, for example A1, A2, A3." }, ON];
+  const labels = (e?.beds ?? []).filter((b) => b.status === "ACTIVE").map((b) => b.label), taken = (e?.beds ?? []).filter((b) => b.admissionId).map((b) => b.label);
+  const total = (q.data ?? []).filter((w) => w.status === "ACTIVE").reduce((n, w) => n + w.beds.filter((b) => b.status === "ACTIVE").length, 0);
   return (
-    <Card title="Wards and theatre" actions={<Button size="sm" onClick={() => setEdit("new")}>Add</Button>}>
+    <Card title="Wards and beds" description={q.data && `${total} ${total === 1 ? "bed" : "beds"} in the hospital. Theatre is set up here too.`} actions={<Button size="sm" onClick={() => setEdit("new")}>Add a ward</Button>}>
       <List q={q} rows={q.data} empty="No wards yet" cols={[{ head: "Name", main: true, cell: (r) => r.name }, { head: "Kind", cell: (r) => KINDS[r.kind] }, { head: "Store", cell: (r) => r.storeName ?? <span className="text-danger">None</span> }, { head: "Beds", right: true, cell: (r) => r.beds.filter((b) => b.status === "ACTIVE").length }, { head: "Extra staff", right: true, cell: (r) => r.staff.length }, { head: "Status", cell: (r) => <Status value={r.status} /> }]} actions={(r) => <><Button size="sm" variant="secondary" onClick={() => setEdit(r)}>Change</Button><Button size="sm" variant="ghost" onClick={() => setStaff(r)}>Staff</Button></>} />
-      {edit && <FormDialog title={e ? e.name : "Add a ward"} fields={fields} initial={{ ...valuesFrom(fields, e, { kind: "WARD", status: "ACTIVE" }), beds: (e?.beds ?? []).filter((b) => b.status === "ACTIVE").map((b) => b.label).join(", ") }} say="Saved" onClose={() => setEdit(null)} send={(b) => ({ method: e ? "PUT" : "POST", path: `/clinical/wards${e ? `/${e.id}` : ""}`, body: { ...b, beds: String(b.beds ?? "").split(",").map((x) => x.trim()).filter(Boolean) } })} />}
+      {edit && <FormDialog title={e ? e.name : "Add a ward"} fields={fields} initial={{ ...valuesFrom(fields, e, { kind: "WARD", status: "ACTIVE" }), count: e ? String(labels.length) : "", beds: labels.join(", ") }} say="Saved" onClose={() => setEdit(null)} send={(b) => ({ method: e ? "PUT" : "POST", path: `/clinical/wards${e ? `/${e.id}` : ""}`, body: { ...b, count: undefined, beds: bedLabels(String(b.beds ?? ""), b.count === null || b.count === undefined || b.count === "" || Number(b.count) === (e ? labels.length : -1) ? null : Number(b.count), taken) } })} />}
       {staff && <WardStaff ward={(q.data ?? []).find((w) => w.id === staff.id) ?? staff} onClose={() => setStaff(null)} />}
     </Card>
   );
