@@ -8,6 +8,7 @@ import com.inventrypro.common.Clock;
 import com.inventrypro.common.Row;
 import com.inventrypro.documents.LetterheadImages;
 import com.inventrypro.files.StoredFileService;
+import com.inventrypro.hospital.clinical.Clinic;
 import com.inventrypro.security.Principals;
 import com.inventrypro.tenancy.TenantDb;
 import java.nio.charset.StandardCharsets;
@@ -18,7 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Files attached to staff, suppliers, requisitions, leave and expense requests. Who may open one follows the record it is on. */
+/** Files attached to staff, suppliers, requests, patients, test reports, stock reports and explanations. Who may open one follows the record it is on. */
 @Service
 @RequiredArgsConstructor
 public class AttachmentService {
@@ -29,6 +30,7 @@ public class AttachmentService {
     private final StoredFileService files;
     private final Staff staff;
     private final AuditService audit;
+    private final Clinic clinic;
 
     public record Download(byte[] bytes, String name, String contentType) {}
 
@@ -108,6 +110,34 @@ public class AttachmentService {
                 if (write && !open && !Principals.can("hospital.quotations.manage")) throw ApiException.rule("ALREADY_DECIDED", "This request has been decided, so its attachments are fixed.");
                 ok = own || ("REQUISITION".equals(type) ? Principals.can("hospital.quotations.manage") : Principals.can("hospital.expenses.pay"))
                         || (!write && (Principals.can("REQUISITION".equals(type) ? "hospital.procurement.view_all" : "expenses.view") || approver(type, id, user)));
+            }
+            // Clinical papers follow the chart: only those caring for the patient, and the opening is recorded.
+            case "PATIENT" -> {
+                clinic.chart(id);
+                ok = true;
+            }
+            case "ORDER" -> {
+                Row o = db.require("Order", "SELECT patient_id, kind FROM clinical_orders WHERE tenant_id = :tenantId AND id = :id", map("id", id));
+                ok = Principals.can("clinical.reports") && !"MEDICATION".equals(o.str("kind"));
+                if (!ok && !write) {
+                    clinic.chart(o.lng("patientId"));
+                    ok = true;
+                }
+            }
+            case "DAY_REPORT" -> {
+                Row r = db.require("Report", "SELECT status, warehouse_id FROM day_reports WHERE tenant_id = :tenantId AND id = :id", map("id", id));
+                if (write && !"DRAFT".equals(r.str("status"))) throw ApiException.rule("ALREADY_SUBMITTED", "This report has been submitted, so its attachments are fixed.");
+                ok = !write && Principals.can("accountability.review");
+                if (!ok && Principals.can("accountability.report")) {
+                    clinic.store(r.lng("warehouseId"));
+                    ok = true;
+                }
+            }
+            case "EXPLANATION" -> {
+                Row x = db.require("Explanation", "SELECT x.status, e.user_id FROM variance_explanations x JOIN employees e ON e.tenant_id = x.tenant_id AND e.id = x.employee_id WHERE x.tenant_id = :tenantId AND x.id = :id", map("id", id));
+                boolean own = user != null && Objects.equals(user, x.lng("userId"));
+                if (write && own && !"REQUESTED".equals(x.str("status"))) throw ApiException.rule("ALREADY_ANSWERED", "You have answered, so your evidence is fixed.");
+                ok = own || (!write && Principals.can("accountability.review"));
             }
             default -> throw ApiException.badRequest("DOCUMENT_TYPE", "Files cannot be attached to that.");
         }

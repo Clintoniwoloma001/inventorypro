@@ -53,6 +53,8 @@ public class ReportService {
 
     public record Report(String key, String title, List<Column> columns, List<? extends Map<String, Object>> rows, Map<String, Object> totals, Filter filter) {}
 
+    public record Section(String title, List<Column> columns, List<? extends Map<String, Object>> rows) {}
+
     public record File(byte[] bytes, String name, String contentType) {}
 
     private enum Kind {
@@ -106,7 +108,7 @@ public class ReportService {
         return new AttendanceInsights.Scope(f.from(), f.to(), f.branchId(), f.departmentId(), f.employeeId());
     }
 
-    private static List<Column> columns(String spec) {
+    public static List<Column> columns(String spec) {
         return Arrays.stream(spec.split(";")).map(s -> s.split(":")).map(a -> new Column(a[0], a[1], a.length > 2 ? a[2] : "text")).toList();
     }
 
@@ -494,6 +496,37 @@ public class ReportService {
     private byte[] pdf(Report r) {
         if (Kind.ATTENDANCE_SUMMARY.name().equals(r.key())) return attendancePdf(r);
         return documents.report(new Doc("OTHER", r.title(), day(r.filter().from()) + " to " + day(r.filter().to()) + about(r.filter()), null, List.of(table(r.columns(), r.rows(), r.totals())), r.columns().size() > 6 ? "LANDSCAPE" : "PORTRAIT")).bytes();
+    }
+
+    /** Several tables under one cover: a sheet each in Excel, a heading each in a PDF. */
+    @Transactional
+    public File book(String title, String about, LocalDate from, LocalDate to, List<Section> sections, String format) {
+        String when = day(from) + (from.equals(to) ? "" : " to " + day(to)), name = title.toLowerCase().replaceAll("[^a-z0-9]+", "-") + "-" + from + "-to-" + to;
+        File f = switch (format) {
+            case "xlsx" -> {
+                try (ReportWorkbook wb = new ReportWorkbook(zone(), this::text)) {
+                    for (int i = 0; i < sections.size(); i++) {
+                        Section s = sections.get(i);
+                        String tab = (i + 1) + " " + s.title();
+                        wb.sheet(tab.length() > 31 ? tab.substring(0, 31).trim() : tab, s.title(), about + ", " + when, s.columns(), s.rows(), Map.of());
+                    }
+                    yield new File(wb.bytes(), name + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                }
+            }
+            case "pdf" -> {
+                List<Doc.Block> b = new ArrayList<>();
+                for (int i = 0; i < sections.size(); i++) {
+                    Section s = sections.get(i);
+                    b.add(Doc.Block.of("heading").text((i + 1) + ". " + s.title()));
+                    b.add(table(s.columns(), s.rows().size() > 400 ? s.rows().subList(0, 400) : s.rows(), Map.of()));
+                    if (s.rows().size() > 400) b.add(Doc.Block.of("text").text("The first 400 of " + s.rows().size() + " lines. The Excel file holds them all."));
+                }
+                yield new File(documents.report(new Doc("OTHER", title, about + ", " + when, null, b, "LANDSCAPE")).bytes(), name + ".pdf", "application/pdf");
+            }
+            default -> throw ApiException.badRequest("FORMAT", "Choose PDF or Excel.");
+        };
+        audit.record("REPORT_EXPORTED", "REPORT", null, staff.actor() + " exported " + title + ", " + from + " to " + to + ", as " + format.toUpperCase());
+        return f;
     }
 
     private static String cut(String s) {
