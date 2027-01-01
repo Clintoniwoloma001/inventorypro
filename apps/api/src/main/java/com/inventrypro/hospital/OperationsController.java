@@ -167,7 +167,7 @@ public class OperationsController {
     @GetMapping("/patients/{id}")
     @Can({"hospital.patients.view", "hospital.dispensing.create"})
     Row patient(@PathVariable long id) {
-        return patients.get(id).with("current", dispensing.current(id));
+        return patients.view(id).with("current", dispensing.current(id));
     }
 
     @PostMapping("/patients")

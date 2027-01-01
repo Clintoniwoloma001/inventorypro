@@ -5,9 +5,10 @@ import { addDays, NumInput, SearchBox, Tabs, useCan, useDebounced, useToast } fr
 import { Alert, Badge, Button, Card, Dialog, Empty, Field, Input, PageHeader, Spinner, Toggle } from "../../../components/ui";
 import { ApiError, errorMessage } from "../../../lib/api";
 import { date } from "../../../lib/format";
+import { useUserSession } from "../../../lib/session";
 import { Combobox, DateRange, FormDialog, List, Pick, query, ReasonDialog, sentence, Status, useH, useHospitalTime, useSave, type F } from "../kit";
 import { BookDialog, useDoctors, useSetup, type Appointment, type Doctor } from "./booking";
-import { Trail } from "./shared";
+import { Chips, Trail } from "./shared";
 
 const WEEK: [number, string][] = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [7, "Sunday"]];
 
@@ -31,7 +32,9 @@ function Bookings() {
   const { today } = useHospitalTime();
   const [params] = useSearchParams();
   const start = params.get("date") ?? today;
-  const [f, setF] = useState({ from: start, to: start, doctorId: "", status: "", mine: false });
+  const can = useCan(), { me } = useUserSession();
+  const both = !!me?.employee && can("clinical.consult") && can("clinical.assign", "management.view", "appointments.manage");
+  const [f, setF] = useState({ from: start, to: start, doctorId: "", status: "", mine: both });
   const [q, setQ] = useState("");
   const term = useDebounced(q, 250);
   const doctors = useDoctors();
@@ -39,6 +42,8 @@ function Bookings() {
   const near: [string, string, string][] = [["Today", today, today], ["Tomorrow", addDays(today, 1), addDays(today, 1)], ["Next 7 days", today, addDays(today, 6)]];
   const rows = list.data ?? [], n = (...s: string[]) => rows.filter((r) => s.includes(r.status)).length;
   return (
+    <>
+    {both && <div className="mb-4"><Chips label="Whose" options={[["MINE", "My bookings"], ["ALL", "Whole hospital"]]} value={f.mine ? "MINE" : "ALL"} onChange={(v) => setF({ ...f, mine: v === "MINE", doctorId: "" })} /></div>}
     <Card>
       <div className="mb-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">{near.map(([l, a, b]) => <Button key={l} size="sm" variant={f.from === a && f.to === b ? "navy" : "secondary"} onClick={() => setF({ ...f, from: a, to: b })}>{l}</Button>)}<DateRange from={f.from} to={f.to} onChange={(from, to) => setF({ ...f, from, to })} /></div>
@@ -47,6 +52,7 @@ function Bookings() {
       </div>
       <Rows q={list} empty="No appointments on these dates" />
     </Card>
+    </>
   );
 }
 

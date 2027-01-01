@@ -58,6 +58,16 @@ public class GlobalExceptionHandler {
         return body(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE", "The file is larger than the allowed size.", Map.of(), Map.of());
     }
 
+    @ExceptionHandler({org.springframework.web.multipart.MultipartException.class, org.springframework.web.multipart.support.MissingServletRequestPartException.class})
+    ResponseEntity<ErrorBody> noFile(Exception e) {
+        return body(HttpStatus.BAD_REQUEST, "NO_FILE", "Choose a file to send.", Map.of(), Map.of());
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    ResponseEntity<ErrorBody> wrongKind(Exception e) {
+        return body(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_CONTENT", "This address does not accept that kind of content.", Map.of(), Map.of());
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     ResponseEntity<ErrorBody> noResource(NoResourceFoundException e) {
         return body(HttpStatus.NOT_FOUND, "NOT_FOUND", "That address does not exist.", Map.of(), Map.of());

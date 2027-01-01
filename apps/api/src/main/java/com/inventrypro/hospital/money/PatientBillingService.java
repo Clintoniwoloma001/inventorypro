@@ -63,11 +63,15 @@ public class PatientBillingService {
     public record PayForm(@NotNull @DecimalMin("0.01") BigDecimal amount, @NotNull @Pattern(regexp = "CASH|BANK_TRANSFER|CARD|CHEQUE") String method, Long moneyAccountId, @DecimalMin("0") BigDecimal tendered, @Size(max = 100) String reference) {}
 
     public record BillForm(@NotNull Long patientId, @NotEmpty @Size(max = 100) List<@Valid BillLine> lines, @DecimalMin("0") BigDecimal discount, @Size(max = 300) String discountReason, @Pattern(regexp = "PATIENT|HMO|COMPANY") String payer,
-                           @Size(max = 160) String payerName, @Size(max = 80) String authorisation, LocalDate dueOn, @Size(max = 500) String notes, @Valid PayForm payment) {}
+                           @Size(max = 160) String payerName, @Size(max = 80) String authorisation, LocalDate dueOn, @Size(max = 500) String notes, @Valid PayForm payment, Long hmoId) {
+        public BillForm(Long patientId, List<BillLine> lines, BigDecimal discount, String discountReason, String payer, String payerName, String authorisation, LocalDate dueOn, String notes, PayForm payment) {
+            this(patientId, lines, discount, discountReason, payer, payerName, authorisation, dueOn, notes, payment, null);
+        }
+    }
 
     /** Dispensing at the counter and charging for it, as one act. {@code prices} are by item; what is left out is at its usual price. */
     public record CheckoutForm(@NotNull @Valid DispensingService.PatientForm dispense, Map<Long, BigDecimal> prices, @Size(max = 50) List<@Valid BillLine> services, @DecimalMin("0") BigDecimal discount, @Size(max = 300) String discountReason,
-                               @Pattern(regexp = "PATIENT|HMO|COMPANY") String payer, @Size(max = 160) String payerName, @Size(max = 80) String authorisation, @Valid PayForm payment) {}
+                               @Pattern(regexp = "PATIENT|HMO|COMPANY") String payer, @Size(max = 160) String payerName, @Size(max = 80) String authorisation, @Valid PayForm payment, Long hmoId) {}
 
     public record PriceForm(@NotNull @Pattern(regexp = "CONSULTATION|LAB_TEST|IMAGING|PROCEDURE|BED|NURSING|OTHER") String kind, @NotBlank @Size(max = 180) String name, @NotNull @DecimalMin("0") BigDecimal price, Long labTestId, @Pattern(regexp = "ACTIVE|INACTIVE") String status) {}
 
@@ -133,14 +137,23 @@ public class PatientBillingService {
         Row patient = db.require("Patient", "SELECT id, patient_no, full_name, status FROM patients WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", f.patientId()));
         if ("DUPLICATE".equals(patient.str("status"))) throw ApiException.rule("DUPLICATE_RECORD", "This record was marked as a duplicate. Bill the patient's main record.");
         String payer = f.payer() == null ? "PATIENT" : f.payer();
-        if (!"PATIENT".equals(payer) && blank(f.payerName()) == null) throw ApiException.rule("PAYER_REQUIRED", "Enter the name of the HMO or company that will pay.");
+        Row cover = null;
+        Map<String, Row> agreed = new HashMap<>();
+        if (f.hmoId() != null) {
+            if (!"HMO".equals(payer)) throw ApiException.rule("PAYER_REQUIRED", "Choose HMO as the payer.");
+            cover = db.one("SELECT c.member_no, h.name FROM patient_covers c JOIN hmos h ON h.tenant_id = c.tenant_id AND h.id = c.hmo_id WHERE c.tenant_id = :tenantId AND c.patient_id = :p AND c.hmo_id = :h AND c.status = 'ACTIVE' AND h.status = 'ACTIVE' AND (c.valid_until IS NULL OR c.valid_until >= :d)", map("p", f.patientId(), "h", f.hmoId(), "d", settings.today()))
+                    .orElseThrow(() -> ApiException.rule("NO_COVER", "This patient has no cover in force with that HMO. Add it on the patient's record first."));
+            for (Row t : db.list("SELECT service_id, product_id, price, covered, needs_authorisation FROM hmo_tariffs WHERE tenant_id = :tenantId AND hmo_id = :h", map("h", f.hmoId()))) agreed.put(t.lng("serviceId") != null ? "S" + t.lng("serviceId") : "P" + t.lng("productId"), t);
+        }
+        String payerName = cover != null ? cover.str("name") : blank(f.payerName());
+        if (!"PATIENT".equals(payer) && payerName == null) throw ApiException.rule("PAYER_REQUIRED", "Enter the name of the HMO or company that will pay.");
         Map<String, Row> done = new HashMap<>();
         for (Row u : unbilled(f.patientId(), null, null)) done.put(u.str("sourceType") + u.lng("sourceId"), u);
         List<Ready> ready = new ArrayList<>();
         BigDecimal subtotal = Money.ZERO;
         boolean changed = false;
         for (BillLine l : f.lines()) {
-            Ready r = price(l, done);
+            Ready r = agreed(price(l, done), l, done, agreed, f.authorisation());
             changed |= l.unitPrice() != null && Money.of(l.unitPrice()).compareTo(r.list()) != 0;
             subtotal = subtotal.add(r.amount());
             ready.add(r);
@@ -155,7 +168,7 @@ public class PatientBillingService {
         String no = numbers.next(DocType.PATIENT_BILL);
         BigDecimal total = subtotal.subtract(discount);
         if (f.dueOn() != null && f.dueOn().isBefore(today)) throw ApiException.rule("DUE_DATE", "The date to pay by cannot be in the past.");
-        long id = db.insertDoc("patient_bills", map("bill_no", no, "patient_id", patient.lng("id"), "patient_no", patient.str("patientNo"), "patient_name", patient.str("fullName"), "branch_id", branch, "payer", payer, "payer_name", blank(f.payerName()),
+        long id = db.insertDoc("patient_bills", map("bill_no", no, "patient_id", patient.lng("id"), "patient_no", patient.str("patientNo"), "patient_name", patient.str("fullName"), "branch_id", branch, "payer", payer, "payer_name", payerName, "hmo_id", f.hmoId(), "member_no", cover == null ? null : cover.str("memberNo"),
                 "authorisation", blank(f.authorisation()), "subtotal", subtotal, "discount", discount, "discount_reason", discount.signum() == 0 ? null : f.discountReason().trim(), "total", total, "status", total.signum() == 0 ? "PAID" : "OPEN", "billed_on", today, "due_on", f.dueOn(),
                 "notes", blank(f.notes()), "created_by_name", staff.actor()));
         int n = 1;
@@ -211,6 +224,19 @@ public class PatientBillingService {
         return new Ready(l, description.length() > 200 ? description.substring(0, 200) : description, code, unit, list, price, Money.times(price, l.quantity()));
     }
 
+    /** The price agreed with the HMO in place of the usual one. Without an agreed price the usual one stands. */
+    private Ready agreed(Ready r, BillLine l, Map<String, Row> done, Map<String, Row> agreed, String authorisation) {
+        if (agreed.isEmpty()) return r;
+        Row u = l.sourceId() == null ? null : done.get(l.sourceType() + l.sourceId());
+        Long service = l.serviceId() != null ? l.serviceId() : u == null ? null : u.lng("serviceId");
+        Row t = l.productId() != null ? agreed.get("P" + l.productId()) : service == null ? null : agreed.get("S" + service);
+        if (t == null) return r;
+        if (!t.bool("covered")) throw ApiException.rule("NOT_COVERED", "The HMO does not cover " + r.description() + ". Put it on a separate bill for the patient.");
+        if (t.bool("needsAuthorisation") && blank(authorisation) == null) throw ApiException.rule("AUTHORISATION", "The HMO must authorise " + r.description() + ". Enter its authorisation code.");
+        BigDecimal list = Money.of(t.dec("price")), price = l.unitPrice() == null ? list : r.price();
+        return new Ready(l, r.description(), r.code(), r.unit(), list, price, Money.times(price, l.quantity()));
+    }
+
     /** Hands the items over and charges for them together: both happen or neither does. */
     @Transactional
     public Map<String, Object> checkout(CheckoutForm f) {
@@ -219,7 +245,7 @@ public class PatientBillingService {
         for (Row r : db.list("SELECT id, product_id, quantity FROM dispensing_lines WHERE tenant_id = :tenantId AND dispensing_id = :d ORDER BY line_no", map("d", given.id())))
             lines.add(new BillLine(r.lng("productId"), null, "DISPENSED", r.lng("id"), null, r.dec("quantity"), f.prices() == null ? null : f.prices().get(r.lng("productId"))));
         if (f.services() != null) lines.addAll(f.services());
-        DocRef bill = bill(new BillForm(f.dispense().patientId(), lines, f.discount(), f.discountReason(), f.payer(), f.payerName(), f.authorisation(), null, null, f.payment()));
+        DocRef bill = bill(new BillForm(f.dispense().patientId(), lines, f.discount(), f.discountReason(), f.payer(), f.payerName(), f.authorisation(), null, null, f.payment(), f.hmoId()));
         return map("id", bill.id(), "number", bill.number(), "dispensing", given);
     }
 
@@ -263,6 +289,7 @@ public class PatientBillingService {
         Row b = locked(id);
         if ("CANCELLED".equals(b.str("status"))) throw ApiException.rule("BILL_CANCELLED", "This bill was already cancelled.");
         if (b.dec("paid").signum() > 0) throw ApiException.rule("HAS_PAYMENTS", "Reverse the payments on this bill first.");
+        if (db.count("SELECT COUNT(*) FROM hmo_claim_bills WHERE tenant_id = :tenantId AND bill_id = :id AND active", map("id", id)) > 0) throw ApiException.rule("ON_A_CLAIM", "This bill is on an HMO claim. Cancel the claim first.");
         db.update("UPDATE patient_bills SET status = 'CANCELLED', cancelled_by_name = :w, cancelled_at = :now, cancel_reason = :r, updated_at = :now WHERE tenant_id = :tenantId AND id = :id", map("w", staff.actor(), "now", Clock.now(), "r", reason.trim(), "id", id));
         db.update("UPDATE patient_bill_lines SET active = FALSE WHERE tenant_id = :tenantId AND bill_id = :id", map("id", id));
         if (b.dec("subtotal").signum() > 0) posting.reverseSource("PATIENT_BILL", id, settings.today(), reason.trim());

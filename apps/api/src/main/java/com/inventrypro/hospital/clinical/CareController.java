@@ -50,7 +50,7 @@ public class CareController {
 
     /** Names only, for choosing a doctor, a nurse or a colleague. {@code can} keeps those whose role has that permission. */
     @GetMapping("/people")
-    @Can({"clinical.queue", "clinical.theatre", "clinical.nursing", "hospital.dispensing.create", "clinical.settings", "accountability.review", "accountability.override", "accountability.settings"})
+    @Can("hospital.attendance.self")
     List<Row> people(@RequestParam(required = false) @Pattern(regexp = "[a-z._]{3,40}") String can) {
         return insights.people(can);
     }

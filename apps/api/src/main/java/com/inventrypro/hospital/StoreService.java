@@ -173,10 +173,9 @@ public class StoreService {
                 : "in".equals(filter) ? " AND " + qty + " > 0" : "");
         PageResult r = db.page("""
                 p.id, p.sku, p.barcode, p.name, p.description, p.brand, p.category_id, c.name AS category_name, c.supply_type, p.base_unit_id AS unit_id, u.code AS unit_code, u.allows_fraction,
-                p.purchase_price AS unit_cost, p.selling_price, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, p.track_batch,\s""" + qty + " AS quantity, COALESCE((SELECT SUM(b.total_value) " + held + "), 0) AS value,"
-                + " (SELECT MIN(x.expiry_date) FROM (" + BATCHES + ") h JOIN product_batches x ON x.tenant_id = p.tenant_id AND x.product_id = h.product_id AND x.batch_no = h.batch_no"
-                + " WHERE h.product_id = p.id AND (CAST(:w AS bigint) IS NULL OR h.warehouse_id = :w)) AS next_expiry", where, "p.name, p.id",
+                p.purchase_price AS unit_cost, p.selling_price, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, p.track_batch,\s""" + qty + " AS quantity, COALESCE((SELECT SUM(b.total_value) " + held + "), 0) AS value", where, "p.name, p.id",
                 BranchScope.params(map("like", like, "q", q == null ? null : q.trim(), "cat", categoryId, "st", supplyType == null || supplyType.isBlank() ? null : supplyType, "w", warehouseId)), page, size);
+        ledger.expiry(r.items(), "id", warehouseId == null ? null : List.of(warehouseId), settings.today());
         if (!Principals.can("products.view_cost")) r.items().forEach(i -> {
             i.remove("value");
             i.remove("unitCost");
@@ -187,13 +186,25 @@ public class StoreService {
     /** Batches in stock, first to expire first. */
     @Transactional(readOnly = true)
     public List<Row> batches(Long productId, Long warehouseId, Integer withinDays) {
-        return db.list("SELECT h.product_id, p.name AS product_name, p.sku, un.code AS unit_code, h.warehouse_id, w.name AS warehouse_name, h.batch_no, h.quantity, x.expiry_date FROM (" + BATCHES + """
+        return db.list("SELECT h.product_id, p.name AS product_name, p.sku, un.code AS unit_code, h.warehouse_id, w.name AS warehouse_name, h.batch_no, h.quantity, x.expiry_date, x.expiry_date - CAST(:today AS date) AS days_left, c.supply_type FROM (" + BATCHES + """
                 ) h JOIN products p ON p.tenant_id = :tenantId AND p.id = h.product_id JOIN units un ON un.tenant_id = p.tenant_id AND un.id = p.base_unit_id
-                  JOIN warehouses w ON w.tenant_id = p.tenant_id AND w.id = h.warehouse_id
+                  JOIN warehouses w ON w.tenant_id = p.tenant_id AND w.id = h.warehouse_id LEFT JOIN product_categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
                   LEFT JOIN product_batches x ON x.tenant_id = p.tenant_id AND x.product_id = h.product_id AND x.batch_no = h.batch_no
                  WHERE (CAST(:p AS bigint) IS NULL OR h.product_id = :p) AND (CAST(:w AS bigint) IS NULL OR h.warehouse_id = :w) AND (CAST(:until AS date) IS NULL OR x.expiry_date <= :until)"""
                 + BranchScope.clause("w.branch_id") + " ORDER BY x.expiry_date NULLS LAST, p.name, h.batch_no LIMIT 1000",
-                BranchScope.params(map("p", productId, "w", warehouseId, "until", withinDays == null ? null : settings.today().plusDays(withinDays))));
+                BranchScope.params(map("p", productId, "w", warehouseId, "today", settings.today(), "until", withinDays == null ? null : settings.today().plusDays(withinDays))));
+    }
+
+    /** Adds the expiry of what these stores hold to each row. See {@link StockLedger#expiry}. */
+    public void expiry(List<Row> rows, String productKey, List<Long> stores) {
+        ledger.expiry(rows, productKey, stores, settings.today());
+    }
+
+    /** What a store holds of an item that may still be given out: expired batches are left out. */
+    public BigDecimal usable(long product, long store) {
+        Row r = new Row().with("productId", product);
+        expiry(List.of(r), "productId", List.of(store));
+        return db.decimal("SELECT COALESCE(SUM(quantity), 0) FROM stock_balances WHERE tenant_id = :tenantId AND product_id = :p AND warehouse_id = :s", map("p", product, "s", store)).subtract(r.dec("expiredQuantity")).max(BigDecimal.ZERO);
     }
 
     // ------------------------------------------------------------------ posting

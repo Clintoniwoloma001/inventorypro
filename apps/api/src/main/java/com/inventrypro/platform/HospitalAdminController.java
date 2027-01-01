@@ -69,7 +69,7 @@ public class HospitalAdminController {
 
     record UserStatus(boolean active, @NotBlank @Size(min = 3, max = 255) String reason) {}
 
-    record DemoForm(@NotBlank @Size(max = 200) String password) {}
+    record DemoForm(@NotBlank @Size(max = 200) String password, boolean inParts) {}
 
     record DemoRequestStatus(@NotBlank @Pattern(regexp = "NEW|CONTACTED|CLOSED") String status) {}
 
@@ -110,6 +110,29 @@ public class HospitalAdminController {
     @ResponseStatus(HttpStatus.CREATED)
     Id addUser(@PathVariable long id, @Valid @RequestBody HospitalAdminService.NewUser f) {
         return new Id(hospitals.addUser(id, f));
+    }
+
+    record PasswordReset(@Size(max = 200) String password, @NotBlank @Size(min = 3, max = 255) String reason) {}
+
+    @GetMapping("/tenants/{id}/access-options")
+    Map<String, Object> accessOptions(@PathVariable long id) {
+        return hospitals.accessOptions(id);
+    }
+
+    @PostMapping("/tenants/{id}/staff")
+    @ResponseStatus(HttpStatus.CREATED)
+    Id addStaff(@PathVariable long id, @Valid @RequestBody HospitalAdminService.StaffAccount f) {
+        return new Id(hospitals.addStaff(id, f));
+    }
+
+    @PutMapping("/tenants/{id}/staff/{user}")
+    void editStaff(@PathVariable long id, @PathVariable long user, @Valid @RequestBody HospitalAdminService.AccessForm f) {
+        hospitals.editStaff(id, user, f);
+    }
+
+    @PostMapping("/tenants/{id}/users/{user}/password")
+    void password(@PathVariable long id, @PathVariable long user, @Valid @RequestBody PasswordReset f) {
+        hospitals.resetPassword(id, user, f.password(), f.reason());
     }
 
     @PostMapping("/tenants/{id}/users/{user}/invite")
@@ -277,10 +300,10 @@ public class HospitalAdminController {
         return demo.view();
     }
 
-    /** Creates the sample hospital, or puts it back to its starting state. The password is chosen here and never stored in clear. */
+    /** Creates the sample hospital, or puts it back to its starting state. With {@code inParts} the caller adds the rest through /clinic, in shorter requests. */
     @PostMapping("/demo-hospital")
     Map<String, Object> resetDemo(@Valid @RequestBody DemoForm f) {
-        return demo.reset(f.password());
+        return demo.reset(f.password(), f.inParts());
     }
 
     /** Adds patients, wards, laboratory, bookings and end-of-day reports to the demo hospital that is already there. */

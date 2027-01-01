@@ -32,6 +32,7 @@ public class PatientService {
     private final Numbers numbers;
     private final AuditService audit;
     private final Staff staff;
+    private final Clinic clinic;
 
     /** {@code confirmNew} is set after the person has seen that somebody very similar is already registered. */
     public record PatientForm(@Size(max = 40) @Pattern(regexp = "[A-Za-z0-9 ./_-]*", message = "Use letters, digits and - / . _ only") String patientNo,
@@ -46,7 +47,7 @@ public class PatientService {
     }
 
     /** Where the patient is now, and how they came: the filters of the directory. */
-    public record Find(String q, String category, Long departmentId, LocalDate from, LocalDate to, String status, String appointment) {}
+    public record Find(String q, String category, Long departmentId, LocalDate from, LocalDate to, String status, String appointment, Boolean mine) {}
 
     @Transactional(readOnly = true)
     public PageResult list(Find f, int page, int size) {
@@ -55,19 +56,41 @@ public class PatientService {
                 p.id, p.patient_no, p.full_name, p.sex, p.date_of_birth, p.phone, p.allergies, p.status, p.registered_on, p.merged_into_id,
                 (SELECT MAX(d.dispensed_on) FROM dispensings d WHERE d.tenant_id = p.tenant_id AND d.patient_id = p.id AND d.kind = 'PATIENT') AS last_dispensed_on,
                 (SELECT MAX(e.arrived_at) FROM encounters e WHERE e.tenant_id = p.tenant_id AND e.patient_id = p.id AND e.status <> 'CANCELLED') AS last_visit_at,
-                (SELECT MIN(a.starts_at) FROM appointments a WHERE a.tenant_id = p.tenant_id AND a.patient_id = p.id AND a.status IN ('PENDING','CONFIRMED') AND a.appointment_date >= :today) AS next_appointment_at,""" + Clinic.NOW_COLUMNS,
+                (SELECT MIN(a.starts_at) FROM appointments a WHERE a.tenant_id = p.tenant_id AND a.patient_id = p.id AND a.status IN ('PENDING','CONFIRMED') AND a.appointment_date >= :today) AS next_appointment_at,
+                (SELECT STRING_AGG(e.full_name, ', ' ORDER BY e.full_name) FROM patient_assignments x JOIN employees e ON e.tenant_id = x.tenant_id AND e.id = x.employee_id WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.ended_at IS NULL) AS given_to,""" + Clinic.NOW_COLUMNS,
                 "FROM patients p" + Clinic.NOW + """
                  \nWHERE p.tenant_id = :tenantId AND (CAST(:like AS text) IS NULL OR p.full_name ILIKE :like OR p.patient_no ILIKE :like OR p.phone ILIKE :like
                         OR EXISTS (SELECT 1 FROM patient_identifiers i WHERE i.tenant_id = p.tenant_id AND i.patient_id = p.id AND lower(i.value) = lower(:exact)))
                    AND (CAST(:status AS text) IS NULL OR p.status = :status) AND (CAST(:from AS date) IS NULL OR p.registered_on >= :from) AND (CAST(:to AS date) IS NULL OR p.registered_on <= :to)
                    AND (CAST(:dep AS bigint) IS NULL OR enc.department_id = :dep OR wd.department_id = :dep)
                    AND (CAST(:appt AS text) IS NULL OR EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = p.tenant_id AND a.patient_id = p.id AND a.status = :appt))
-                   AND (CAST(:cat AS text) IS NULL OR (:cat = 'REFERRED' AND COALESCE(adm.referred_from, enc.referred_from) IS NOT NULL) OR (:cat = 'HERE' AND (adm.id IS NOT NULL OR enc.id IS NOT NULL)) OR """ + Clinic.CATEGORY + " = :cat)",
-                "p.full_name, p.id", map("like", like, "exact", f.q() == null ? "" : f.q().trim(), "status", blank(f.status()), "from", f.from(), "to", f.to(), "dep", f.departmentId(), "appt", blank(f.appointment()), "cat", blank(f.category()), "today", staff.today()), page, size);
+                   AND (CAST(:cat AS text) IS NULL OR (:cat = 'REFERRED' AND COALESCE(adm.referred_from, enc.referred_from) IS NOT NULL) OR (:cat = 'HERE' AND (adm.id IS NOT NULL OR enc.id IS NOT NULL)) OR """ + Clinic.CATEGORY + " = :cat)" + scope(f),
+                "p.full_name, p.id", clinic.reader(map("digits", digits(f.q()), "like", like, "exact", f.q() == null ? "" : f.q().trim(), "status", blank(f.status()), "from", f.from(), "to", f.to(), "dep", f.departmentId(), "appt", blank(f.appointment()), "cat", blank(f.category()), "today", staff.today())), page, size);
+    }
+
+    /**
+     * Doctors and nurses see their own patients. Somebody else's is found only by the whole number or phone, as when the patient is
+     * standing there, and its chart still opens only for an assigned or emergency reason.
+     */
+    private String scope(Find f) {
+        String own = "";
+        if (Boolean.TRUE.equals(f.mine())) own = " AND " + Clinic.BASIS + " IN ('ASSIGNED','THEIR_PATIENT','APPOINTMENT','REGISTERED','WARD','THEATRE')";
+        else if (clinic.limited()) own = " AND (" + Clinic.BASIS + " IS NOT NULL OR lower(p.patient_no) = lower(:exact) OR (CAST(:digits AS text) IS NOT NULL AND regexp_replace(p.phone, '[^0-9]', '', 'g') = :digits))";
+        return own;
+    }
+
+    private void open(long id) {
+        if (clinic.limited() && clinic.basis(id) == null) clinic.chart(id);
     }
 
     private static String blank(String s) {
         return s == null || s.isBlank() ? null : s;
+    }
+
+    @Transactional
+    public Row view(long id) {
+        open(id);
+        return get(id);
     }
 
     @Transactional(readOnly = true)
@@ -80,6 +103,7 @@ public class PatientService {
 
     @Transactional
     public Row save(Long id, PatientForm f) {
+        if (id != null) open(id);
         String name = f.fullName().trim().replaceAll("\\s+", " ");
         if (id == null && !f.confirmNew()) {
             // A second record for the same person would let the same drug be collected twice without any warning.

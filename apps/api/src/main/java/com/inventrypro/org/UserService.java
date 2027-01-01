@@ -71,12 +71,13 @@ public class UserService {
                   FROM users u WHERE u.tenant_id = :tenantId ORDER BY u.is_owner DESC, u.full_name""");
         AuthPrincipal me = Principals.require();
         // Managers limited to some branches see only the staff of those branches.
-        if (!me.allBranches()) out.removeIf(u -> u.bool("allBranches") || u.bool("owner"));
+        boolean every = everyBranch();
+        if (!every) out.removeIf(u -> u.bool("allBranches") || u.bool("owner"));
         for (Row u : out) {
             u.put("roles", db.list("SELECT r.id, r.name FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id WHERE ur.tenant_id = :tenantId AND ur.user_id = :u", map("u", u.lng("id"))));
             u.put("branchIds", db.list("SELECT branch_id FROM user_branches WHERE tenant_id = :tenantId AND user_id = :u", map("u", u.lng("id"))).stream().map(r -> r.lng("branchId")).toList());
         }
-        if (!me.allBranches()) out.removeIf(u -> !me.branchIds().containsAll((java.util.Collection<?>) u.get("branchIds")));
+        if (!every) out.removeIf(u -> !me.branchIds().containsAll((java.util.Collection<?>) u.get("branchIds")));
         return out;
     }
 
@@ -127,7 +128,10 @@ public class UserService {
     public void setTemporaryPassword(long id, String password) {
         User u = require(id);
         requireManageable(u);
-        if (u.isOwner()) throw ApiException.forbidden("OWNER_ACCOUNT", "The owner changes their own password from their profile.");
+        // InventryPro may start an owner off. Once they have joined, only they choose their password, through a link sent to their email.
+        boolean starting = "INVITED".equals(u.getStatus()) && Principals.require().type() == AuthPrincipal.Type.SUPPORT;
+        if (u.isOwner() && !starting) throw ApiException.forbidden("OWNER_ACCOUNT", "The owner chooses their own password.");
+        if ("DISABLED".equals(u.getStatus())) throw ApiException.rule("ACCOUNT_STOPPED", "Restore this account's access first.");
         if (Objects.equals(u.getId(), Principals.userIdOrNull())) throw ApiException.rule("OWN_ACCOUNT", "Change your own password from your profile.");
         PasswordPolicy.check(password, u.getEmail());
         u.setPasswordHash(encoder.encode(password));
@@ -140,10 +144,32 @@ public class UserService {
         audit.record("PASSWORD_RESET_BY_MANAGER", "USER", id, "Set a temporary password for " + u.getFullName(), u.getDefaultBranchId(), null);
     }
 
+    /** Emails a link to choose a new password, for a member of staff or an owner who has lost theirs. */
+    @Transactional
+    public void sendPasswordLink(long id) {
+        User u = require(id);
+        requireManageable(u);
+        if ("DISABLED".equals(u.getStatus())) throw ApiException.rule("ACCOUNT_STOPPED", "Restore this account's access first.");
+        if ("INVITED".equals(u.getStatus())) {
+            invite(u);
+            return;
+        }
+        long tenant = TenantContext.require();
+        outbox.queue(tenant, u.getEmail(), "Choose a new password", "Choose a new password", Principals.current().map(AuthPrincipal::name).orElse("Your administrator") + " sent you this link to choose a new password. It works for 24 hours. Your current password keeps working until you use it.",
+                "Choose a new password", "/reset-password?token=" + auth.issueToken(tenant, u.getId(), "PASSWORD_RESET", Duration.ofHours(24)));
+        audit.record("PASSWORD_LINK_SENT", "USER", id, "Sent " + u.getFullName() + " a link to choose a new password");
+    }
+
+    /** A hospital's owner and administrators look after the staff of every site, wherever they themselves work. */
+    private static boolean everyBranch() {
+        AuthPrincipal me = Principals.require();
+        return me.allBranches() || (me.hospital() && me.can("users.manage"));
+    }
+
     /** People limited to some branches can only manage staff who work entirely within those branches. */
     private void requireManageable(User u) {
         AuthPrincipal me = Principals.require();
-        if (me.allBranches()) return;
+        if (everyBranch()) return;
         Set<Long> theirs = new java.util.HashSet<>(db.list("SELECT branch_id FROM user_branches WHERE tenant_id = :tenantId AND user_id = :u", map("u", u.getId()))
                 .stream().map(r -> r.lng("branchId")).toList());
         if (u.isOwner() || u.isAllBranches() || !me.branchIds().containsAll(theirs)) {
@@ -192,10 +218,11 @@ public class UserService {
         if (!allBranches && chosen.isEmpty()) throw ApiException.rule("BRANCH_REQUIRED", "Choose at least one branch for this user.");
         if (!allBranches) {
             for (Long b : chosen) {
-                Principals.requireBranch(b);
+                if (!everyBranch()) Principals.requireBranch(b);
+                db.require("Branch", "SELECT id FROM branches WHERE tenant_id = :tenantId AND id = :id", map("id", b));
                 db.insert("user_branches", map("user_id", u.getId(), "branch_id", b));
             }
-        } else if (!Principals.require().allBranches()) {
+        } else if (!everyBranch()) {
             throw ApiException.forbidden("NOT_PERMITTED", "You cannot give access to branches you cannot see.");
         }
         u.setAllBranches(allBranches);

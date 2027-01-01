@@ -18,6 +18,9 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 | Appointments and public booking links | `hospital/booking/` | `/hospital/appointments`, public booking pages |
 | End-of-day stock accountability | `hospital/clinical/` | `/hospital/accountability` |
 | Patient bills, receipts, service prices, scan and charge | `hospital/money/` | `/hospital/bills`, `/dispensing/new` |
+| Payroll, loans, assets, documents, tasks, owner dashboard | `hospital/management/` | `/hospital/payroll`, `/assets`, `/library`, `/tasks`, `/dashboard` |
+| Blood bank, immunisation, kitchen, HMO prices and claims | `hospital/care/` | `/hospital/blood`, `/immunisation`, `/kitchen`, `/hmo` |
+| Results and receipts sent to patients | `hospital/messages/` | `/hospital/send`, public `/document/...` |
 | Patients and history from another system | `hospital/transfer/` | `/hospital/patients/import`, "Before" on a chart |
 | Barcode labels for stores and departments | `documents`, `pages/hospital/Labels.tsx` | `/hospital/inventory` |
 | Accounting (the Business OS pages) | `accounting/` | `/hospital/accounting` |
@@ -25,7 +28,7 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 | Audit alerts | `audit/AuditAlerts` | notifications |
 | Branding | `branding/` | `/hospital/settings`, `/admin/branding` |
 | Super Admin | `platform/HospitalAdmin*`, `platform/DemoHospital` | `/admin/hospitals`, `/admin/hospitals/new`, `/admin/hospitals/areas`, `/admin/hospitals/demo` |
-| Tables | `database/migrations/V19__hospital_os.sql`, `V20__clinical_records.sql`, `V22__patient_billing_and_records_import.sql` | |
+| Tables | `database/migrations/V19__hospital_os.sql`, `V20__clinical_records.sql`, `V22__patient_billing_and_records_import.sql`, `V23__hospital_management.sql` | |
 
 ## Rules worth knowing
 
@@ -63,6 +66,20 @@ When a plan expires, data stays and exports keep working.
 
 **Reset** on the same page rebuilds it. All people and figures are invented, it is left out of revenue and growth, and no password is stored in the repository.
 
+## Who sees which patient
+
+- The owner, administrators, the front desk and the HMO officer see every patient's registration. Doctors and nurses see the patients assigned to them, booked with them, seen by them or on their ward (`CareTeamService`). The front desk, an administrator or the owner can assign or hand over a patient; the chart then opens with its whole history.
+- Nobody changes an entry somebody else wrote. Corrections are added beside the first version. Opening a chart is recorded, and the audit log cannot be edited.
+- An owner who is also a doctor has "The hospital" and "My day" on the dashboard, and "Mine" and "Everybody's" on patients, the queue and appointments.
+
+## Staff accounts
+
+The owner and administrators add staff with a sign-in email and a password they choose, or an emailed link with which the person sets their own, and can reset either later for any branch (**Team and branches**). The Super Admin can do the same from the hospital's page. A password given by somebody else must be changed at the first sign-in. An administrator cannot change the owner's.
+
+## Each hospital's data is its own
+
+Every query carries the signed-in person's own hospital, and foreign keys join on the hospital as well as the record, so one hospital's record cannot point to another's. `TenantSeparationTest` signs in to one hospital and tries every address of the API with another hospital's record numbers; a new endpoint is covered as soon as it exists.
+
 ## Emails and scheduled work
 
 Jobs run only while the API is up, and it sleeps after about 5 minutes without visitors. `vercel.json` in the repository root has four daily calls (07:02, 13:02, 18:02 and 21:02 Lagos time) that wake it; Vercel's free plan may run them up to an hour late. A report that is due is sent when the API next wakes, once per day. "Send now" works at any time.
@@ -74,18 +91,19 @@ Business OS has the daily report too, switched off until a business turns it on.
 Do this in order; the web app needs the new API.
 
 1. Take a database backup in Supabase.
-2. From this branch: `bash deploy/scripts/vercel-api-setup.sh --deploy`. The API applies V19 when it starts. No new environment variables are needed.
+2. From this branch: `bash deploy/scripts/vercel-api-setup.sh --deploy`. The API applies new migrations (V20, V22 and V23 for the clinical and management release) when it starts. No new environment variables are needed.
 3. Check `https://inventoryproone-api.vercel.app/api/public/info` and sign in to an existing business.
 4. Merge the branch into `main` and push; Vercel builds the web app.
 5. Check `/`, `/app`, `/hospital`, `/hospital/login` and `/admin`, then create the demo hospital.
 
-**Going back:** redeploy the previous API and web versions in Vercel. V19 only adds, and the previous API was tried against a database upgraded to V19 and worked. Leave V19 in place.
+**Going back:** redeploy the previous API and web versions in Vercel. the migrations only add. Leave them in place.
 
-**Do not deploy an API preview** with the production settings: it would connect to the live database and run V19 on it.
+**Do not deploy an API preview** with the production settings: it would connect to the live database and run the new migrations on it.
 
 ## Known limits
 
-- No payroll, staff loans, asset register, document library, task boards, blood bank, immunisation schedule or kitchen. Maternity is recorded as ordinary visits. There is no HMO tariff or claim file: a bill can name the HMO and its authorisation.
+- Maternity is recorded as ordinary visits. HMO claims are sent as a printed list or file: no HMO is connected directly.
+- Payroll tax bands and pension rates must be checked with the hospital's accountant and confirmed before the first payroll can be approved. Vaccine schedules are entered by the hospital; none is built in.
 - Files attached to records in an older system are listed by name, not copied.
 - The currency is naira.
 - An email address belongs to one organisation, so an owner of two hospitals needs two addresses.

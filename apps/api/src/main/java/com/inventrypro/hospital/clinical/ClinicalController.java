@@ -38,6 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ClinicalController {
     private static final String KEY = "Idempotency-Key";
     private final VisitService visits;
+    private final CareTeamService careTeam;
     private final ChartService chart;
     private final MedicationService medicines;
     private final OrderService orders;
@@ -52,8 +53,26 @@ public class ClinicalController {
 
     @GetMapping("/board")
     @Can({"clinical.queue", "clinical.chart"})
-    Map<String, Object> board(@RequestParam(required = false) String category, @RequestParam(required = false) String q, @RequestParam(required = false) Long wardId, @RequestParam(required = false) Long departmentId, @RequestParam(required = false) Long clinicianId, @RequestParam(defaultValue = "false") boolean referred) {
-        return visits.board(category, q, wardId, departmentId, clinicianId, referred);
+    Map<String, Object> board(@RequestParam(required = false) String category, @RequestParam(required = false) String q, @RequestParam(required = false) Long wardId, @RequestParam(required = false) Long departmentId, @RequestParam(required = false) Long clinicianId, @RequestParam(defaultValue = "false") boolean referred, @RequestParam(defaultValue = "false") boolean mine) {
+        return visits.board(category, q, wardId, departmentId, clinicianId, referred, mine);
+    }
+
+    @GetMapping("/patients/{id}/team")
+    @Can({"clinical.assign", "clinical.chart", "hospital.patients.manage"})
+    Map<String, Object> team(@PathVariable long id) {
+        return careTeam.team(id);
+    }
+
+    @PostMapping("/patients/{id}/team")
+    @Can({"clinical.assign", "clinical.consult"})
+    Map<String, Object> assign(@PathVariable long id, @Valid @RequestBody CareTeamService.AssignForm f) {
+        return Map.of("id", careTeam.assign(id, f));
+    }
+
+    @PostMapping("/team/{id}/end")
+    @Can({"clinical.assign", "clinical.consult"})
+    void endAssignment(@PathVariable long id, @Valid @RequestBody Reason r) {
+        careTeam.end(id, r.reason());
     }
 
     @GetMapping("/desk")

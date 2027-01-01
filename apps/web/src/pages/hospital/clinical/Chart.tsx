@@ -1,7 +1,7 @@
 import { Activity, AlertTriangle, ArrowLeft, FlaskConical, Pill } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Tabs, useCan } from "../../../components/kit";
+import { ExpiryDate, Tabs, useCan } from "../../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Empty, Field, Input, Spinner } from "../../../components/ui";
 import { ApiError, errorMessage } from "../../../lib/api";
 import { date } from "../../../lib/format";
@@ -11,6 +11,9 @@ import { EmergencyAccess } from "./access";
 import { TrendLine } from "./charts";
 import { PrescribeDialog } from "./prescribe";
 import { VitalsDialog } from "./Queue";
+import { BloodRequest } from "../care/Blood";
+import { VaccineCard } from "../care/Immunisation";
+import { CareTeam } from "./CareTeam";
 import { Chips, Fold, NOTE_LABELS, NoteText, PatientBar, TapList, VisitRecord, visitTitle, VitalsLine, type Summary, type Vital } from "./shared";
 import { TraceDialog } from "./trace";
 import { BedPicker } from "./Visit";
@@ -18,7 +21,7 @@ import type { Ward } from "./shared";
 
 interface Event { kind: string; refId: number; at: string; title: string; detail: string | null; who: string | null; status: string }
 const KINDS: [string, string][] = [["VISIT", "Visits"], ["NOTE", "Notes"], ["DIAGNOSIS", "Diagnoses"], ["PRESCRIPTION", "Prescriptions"], ["DISPENSED", "Dispensed"], ["GIVEN", "Doses given"], ["VITALS", "Vitals"], ["LAB", "Laboratory"], ["IMAGING", "Scans"], ["PROCEDURE", "Procedures"], ["THEATRE", "Theatre"], ["ADMISSION", "Admissions"], ["DISCHARGE", "Discharges"], ["CARE_PLAN", "Care plans"], ["ALLERGY", "Allergies"], ["HISTORY", "History"], ["REFERRAL", "Referrals"], ["PREVIOUS", "From the previous system"], ["APPOINTMENT", "Appointments"], ["DOCUMENT", "Documents"], ["REGISTRATION", "Registration"]];
-type Open = "vitals" | "note" | "prescribe" | "tests" | "admit" | "discharge" | "allergy" | "history" | "plan" | "concern" | null;
+type Open = "vitals" | "note" | "prescribe" | "tests" | "admit" | "discharge" | "allergy" | "history" | "plan" | "concern" | "blood" | null;
 
 export function Chart() {
   const { id } = useParams();
@@ -43,18 +46,21 @@ export function Chart() {
         {care && <Button size="sm" variant="secondary" onClick={() => setOpen("vitals")}><Activity className="size-4" aria-hidden />Vitals</Button>}
         {care && <Button size="sm" variant="secondary" onClick={() => setOpen("note")}>Add a note</Button>}
         {can("clinical.consult") && <Button size="sm" variant="secondary" onClick={() => setOpen("tests")}><FlaskConical className="size-4" aria-hidden />Tests</Button>}
+        {can("clinical.prescribe") && <Button size="sm" variant="secondary" onClick={() => setOpen("blood")}>Blood</Button>}
         {can("clinical.prescribe") && <Button size="sm" onClick={() => setOpen("prescribe")}><Pill className="size-4" aria-hidden />Prescribe</Button>}
       </PatientBar>
       {p.escalations.map((e) => <div key={e.id} className="mb-4"><Alert tone={e.level === "CONCERN" ? "warning" : "error"} title={`${sentence(e.level)}, raised by ${e.raisedByName}, ${stamp(e.createdAt)}`}>{e.concern}{can("clinical.consult") && <> <button type="button" className="font-semibold underline" onClick={() => setAnswer(e.id)}>Answer</button></>}</Alert></div>)}
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: "now", label: "Now" }, { value: "visits", label: "Visits" }, { value: "time", label: "Everything by date" }, { value: "before", label: "Before", hidden: !before.data?.length }, { value: "vitals", label: "Vitals" }, { value: "plans", label: "Care plans" }, { value: "log", label: "Who opened this", hidden: !can("clinical.access_review") }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "now", label: "Now" }, { value: "visits", label: "Visits" }, { value: "time", label: "Everything by date" }, { value: "before", label: "Before", hidden: !before.data?.length }, { value: "vitals", label: "Vitals" }, { value: "plans", label: "Care plans" }, { value: "vaccines", label: "Vaccines", hidden: !can("immunisation.give") }, { value: "log", label: "Who opened this", hidden: !can("clinical.access_review") }]} />
+      {tab === "vaccines" && <VaccineCard id={p.id} />}
       {tab === "now" && (
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Card title="Last visit" description={visits[0] && visitTitle(visits[0])}>{visits[0] ? <VisitRecord v={visits[0]} onNote={setNote} /> : <Empty title="No visit recorded yet" />}</Card>
           <div className="flex flex-col gap-6">
             <Card title="Latest vitals"><VitalsLine rows={p.vitals} />{p.vitals[0] && <p className="mt-2 text-xs text-slate">{stamp(p.vitals[0].takenAt)}, {p.vitals[0].recordedByName}</p>}</Card>
             <Card title="Problems">{p.diagnoses.length ? <ul className="flex flex-col gap-2 text-sm">{p.diagnoses.map((d) => <li key={d.id} className="flex flex-wrap items-center gap-2"><b className="text-navy">{d.title}</b><span className="text-slate">{[d.code, d.diagnosedOn && date(d.diagnosedOn)].filter(Boolean).join(", ")}</span><Badge tone={d.certainty === "CONFIRMED" ? "navy" : "slate"}>{sentence(d.certainty)}</Badge></li>)}</ul> : <p className="text-sm text-slate">None recorded.</p>}</Card>
-            <Card title="Medicines now">{p.taking.length ? <ul className="flex flex-col gap-2.5 text-sm">{p.taking.map((m) => <li key={m.id}><button type="button" className="text-left font-bold text-navy hover:underline" onClick={() => setTrace(m.id)}>{m.medicineName}</button><span className="block text-slate">{m.directions ?? `${Number(m.dose)} ${m.doseUnit}`} · until {date(m.stopDate)}</span></li>)}</ul> : <p className="text-sm text-slate">None prescribed here.</p>}
+            <Card title="Medicines now">{p.taking.length ? <ul className="flex flex-col gap-2.5 text-sm">{p.taking.map((m) => <li key={m.id}><button type="button" className="text-left font-bold text-navy hover:underline" onClick={() => setTrace(m.id)}>{m.medicineName}</button><span className="block text-slate">{m.directions ?? `${Number(m.dose)} ${m.doseUnit}`} · until {date(m.stopDate)}{m.suppliedExpiry && <span className="block text-xs"><ExpiryDate on={m.suppliedExpiry} /></span>}</span></li>)}</ul> : <p className="text-sm text-slate">None prescribed here.</p>}
               {p.holding.length > 0 && <div className="mt-4 border-t border-line pt-3"><p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate">Collected from the pharmacy</p><ul className="flex flex-col gap-1 text-sm">{p.holding.map((h) => <li key={h.productId}>{Number(h.quantity)} {h.unitCode} {h.productName}, next due {date(h.nextRefillDate)}</li>)}</ul></div>}</Card>
+            <CareTeam patientId={p.id} name={p.fullName} />
             {!!before.data?.length && <EarlierMedicines id={p.id} onMore={() => setTab("before")} />}
             <Card title="Allergies" actions={care && <Button size="sm" variant="secondary" onClick={() => setOpen("allergy")}>Add</Button>}>{p.allergyList.length ? <ul className="flex flex-col gap-2 text-sm">{p.allergyList.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-2"><AlertTriangle className="size-4 text-danger" aria-hidden /><b className="text-navy">{a.substance}</b><span className="text-slate">{[a.reaction, sentence(a.severity).toLowerCase()].filter(Boolean).join(", ")}</span>{care && <button type="button" className="text-xs font-semibold text-slate hover:underline" onClick={() => setSettle({ what: "allergy", id: a.id, name: a.substance })}>Change</button>}</li>)}</ul> : <p className="text-sm text-slate">{p.allergies || "Not asked yet."}</p>}</Card>
             <Card title="Known history" actions={care && <Button size="sm" variant="secondary" onClick={() => setOpen("history")}>Add</Button>}>{p.history.length ? <ul className="flex flex-col gap-2 text-sm">{p.history.map((h) => <li key={h.id}><span className="text-slate">{sentence(h.kind)}{h.since && `, since ${h.since}`}:</span> {h.details} {care && <button type="button" className="text-xs font-semibold text-slate hover:underline" onClick={() => setSettle({ what: "history", id: h.id, name: h.details })}>Change</button>}</li>)}</ul> : <p className="text-sm text-slate">None recorded.</p>}</Card>
@@ -74,6 +80,7 @@ export function Chart() {
       {tab === "log" && <AccessLog id={p.id} />}
 
       {open === "vitals" && <VitalsDialog patientId={p.id} name={p.fullName} onClose={close} />}
+      {open === "blood" && <BloodRequest patientId={p.id} name={p.fullName} onClose={close} />}
       {open === "prescribe" && <PrescribeDialog patientId={p.id} name={p.fullName} encounterId={p.encounterId} onClose={close} />}
       {open === "note" && <FormDialog title="Add a signed note" size="lg" fields={[{ name: "text", label: "Note", type: "textarea", required: true, wide: true }]} submit="Sign and save" say="Note signed" onClose={close} send={(b) => ({ path: "/clinical/notes", body: { patientId: p.id, encounterId: p.encounterId, kind: can("clinical.consult") ? "PROGRESS" : "NURSING", content: { note: b.text } } })} />}
       {open === "tests" && <TestsDialog patientId={p.id} visitId={p.encounterId} onClose={close} />}
@@ -115,7 +122,7 @@ function Timeline({ id, onNote, onTrace }: { id: number; onNote: (n: { id: numbe
 
 function Trends({ id, canFix }: { id: number; canFix: boolean }) {
   const { stamp, time } = useHospitalTime();
-  const q = useH<(Vital & { id: number; correctsId: number | null; correctionReason: string | null })[]>(`/clinical/patients/${id}/vitals`);
+  const q = useH<(Vital & { id: number; mine: boolean; correctsId: number | null; correctionReason: string | null })[]>(`/clinical/patients/${id}/vitals`);
   const [fix, setFix] = useState<(Vital & { id: number }) | null>(null);
   const types = useH<{ code: string; refLow: number | null; refHigh: number | null; refSource: string | null }[]>("/clinical/observation-types");
   if (q.isLoading) return <Spinner />;
@@ -124,7 +131,7 @@ function Trends({ id, canFix }: { id: number; canFix: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="grid gap-4 md:grid-cols-2">{codes.map((c) => { const of = rows.filter((r) => r.code === c).reverse(), t = types.data?.find((x) => x.code === c); return <Card key={c}><TrendLine name={of[0].label} unit={of[0].unit} low={t?.refLow} high={t?.refHigh} points={of.slice(-40).map((r) => ({ x: r.takenAt, label: `${date(r.takenAt)}, ${time(r.takenAt)}`, y: Number(r.value), flag: r.outOfRange }))} />{t?.refLow != null && <p className="mt-1 text-xs text-slate">Shaded: {Number(t.refLow)} to {Number(t.refHigh)}{t.refSource && `, ${t.refSource}`}</p>}</Card>; })}</div>
-      <Card title="Every reading"><List rows={rows} cols={[{ head: "When", main: true, cell: (r) => stamp(r.takenAt) }, { head: "What", cell: (r) => r.label }, { head: "Value", right: true, cell: (r) => <span className={r.outOfRange ? "font-bold text-danger" : ""}>{Number(r.value)} {r.unit}</span> }, { head: "Recorded by", cell: (r) => <>{r.recordedByName}{r.correctionReason && <span className="block text-xs text-slate">Corrected: {r.correctionReason}</span>}</> }]} empty="None" actions={canFix ? (r) => <Button size="sm" variant="ghost" onClick={() => setFix(r)}>Correct</Button> : undefined} /></Card>
+      <Card title="Every reading"><List rows={rows} cols={[{ head: "When", main: true, cell: (r) => stamp(r.takenAt) }, { head: "What", cell: (r) => r.label }, { head: "Value", right: true, cell: (r) => <span className={r.outOfRange ? "font-bold text-danger" : ""}>{Number(r.value)} {r.unit}</span> }, { head: "Recorded by", cell: (r) => <>{r.recordedByName}{r.correctionReason && <span className="block text-xs text-slate">Corrected: {r.correctionReason}</span>}</> }]} empty="None" actions={canFix ? (r) => r.mine && <Button size="sm" variant="ghost" onClick={() => setFix(r)}>Correct</Button> : undefined} /></Card>
       {fix && <FormDialog title={`Correct ${fix.label.toLowerCase()}`} intro={`Recorded as ${Number(fix.value)} ${fix.unit ?? ""}. The first value stays on the record.`} fields={[{ name: "value", label: "Right value", type: "number", required: true }, { name: "reason", label: "Why", required: true }]} say="Corrected" onClose={() => setFix(null)} send={() => ({ path: `/clinical/vitals/${fix.id}/correct` })} />}
     </div>
   );
@@ -151,7 +158,7 @@ function AccessLog({ id }: { id: number }) {
   return <Card title="Who opened this record"><List q={q} rows={q.data?.map((r, i) => ({ ...r, id: i }))} cols={[{ head: "Who", main: true, cell: (r) => r.userName }, { head: "When", cell: (r) => stamp(r.createdAt) }, { head: "Why allowed", cell: (r) => BASIS[r.basis] ?? sentence(r.basis) }]} empty="Nobody yet" /></Card>;
 }
 
-interface Version { versionNo: number; content: Record<string, string>; reason: string | null; authorName: string; createdAt: string }
+interface Version { versionNo: number; content: Record<string, string>; reason: string | null; authorName: string; createdAt: string; mine: boolean }
 export function NoteDialog({ id, title, onClose }: { id: number; title: string; onClose: () => void }) {
   const can = useCan();
   const { stamp } = useHospitalTime();
@@ -161,7 +168,7 @@ export function NoteDialog({ id, title, onClose }: { id: number; title: string; 
   const save = useSave<void, number>(() => ({ path: `/clinical/notes/${id}/amend`, body: { content: edit, reason: why } }), { say: "Correction signed", quiet: true, then: () => { setEdit(null); setWhy(""); } });
   const now = q.data?.[0];
   return (
-    <Dialog open onClose={onClose} size="lg" title={title} footer={edit ? <><Button variant="secondary" onClick={() => setEdit(null)}>Cancel</Button><Button loading={save.isPending} disabled={why.trim().length < 5} onClick={() => save.mutate()}>Sign the correction</Button></> : now && can("clinical.consult", "clinical.nursing") ? <Button variant="secondary" onClick={() => setEdit({ ...now.content })}>Correct this note</Button> : undefined}>
+    <Dialog open onClose={onClose} size="lg" title={title} footer={edit ? <><Button variant="secondary" onClick={() => setEdit(null)}>Cancel</Button><Button loading={save.isPending} disabled={why.trim().length < 5} onClick={() => save.mutate()}>Sign the correction</Button></> : now?.mine && can("clinical.consult", "clinical.nursing") ? <Button variant="secondary" onClick={() => setEdit({ ...now.content })}>Correct this note</Button> : undefined}>
       {q.isLoading ? <Spinner /> : q.error ? <Alert tone="error">{errorMessage(q.error)}</Alert> : edit ? (
         <div className="flex flex-col gap-4">{Object.entries(edit).map(([k, v]) => <Field key={k} label={NOTE_LABELS[k] ?? sentence(k)} htmlFor={`am-${k}`}><textarea id={`am-${k}`} rows={4} className="input" value={v} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>)}<Input label="Why is it being corrected?" value={why} hint="What was signed before stays readable." onChange={(e) => setWhy(e.target.value)} />{save.error && <Alert tone="error">{errorMessage(save.error)}</Alert>}</div>
       ) : q.data!.map((v, i) => <Fold key={v.versionNo} open={i === 0} title={i === 0 ? "In use now" : `Version ${v.versionNo}`} note={`${v.authorName}, ${stamp(v.createdAt)}${v.reason ? `. ${v.reason}` : ""}`}><NoteText content={v.content} /></Fold>)}

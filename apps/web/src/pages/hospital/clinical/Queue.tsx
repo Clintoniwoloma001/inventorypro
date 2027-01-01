@@ -5,6 +5,7 @@ import { NumInput, Tabs, useCan } from "../../../components/kit";
 import { Alert, Button, Card, Dialog, PageHeader } from "../../../components/ui";
 import { ApiError, errorMessage } from "../../../lib/api";
 import { query, useH, useSave } from "../kit";
+import { Give } from "./CareTeam";
 import { QueueList } from "./FrontDesk";
 import { Chips, PersonPicker, TRIAGE_CHOICES, who, type QueueRow } from "./shared";
 
@@ -16,6 +17,7 @@ export function Queue() {
   const [mine, setMine] = useState(can("clinical.consult"));
   const q = useH<QueueRow[]>(`/clinical/queue${query({ stage: stage === "ALL" ? "" : stage, mine: stage === "DOCTOR" && mine })}`, { every: 20_000, keep: true });
   const [taking, setTaking] = useState<QueueRow | null>(null);
+  const [giving, setGiving] = useState<QueueRow | null>(null);
   return (
     <>
       <PageHeader title="Waiting patients" />
@@ -23,11 +25,13 @@ export function Queue() {
       <Card actions={stage === "DOCTOR" && can("clinical.consult") && <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="size-4 accent-[var(--color-emerald)]" checked={mine} onChange={(e) => setMine(e.target.checked)} />Mine and unassigned</label>} title={stage === "VITALS" ? "For vitals" : stage === "DOCTOR" ? "For the doctor" : stage === "TESTS" ? "Waiting for results" : "Everybody here"}>
         <QueueList rows={q.data} loading={q.isLoading} error={q.error} open={(r) => (
           <>
+            {can("clinical.assign") && <Button size="sm" variant="ghost" onClick={() => setGiving(r)}>Give to</Button>}
             {can("clinical.nursing", "clinical.consult") && ["FRONT_DESK", "VITALS"].includes(r.stage) && <Button size="sm" variant={can("clinical.consult") ? "secondary" : "primary"} onClick={() => setTaking(r)}><Activity className="size-4" aria-hidden />Take vitals</Button>}
             {can("clinical.consult") && <Link to={`/hospital/clinical/visit/${r.id}`}><Button size="sm"><Stethoscope className="size-4" aria-hidden />{r.stage === "WITH_DOCTOR" ? "Continue" : "See patient"}</Button></Link>}
           </>
         )} />
       </Card>
+      {giving && <Give patientId={giving.patientId} name={giving.patientName} onClose={() => setGiving(null)} />}
       {taking && <VitalsDialog patientId={taking.patientId} name={taking.patientName} note={[who(taking), taking.complaint].filter(Boolean).join(" · ")} visit={taking} onClose={() => setTaking(null)} />}
     </>
   );

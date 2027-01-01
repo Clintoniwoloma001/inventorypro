@@ -92,16 +92,28 @@ public class ChartOfAccountsTemplate {
             acc("6240", "Bad Debts", "EXPENSE", "6000", null),
             acc("6290", "Miscellaneous Expenses", "EXPENSE", "6000", null));
 
-    public void install() {
+    /** What a hospital's payroll, staff loans and asset register post to. Business OS keeps the chart it always had. */
+    private static final Map<String, SystemAccount> HOSPITAL_KEYS = Map.of("1600", FIXED_ASSETS, "1690", ACCUMULATED_DEPRECIATION, "2400", PAYROLL_DEDUCTIONS, "6110", SALARIES, "6220", DEPRECIATION);
+    private static final List<Def> HOSPITAL = List.of(
+            acc("1250", "Staff Loans", "ASSET", "1000", STAFF_LOANS),
+            acc("2410", "Salaries Payable", "LIABILITY", "2000", SALARIES_PAYABLE),
+            acc("2420", "Pension Payable", "LIABILITY", "2000", PENSION_PAYABLE),
+            full("4910", "Gain or Loss on Disposed Assets", "REVENUE", "CREDIT", "4000", ASSET_DISPOSALS, "INVESTING"),
+            acc("6115", "Employer Pension", "EXPENSE", "6000", EMPLOYER_PENSION));
+
+    public void install(boolean hospital) {
         Map<String, Long> ids = new HashMap<>();
-        for (Def d : TEMPLATE) {
+        List<Def> all = new java.util.ArrayList<>(TEMPLATE);
+        if (hospital) all.addAll(HOSPITAL);
+        for (Def d : all) {
+            SystemAccount key = d.key == null && hospital ? HOSPITAL_KEYS.get(d.code) : d.key;
             Account a = new Account();
             a.setCode(d.code);
             a.setName(d.name);
             a.setType(d.type);
             a.setNormalBalance(d.normal);
             a.setParentId(d.parent == null ? null : ids.get(d.parent));
-            a.setSystemKey(d.key == null ? null : d.key.name());
+            a.setSystemKey(key == null ? null : key.name());
             a.setCashFlowCategory(d.cashFlow);
             a.setPostable(d.postable);
             ids.put(d.code, accounts.save(a).getId());

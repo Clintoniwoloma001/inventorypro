@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { AlertTriangle, CheckCircle2, ScanLine } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { NumInput, ScanButton, Tabs, useCan } from "../../../components/kit";
+import { ExpiryDate, NumInput, ScanButton, Tabs, useCan } from "../../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Empty, Field, Input, PageHeader, Spinner } from "../../../components/ui";
 import { ApiError, errorMessage } from "../../../lib/api";
 import { FormDialog, query, ReasonDialog, useH, useHospitalTime, useSave } from "../kit";
@@ -11,9 +11,10 @@ import { VitalsDialog } from "./Queue";
 import { Chips, waited, Where, who, type MedLine, type Now, type Person, type Ward as WardRow } from "./shared";
 import { TraceDialog } from "./trace";
 import { BedPicker } from "./Visit";
+import { DietForm } from "../care/Kitchen";
 
 interface DoseRow { id: number; dueAt: string; status: string; givenAt: string | null; nurseName: string | null; reason: string | null }
-interface RoundLine extends MedLine { patientId: number; patientName: string; patientNo: string; bedLabel: string | null; wardName: string; allergies: string | null; onHand: number; wardStock: number; clinicianName: string; doses: DoseRow[]; given: { id: number; doseId: number | null; outcome: string; dose: number | null; doseUnit: string; givenAt: string; nurseName: string; reason: string | null }[] }
+interface RoundLine extends MedLine { patientId: number; patientName: string; patientNo: string; bedLabel: string | null; wardName: string; allergies: string | null; onHand: number; expiredOnHand: number; wardStock: number; clinicianName: string; doses: DoseRow[]; given: { id: number; doseId: number | null; outcome: string; dose: number | null; doseUnit: string; givenAt: string; nurseName: string; reason: string | null }[] }
 interface Round { date: string; lines: RoundLine[]; due: number; overdue: number; missed: number; checks: string[] }
 type Inpatient = Person & Now & { clinicianName: string | null; triage: string | null };
 
@@ -76,7 +77,7 @@ function Medicines({ wardId }: { wardId: string }) {
                 {shown.filter((l) => l.patientId === p.patientId).map((l) => (
                   <li key={l.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4">
                     <div className="min-w-56 flex-1"><p className="font-bold text-navy">{l.medicineName}</p><p className="text-sm">{Number(l.dose)} {l.doseUnit}, {l.route.toLowerCase()}, {FREQUENCIES.find(([k]) => k === l.frequency)?.[1].toLowerCase()}{l.rate && `, ${l.rate}`}</p>{l.instructions && <p className="text-sm text-slate">{l.instructions}</p>}
-                      <p className={clsx("num mt-0.5 text-xs", Number(l.onHand) > 0 ? "text-slate" : "font-semibold text-danger")}>{Number(l.onHand) > 0 ? `${Number(l.onHand)} ${l.unitCode} here for this patient` : `Not from the pharmacy yet${Number(l.wardStock) > 0 ? `, ${Number(l.wardStock)} in ward stock` : ""}`}</p></div>
+                      <p className={clsx("num mt-0.5 text-xs", Number(l.onHand) > 0 ? "text-slate" : "font-semibold text-danger")}>{Number(l.onHand) > 0 ? `${Number(l.onHand)} ${l.unitCode} here for this patient` : `Not from the pharmacy yet${Number(l.wardStock) > 0 ? `, ${Number(l.wardStock)} in ward stock` : ""}`}</p>{l.suppliedExpiry && <p className="num text-xs"><ExpiryDate on={l.suppliedExpiry} /></p>}{Number(l.expiredOnHand) > 0 && <p className="text-xs font-semibold text-danger">{Number(l.expiredOnHand)} {l.unitCode} here have expired. Do not give them; use Return or waste.</p>}</div>
                     <div className="flex flex-wrap items-center gap-2">
                       {l.doses.map((d) => {
                         const open = ["DUE_NOW", "OVERDUE", "MISSED_UNRECORDED", "LATER"].includes(d.status);
@@ -111,7 +112,7 @@ function Give({ line: l, dose, checks, onClose }: { line: RoundLine; dose: DoseR
   const [code, setCode] = useState("");
   const [f, setF] = useState({ dose: String(Number(l.dose)), quantity: String(Number(l.unitsPerDose)), reason: "", response: "", reaction: "", site: "", witness: "" });
   const [more, setMore] = useState(false);
-  const [stock, setStock] = useState(Number(l.onHand) <= 0 && Number(l.wardStock) > 0);
+  const [stock, setStock] = useState(Number(l.onHand) - Number(l.expiredOnHand) <= 0 && Number(l.wardStock) > 0);
   const took = ["GIVEN", "PARTIAL"].includes(outcome), late = dose && ["OVERDUE", "MISSED_UNRECORDED"].includes(dose.status);
   const match = (c: string) => { setCode(c); if (c.trim().toUpperCase() === l.patientNo.toUpperCase()) setHow("WRISTBAND"); };
   const save = useSave<void, unknown>(() => ({ path: `/clinical/prescription-lines/${l.id}/give`, body: { doseId: dose?.id ?? null, outcome, dose: took ? Number(f.dose) : null, quantity: took ? Number(f.quantity) : null, route: took ? l.route : null, site: f.site || null, identityCheck: took ? how : null, checks: done, reason: f.reason || null, response: f.response || null, adverseReaction: f.reaction || null, witnessName: f.witness || null, fromWardStock: took && stock } }), { say: took ? "Dose recorded" : "Recorded", quiet: true, then: onClose });
@@ -120,13 +121,13 @@ function Give({ line: l, dose, checks, onClose }: { line: RoundLine; dose: DoseR
   return (
     <Dialog open onClose={onClose} size="lg" title={`${l.medicineName}${dose ? `, ${time(dose.dueAt)}` : ""}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button size="lg" disabled={!ready} loading={save.isPending} onClick={() => save.mutate()}>{took ? "Record as given" : "Record"}</Button></>}>
       <div className="flex flex-col gap-5">
-        <div className="rounded-xl bg-cloud p-4"><p className="text-lg font-extrabold text-navy">{l.patientName}</p><p className="num text-sm text-slate">{[l.patientNo, l.bedLabel && `bed ${l.bedLabel}`].filter(Boolean).join(" · ")}</p><p className="mt-1.5 font-semibold">{Number(l.dose)} {l.doseUnit}, {l.route.toLowerCase()}{l.rate && `, ${l.rate}`}</p>{l.instructions && <p className="text-sm">{l.instructions}</p>}{l.allergies && !/^(none|no|nil)/i.test(l.allergies) && <p className="mt-1 text-sm font-bold text-danger">Allergies: {l.allergies}</p>}</div>
+        <div className="rounded-xl bg-cloud p-4"><p className="text-lg font-extrabold text-navy">{l.patientName}</p><p className="num text-sm text-slate">{[l.patientNo, l.bedLabel && `bed ${l.bedLabel}`].filter(Boolean).join(" · ")}</p><p className="mt-1.5 font-semibold">{Number(l.dose)} {l.doseUnit}, {l.route.toLowerCase()}{l.rate && `, ${l.rate}`}</p>{l.instructions && <p className="text-sm">{l.instructions}</p>}{l.allergies && !/^(none|no|nil)/i.test(l.allergies) && <p className="mt-1 text-sm font-bold text-danger">Allergies: {l.allergies}</p>}{l.suppliedExpiry && <p className="num mt-1 text-sm"><ExpiryDate on={l.suppliedExpiry} /></p>}{Number(l.expiredOnHand) > 0 && <p className="mt-1 text-sm font-bold text-danger">{Number(l.expiredOnHand)} {l.unitCode} held for this patient have expired and cannot be given.</p>}</div>
         <Chips label="Outcome" options={OUTCOMES} value={outcome as "GIVEN"} onChange={(o) => { setOutcome(o); setF({ ...f, reason: "" }); }} />
         {took && <>
           <Field label="Right patient" htmlFor="wb"><div className="flex flex-wrap items-center gap-2"><span className="relative"><ScanLine className="pointer-events-none absolute left-3 top-3 size-4 text-slate" aria-hidden /><input id="wb" className="input w-52 pl-9" placeholder="Scan the wristband" value={code} onChange={(e) => match(e.target.value)} /></span><ScanButton onScan={match} /><Chips label="Or" options={[["NAME_AND_NUMBER", "Checked name and number"]]} value={how === "NAME_AND_NUMBER" ? how : null} onChange={setHow} />{how === "WRISTBAND" && <span className="flex items-center gap-1 text-sm font-semibold text-emerald-600"><CheckCircle2 className="size-5" aria-hidden />Right patient</span>}</div></Field>
           {wrong && <Alert tone="error">This wristband belongs to somebody else.</Alert>}
           <div><div className="mb-1.5 flex items-center justify-between"><p className="label !mb-0">Checks</p>{done.length < checks.length && <button type="button" className="text-sm font-semibold text-emerald-600 hover:underline" onClick={() => setDone(checks)}>All checked</button>}</div><Chips label="Checks" options={checks.map((c) => [c, c.trim()] as const)} value={done} onChange={(c) => setDone(done.includes(c) ? done.filter((x) => x !== c) : [...done, c])} /></div>
-          <div className="grid gap-4 sm:grid-cols-2"><Field label={`Dose given, ${l.doseUnit}`}><NumInput label="Dose given" value={f.dose} onChange={(v) => setF({ ...f, dose: v })} /></Field><Field label={`Used, ${l.unitCode}`} hint={stock ? `${Number(l.wardStock)} in ward stock` : `${Number(l.onHand)} here for this patient`}><NumInput label="Quantity used" value={f.quantity} onChange={(v) => setF({ ...f, quantity: v })} /></Field></div>
+          <div className="grid gap-4 sm:grid-cols-2"><Field label={`Dose given, ${l.doseUnit}`}><NumInput label="Dose given" value={f.dose} onChange={(v) => setF({ ...f, dose: v })} /></Field><Field label={`Used, ${l.unitCode}`} hint={stock ? `${Number(l.wardStock)} in ward stock` : `${Number(l.onHand) - Number(l.expiredOnHand)} in date here for this patient`}><NumInput label="Quantity used" value={f.quantity} onChange={(v) => setF({ ...f, quantity: v })} /></Field></div>
           {(Number(l.onHand) <= 0 || stock) && Number(l.wardStock) > 0 && <label className="flex items-start gap-2.5 rounded-xl bg-gold-50 p-3.5 text-sm"><input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-emerald)]" checked={stock} onChange={(e) => setStock(e.target.checked)} /><span><b>Take it from ward stock</b><span className="block">It leaves the ward's stock now, for this patient.</span></span></label>}
         </>}
         {(!took || outcome === "PARTIAL" || late) && <div><p className="label">{late && took && outcome === "GIVEN" ? "Why late? (optional)" : "Why?"}</p>{WHY[outcome] && <div className="mb-2"><Chips label="Common reasons" options={WHY[outcome].map((w) => [w, w] as const)} value={f.reason} onChange={(reason) => setF({ ...f, reason })} /></div>}<input className="input" aria-label="Reason" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>}
@@ -141,7 +142,7 @@ function Beds({ ward, wards }: { ward: WardRow; wards: WardRow[] }) {
   const can = useCan();
   const q = useH<{ patients: Inpatient[] }>(`/clinical/board?wardId=${ward.id}`, { every: 60_000 });
   const [vitals, setVitals] = useState<Inpatient | null>(null);
-  const [move, setMove] = useState<Inpatient | null>(null);
+  const [move, setMove] = useState<Inpatient | null>(null), [diet, setDiet] = useState<Inpatient | null>(null);
   const [concern, setConcern] = useState<Inpatient | null>(null);
   if (q.isLoading) return <Spinner />;
   if (q.error) return <Alert tone="error">{errorMessage(q.error)}</Alert>;
@@ -153,12 +154,13 @@ function Beds({ ward, wards }: { ward: WardRow; wards: WardRow[] }) {
         {!people.length ? <Empty title="No patient on this ward" /> : <ul className="divide-y divide-line">{people.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5 first:pt-0"><span className="num w-14 rounded-lg bg-navy px-2 py-1 text-center text-sm font-bold text-white">{p.bedLabel ?? "…"}</span>
             <div className="min-w-56 flex-1"><p className="flex flex-wrap items-center gap-2">{chart ? <Link to={`/hospital/clinical/patients/${p.id}`} className="font-bold text-navy hover:underline">{p.fullName}</Link> : <b className="text-navy">{p.fullName}</b>}<Where p={p} /></p><p className="text-sm text-slate">{[p.patientNo, who(p), p.clinicianName, p.admittedAt && `here ${waited(p.admittedAt)}`].filter(Boolean).join(" · ")}</p>{(p.procedureName || p.admissionReason || p.referredFrom) && <p className="text-sm">{[p.procedureName && `After ${p.procedureName}`, p.admissionReason, p.referredFrom && `Referred from ${p.referredFrom}`].filter(Boolean).join(". ")}</p>}</div>
-            <div className="flex flex-wrap gap-1.5">{nurse && <Button size="sm" onClick={() => setVitals(p)}>Vitals</Button>}{nurse && <Button size="sm" variant="secondary" onClick={() => setConcern(p)}>Call the doctor</Button>}{can("clinical.queue", "clinical.nursing") && <Button size="sm" variant="ghost" onClick={() => setMove(p)}>Move</Button>}</div></li>
+            <div className="flex flex-wrap gap-1.5">{nurse && <Button size="sm" onClick={() => setVitals(p)}>Vitals</Button>}{nurse && <Button size="sm" variant="secondary" onClick={() => setConcern(p)}>Call the doctor</Button>}{can("clinical.queue", "clinical.nursing") && <Button size="sm" variant="ghost" onClick={() => setMove(p)}>Move</Button>}{can("kitchen.order") && <Button size="sm" variant="ghost" onClick={() => setDiet(p)}>Diet</Button>}</div></li>
         ))}</ul>}
         {free.length > 0 && <p className="mt-4 border-t border-line pt-3 text-sm text-slate">Free beds: {free.map((b) => b.label).join(", ")}</p>}
       </Card>
       {vitals && <VitalsDialog patientId={vitals.id} name={vitals.fullName} onClose={() => setVitals(null)} />}
       {concern && <FormDialog title={`Call the doctor about ${concern.fullName}`} fields={[{ name: "level", label: "How urgent", type: "select", required: true, options: [["CONCERN", "Concern"], ["URGENT", "Urgent"], ["EMERGENCY", "Emergency"]] }, { name: "concern", label: "What is wrong", type: "textarea", required: true, wide: true }]} submit="Send" say="The doctors have been alerted" onClose={() => setConcern(null)} send={(b) => ({ path: "/clinical/escalations", body: { patientId: concern.id, ...b } })} />}
+      {diet && <DietForm patientId={diet.id} name={diet.fullName} onClose={() => setDiet(null)} />}
       {move && <MoveDialog p={move} wards={wards} onClose={() => setMove(null)} />}
     </>
   );

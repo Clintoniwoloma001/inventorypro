@@ -796,7 +796,7 @@ class DemoClinic {
                     List<PatientBillingService.BillLine> lines = new ArrayList<>(List.of(new PatientBillingService.BillLine(null, consultation, null, null, null, n(1), null)));
                     for (Row u : p.getValue()) lines.add(new PatientBillingService.BillLine(u.lng("productId"), u.lng("serviceId"), u.str("sourceType"), u.lng("sourceId"), null, u.dec("quantity"), null));
                     boolean hmo = which % 5 == 2;
-                    DocRef b = bills.bill(new PatientBillingService.BillForm(p.getKey(), lines, null, null, hmo ? "HMO" : "PATIENT", hmo ? "Demo Health HMO" : null, hmo ? "DEMO-AUTH-01" : null, hmo ? today.plusDays(30) : null, null, null));
+                    DocRef b = bills.bill(new PatientBillingService.BillForm(p.getKey(), lines, null, null, hmo ? "COMPANY" : "PATIENT", hmo ? "Sample Oil Company" : null, null, hmo ? today.plusDays(30) : null, null, null));
                     BigDecimal total = bills.get(b.id()).dec("total");
                     if (hmo) return;
                     BigDecimal now = which % 5 == 3 ? total.divide(n(2), 0, java.math.RoundingMode.DOWN) : total;

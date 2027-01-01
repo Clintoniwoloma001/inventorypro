@@ -82,14 +82,14 @@ async function send(method: string, path: string, opts: RequestOptions): Promise
 async function sendOnce(method: string, path: string, opts: RequestOptions): Promise<Response> {
   const realm = opts.realm ?? "user";
   const headers: Record<string, string> = { "X-Requested-With": "XMLHttpRequest", Accept: "application/json, application/pdf, image/*" };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (opts.body !== undefined && !(opts.body instanceof FormData)) headers["Content-Type"] = "application/json";
   if (tokens[realm]) headers.Authorization = `Bearer ${tokens[realm]}`;
   if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
   return fetch(`${API_URL}${path}`, {
     method,
     headers,
     credentials: "include",
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    body: opts.body === undefined ? undefined : opts.body instanceof FormData ? opts.body : JSON.stringify(opts.body),
     signal: opts.signal,
   });
 }

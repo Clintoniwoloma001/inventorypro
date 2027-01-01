@@ -55,12 +55,15 @@ public class VisitService {
 
     /** Everybody in the hospital now, or everybody ever, each with one category. No clinical details. */
     @Transactional(readOnly = true)
-    public Map<String, Object> board(String category, String q, Long wardId, Long departmentId, Long clinicianId, boolean referred) {
+    public Map<String, Object> board(String category, String q, Long wardId, Long departmentId, Long clinicianId, boolean referred, boolean mine) {
         String base = "SELECT p.id, p.patient_no, p.full_name, p.sex, p.date_of_birth, p.phone, adm.ward_id, COALESCE(adm.clinician_id, enc.clinician_id) AS clinician_id, enc.department_id, enc.triage, enc.stage_at, enc.arrived_at, enc.kind AS visit_kind, thr.status AS procedure_status, " + NOW_ALL + " FROM patients p" + Clinic.NOW + " WHERE p.tenant_id = :tenantId AND p.status = 'ACTIVE'";
         Map<String, Object> p = map("c", Clinic.text(category), "like", Clinic.text(q) == null ? null : "%" + q.trim() + "%", "w", wardId, "d", departmentId, "e", clinicianId, "r", referred);
-        List<Row> counts = db.list("SELECT z.category, COUNT(*) AS n, COUNT(*) FILTER (WHERE z.referred_from IS NOT NULL) AS referred FROM (" + base + " AND (adm.id IS NOT NULL OR enc.id IS NOT NULL OR thr.id IS NOT NULL)) z GROUP BY z.category", p);
+        clinic.reader(p);
+        String own = mine ? " AND " + Clinic.BASIS + " IN ('ASSIGNED','THEIR_PATIENT','APPOINTMENT','REGISTERED','WARD','THEATRE')" : clinic.only();
+        List<Row> counts = db.list("SELECT z.category, COUNT(*) AS n, COUNT(*) FILTER (WHERE z.referred_from IS NOT NULL) AS referred FROM (" + base + " AND (adm.id IS NOT NULL OR enc.id IS NOT NULL OR thr.id IS NOT NULL)" + own + ") z GROUP BY z.category", p);
         List<Row> rows = db.list("SELECT z.*, c.full_name AS clinician_name, d.name AS department_name FROM (" + base + """
-                 \nAND (CAST(:like AS text) IS NULL OR p.full_name ILIKE :like OR p.patient_no ILIKE :like OR p.phone ILIKE :like)) z LEFT JOIN employees c ON c.tenant_id = :tenantId AND c.id = z.clinician_id LEFT JOIN departments d ON d.tenant_id = :tenantId AND d.id = z.department_id
+                 \nAND (CAST(:like AS text) IS NULL OR p.full_name ILIKE :like OR p.patient_no ILIKE :like OR p.phone ILIKE :like)""" + own + """
+                 ) z LEFT JOIN employees c ON c.tenant_id = :tenantId AND c.id = z.clinician_id LEFT JOIN departments d ON d.tenant_id = :tenantId AND d.id = z.department_id
                  WHERE CASE WHEN CAST(:c AS text) IS NULL THEN (z.category <> 'NOT_HERE' OR CAST(:like AS text) IS NOT NULL) WHEN :c = 'ALL' THEN TRUE ELSE z.category = :c END AND (NOT :r OR z.referred_from IS NOT NULL) AND (CAST(:w AS bigint) IS NULL OR z.ward_id = :w)
                    AND (CAST(:d AS bigint) IS NULL OR z.department_id = :d) AND (CAST(:e AS bigint) IS NULL OR z.clinician_id = :e)
                  ORDER BY CASE z.category WHEN 'EMERGENCY' THEN 0 WHEN 'IN_THEATRE' THEN 1 WHEN 'POST_THEATRE' THEN 2 WHEN 'INPATIENT' THEN 3 WHEN 'OUTPATIENT' THEN 4 ELSE 5 END, z.full_name LIMIT 300""", p);
@@ -82,7 +85,7 @@ public class VisitService {
         return db.list(QUEUE + """
                  \nAND e.status NOT IN ('COMPLETED','CANCELLED','SCHEDULED') AND (CAST(:s AS text) IS NULL OR e.stage = :s OR (:s = 'DOCTOR' AND e.stage = 'WITH_DOCTOR')) AND (NOT :mine OR e.clinician_id = :me OR (e.clinician_id IS NULL AND e.stage <> 'WITH_DOCTOR'))""" + BranchScope.clause("e.branch_id") + """
                  \nORDER BY CASE e.stage WHEN 'WITH_DOCTOR' THEN 0 ELSE 1 END, CASE e.triage WHEN 'RED' THEN 0 WHEN 'ORANGE' THEN 1 WHEN 'YELLOW' THEN 2 ELSE 3 END, CASE WHEN e.arrival = 'EMERGENCY' THEN 0 ELSE 1 END, e.status = 'AWAITING_REVIEW' DESC, e.stage_at, e.id LIMIT 200""",
-                BranchScope.params(map("s", Clinic.text(stage), "mine", mine, "me", Objects.requireNonNullElse(clinic.employee(), 0L))));
+                BranchScope.params(map("s", Clinic.text(stage), "mine", mine || (clinic.limited() && Principals.can("clinical.consult")), "me", Objects.requireNonNullElse(clinic.employee(), 0L))));
     }
 
     // ------------------------------------------------------------------ front desk
@@ -183,11 +186,18 @@ public class VisitService {
         return open(id, 5);
     }
 
+    /** One doctor writes a consultation. Another takes it over by starting it, which is recorded. */
+    private void seeing(Row e) {
+        Long me = clinic.employee();
+        if (me != null && e.lng("clinicianId") != null && !me.equals(e.lng("clinicianId"))) throw ApiException.forbidden("WITH_ANOTHER_DOCTOR", clinic.person(e.lng("clinicianId")).str("fullName") + " is seeing this patient.");
+    }
+
     /** Saved while the doctor types, so nothing is lost if the page closes. */
     @Transactional
     public Instant draft(long id, Map<String, Object> draft) {
         Row e = open(id);
         clinic.chart(e.lng("patientId"));
+        seeing(e);
         String json = SqlRows.json(draft).toString();
         if (json.length() > 200_000) throw ApiException.rule("TOO_LONG", "The draft is too long.");
         Instant now = Clock.now();
@@ -206,6 +216,7 @@ public class VisitService {
         Row e = open(id);
         long patient = e.lng("patientId");
         clinic.chart(patient);
+        seeing(e);
         if (!List.of("WITH_DOCTOR", "TESTS").contains(e.str("stage"))) throw ApiException.rule("NOT_STARTED", "Start seeing the patient first.");
         if (f.followUpOn() != null && f.followUpOn().isBefore(staff.today())) throw ApiException.rule("FOLLOW_UP", "The next visit cannot be in the past.");
         boolean blank = f.note() == null || f.note().values().stream().allMatch(v -> v == null || v.isBlank());

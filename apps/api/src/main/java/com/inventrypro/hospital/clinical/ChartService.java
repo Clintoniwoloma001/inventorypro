@@ -97,7 +97,7 @@ public class ChartService {
         Map<Long, List<Row>> notes = by(db.list("SELECT id, encounter_id, kind, title, content, status, version_no, author_name, signed_at, updated_at FROM clinical_notes WHERE tenant_id = :tenantId AND encounter_id IN (:ids) ORDER BY id", k));
         Map<Long, List<Row>> vitals = by(db.list("SELECT o.id, o.encounter_id, o.code, o.label, o.value, o.unit, o.out_of_range, o.taken_at, o.recorded_by_name FROM observations o" + LIVE + " AND o.encounter_id IN (:ids) ORDER BY o.taken_at DESC, o.id", k));
         Map<Long, List<Row>> dx = by(db.list("SELECT id, encounter_id, code, title, rank, certainty, status FROM diagnoses WHERE tenant_id = :tenantId AND encounter_id IN (:ids) ORDER BY rank, id", k));
-        Map<Long, List<Row>> meds = by(db.list("SELECT l.*, o.encounter_id, o.order_no, " + MED_NET + " AS dispensed FROM medication_lines l JOIN clinical_orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id WHERE l.tenant_id = :tenantId AND o.encounter_id IN (:ids) ORDER BY l.id", k));
+        Map<Long, List<Row>> meds = by(db.list("SELECT l.*, o.encounter_id, o.order_no, " + MED_NET + " AS dispensed, (SELECT MIN(x.expiry_date) FROM dispensing_lines x WHERE x.tenant_id = l.tenant_id AND x.medication_line_id = l.id AND x.original_line_id IS NULL) AS supplied_expiry FROM medication_lines l JOIN clinical_orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id WHERE l.tenant_id = :tenantId AND o.encounter_id IN (:ids) ORDER BY l.id", k));
         meds.values().forEach(l -> l.forEach(m -> m.put("directions", MedicationService.directions(m))));
         Map<Long, List<Row>> tests = by(db.list("""
                 \nSELECT i.id, o.encounter_id, i.order_id, i.test_name, i.status, r.results, r.abnormal, r.comments, r.interpretation, r.verified_by_name, r.verified_at FROM lab_items i JOIN clinical_orders o ON o.tenant_id = i.tenant_id AND o.id = i.order_id
@@ -248,6 +248,7 @@ public class ChartService {
     public void correct(long observationId, BigDecimal value, String reason) {
         Row o = db.require("Observation", "SELECT * FROM observations WHERE tenant_id = :tenantId AND id = :id", map("id", observationId));
         clinic.chart(o.lng("patientId"));
+        clinic.mine(o.lng("recordedBy"), "value");
         if (reason == null || reason.trim().length() < 5) throw ApiException.rule("REASON_REQUIRED", "Say why it is being corrected.");
         if (db.count("SELECT COUNT(*) FROM observations WHERE tenant_id = :tenantId AND corrects_id = :id", map("id", observationId)) > 0) throw ApiException.conflict("ALREADY_CORRECTED", "This value was already corrected.");
         Row t = db.require("Observation", "SELECT * FROM observation_types WHERE tenant_id = :tenantId AND code = :c", map("c", o.str("code")));
@@ -260,7 +261,7 @@ public class ChartService {
     @Transactional
     public List<Row> trend(long patientId) {
         clinic.chart(patientId);
-        return db.list("SELECT o.id, o.code, o.label, o.value, o.unit, o.out_of_range, o.taken_at, o.recorded_by_name, o.context, o.corrects_id, o.correction_reason FROM observations o" + LIVE + " AND o.patient_id = :p ORDER BY o.taken_at DESC, o.id DESC LIMIT 1000", map("p", patientId));
+        return db.list("SELECT o.id, o.code, o.label, o.value, o.unit, o.out_of_range, o.taken_at, o.recorded_by_name, o.context, o.corrects_id, o.correction_reason, o.recorded_by IS NOT DISTINCT FROM :me AS mine FROM observations o" + LIVE + " AND o.patient_id = :p ORDER BY o.taken_at DESC, o.id DESC LIMIT 1000", map("p", patientId, "me", Principals.userIdOrNull()));
     }
 
     void sameVisit(long encounterId, long patientId) {
@@ -306,7 +307,7 @@ public class ChartService {
     public int amend(long noteId, Map<String, String> content, String reason) {
         Row n = db.require("Note", "SELECT * FROM clinical_notes WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", noteId));
         clinic.chart(n.lng("patientId"));
-        if (!Objects.equals(n.lng("authorId"), Principals.userIdOrNull()) && !Principals.can("clinical.consult")) throw ApiException.forbidden("NOT_PERMITTED", "Only the author or a doctor can amend this note.");
+        clinic.mine(n.lng("authorId"), "note");
         if (reason == null || reason.trim().length() < 5) throw ApiException.rule("REASON_REQUIRED", "Say why the note is being changed.");
         Map<String, String> c = new LinkedHashMap<>();
         content.forEach((k, v) -> {
@@ -323,7 +324,7 @@ public class ChartService {
     @Transactional
     public List<Row> versions(long noteId) {
         clinic.chart(db.require("Note", "SELECT patient_id FROM clinical_notes WHERE tenant_id = :tenantId AND id = :id", map("id", noteId)).lng("patientId"));
-        return db.list("SELECT version_no, content, reason, author_name, created_at FROM clinical_note_versions WHERE tenant_id = :tenantId AND note_id = :id ORDER BY version_no DESC", map("id", noteId));
+        return db.list("SELECT v.version_no, v.content, v.reason, v.author_name, v.created_at, n.author_id = :me AS mine FROM clinical_note_versions v JOIN clinical_notes n ON n.tenant_id = v.tenant_id AND n.id = v.note_id WHERE v.tenant_id = :tenantId AND v.note_id = :id ORDER BY v.version_no DESC", map("id", noteId, "me", Principals.userIdOrNull()));
     }
 
     @Transactional(readOnly = true)
@@ -395,6 +396,7 @@ public class ChartService {
     public void diagnosis(long id, String status, String certainty, String reason) {
         Row d = db.require("Diagnosis", "SELECT * FROM diagnoses WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", id));
         clinic.chart(d.lng("patientId"));
+        clinic.mine(d.lng("createdBy"), "diagnosis");
         String s = status == null ? d.str("status") : status, c = certainty == null ? d.str("certainty") : certainty;
         db.update("UPDATE diagnoses SET status = :s, certainty = :c, updated_at = :now WHERE tenant_id = :tenantId AND id = :id", map("s", s, "c", c, "now", Clock.now(), "id", id));
         clinic.event("DIAGNOSIS", id, "CHANGED", d.str("status") + " " + d.str("certainty"), s + " " + c, reason);
@@ -416,6 +418,16 @@ public class ChartService {
             return id;
         }
         Row old = db.require("Care plan", "SELECT * FROM care_plans WHERE tenant_id = :tenantId AND id = :id AND patient_id = :p", map("id", id, "p", f.patientId()));
+        if (!Objects.equals(old.lng("createdBy"), Principals.userIdOrNull())) {
+            // The next shift adds what happened under its own name; what the author planned stays as written.
+            for (String k : List.of("problem", "goal", "actions")) c.put(k, old.str(k));
+            c.put("review_on", old.date("reviewOn"));
+            String before = Objects.requireNonNullElse(old.str("response"), ""), added = Objects.requireNonNullElse(Clinic.text(f.response()), "");
+            if (added.startsWith(before)) added = added.substring(before.length()).trim();
+            String all = added.isEmpty() ? before : (before.isEmpty() ? "" : before + "\n") + added + " (" + staff.actor() + ")";
+            if (all.length() > 1000) throw ApiException.rule("TOO_LONG", "This plan is full. Start a new one.");
+            c.put("response", Clinic.text(all));
+        }
         c.put("id", id);
         c.put("now", Clock.now());
         db.update("UPDATE care_plans SET problem = :problem, goal = :goal, actions = :actions, response = :response, review_on = :review_on, status = :status, updated_at = :now WHERE tenant_id = :tenantId AND id = :id", c);

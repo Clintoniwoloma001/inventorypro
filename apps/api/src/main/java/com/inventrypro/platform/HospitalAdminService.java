@@ -54,6 +54,7 @@ public class HospitalAdminService {
     private final TenantAdminService tenants;
     private final ActingFor acting;
     private final UserService users;
+    private final com.inventrypro.hospital.StaffService staffAccounts;
     private final StaffService staff;
     private final AttendanceService attendance;
     private final BrandingService branding;
@@ -201,6 +202,62 @@ public class HospitalAdminService {
         audit.platform("TENANT_USER_ADDED", id, "USER", user, "Invited " + f.fullName() + " (" + f.email() + ") as " + (f.owner() ? "an owner" : "an administrator") + " of " + t.str("name") + ": " + f.reason(), null);
         if (f.owner()) tenants.setOwner(id, user, true, f.reason());
         return user;
+    }
+
+    public record StaffAccount(@jakarta.validation.Valid @jakarta.validation.constraints.NotNull com.inventrypro.hospital.StaffService.NewAccount account, @NotBlank @Size(min = 3, max = 255) String reason) {}
+
+    public record AccessForm(@jakarta.validation.Valid @jakarta.validation.constraints.NotNull UserService.EditUser access, @NotBlank @Size(min = 3, max = 255) String reason) {}
+
+    /** What InventryPro chooses from when it adds or edits somebody at a hospital: names only. */
+    public Map<String, Object> accessOptions(long id) {
+        tenant(id);
+        return TenantContext.callAs(id, () -> map(
+                "roles", db.list("SELECT id, code, name, description FROM roles WHERE tenant_id = :tenantId AND code <> 'BUSINESS_OWNER' ORDER BY is_system DESC, name", map()),
+                "branches", db.list("SELECT id, name, is_head_office AS head_office FROM branches WHERE tenant_id = :tenantId AND status = 'ACTIVE' ORDER BY is_head_office DESC, name", map()),
+                "departments", db.list("SELECT id, name FROM departments WHERE tenant_id = :tenantId AND status = 'ACTIVE' ORDER BY name", map()),
+                "members", db.list("SELECT u.id, u.full_name, u.phone, u.status, u.all_branches, ARRAY(SELECT role_id FROM user_roles r WHERE r.tenant_id = u.tenant_id AND r.user_id = u.id)::text AS role_ids, ARRAY(SELECT branch_id FROM user_branches b WHERE b.tenant_id = u.tenant_id AND b.user_id = u.id)::text AS branch_ids FROM users u WHERE u.tenant_id = :tenantId AND NOT u.is_owner", map())));
+    }
+
+    /** Support holds whatever the chosen roles hold, so that giving them out is not refused; nothing else is done with it. */
+    private Set<String> rights(long id, Set<Long> roles) {
+        Set<String> out = new java.util.HashSet<>(Set.of("users.manage", "hospital.staff.manage"));
+        if (roles != null && !roles.isEmpty()) out.addAll(TenantContext.callAs(id, () -> db.list("SELECT DISTINCT permission_code FROM role_permissions WHERE tenant_id = :tenantId AND role_id IN (:r)", map("r", roles)).stream().map(r -> r.str("permissionCode")).toList()));
+        return out;
+    }
+
+    private Row hospital(long id) {
+        Row t = tenant(id);
+        if (!"HOSPITAL".equals(t.str("product"))) throw ApiException.badRequest("NOT_A_HOSPITAL", "This is for hospitals.");
+        return t;
+    }
+
+    /** A member of staff at any hospital, with any role and branch, invited by email or given a temporary password. */
+    public long addStaff(long id, StaffAccount f) {
+        Row t = hospital(id);
+        long user = acting.support(id, rights(id, f.account().roleIds()), () -> staffAccounts.account(f.account()));
+        audit.platform("TENANT_USER_ADDED", id, "USER", user, "Added " + f.account().fullName() + " (" + f.account().email() + ") to the staff of " + t.str("name") + ": " + f.reason(), null);
+        return user;
+    }
+
+    public void editStaff(long id, long user, AccessForm f) {
+        Row t = hospital(id);
+        acting.support(id, rights(id, f.access().roleIds()), () -> {
+            users.update(user, f.access());
+            return null;
+        });
+        audit.platform("TENANT_USER_UPDATED", id, "USER", user, "Changed the access of " + f.access().fullName() + " at " + t.str("name") + ": " + f.reason(), null);
+    }
+
+    /** With a password: a temporary one they must replace. Without: a link to their own email. The password is never logged. */
+    public void resetPassword(long id, long user, String password, String reason) {
+        Row t = tenant(id);
+        boolean link = password == null || password.isBlank();
+        acting.support(id, Set.of("users.manage"), () -> {
+            if (link) users.sendPasswordLink(user);
+            else users.setTemporaryPassword(user, password);
+            return null;
+        });
+        audit.platform("TENANT_PASSWORD_RESET", id, "USER", user, (link ? "Sent a link to choose a new password" : "Set a temporary password") + " for user " + user + " of " + t.str("name") + ": " + reason, null);
     }
 
     public void resendInvite(long id, long user) {

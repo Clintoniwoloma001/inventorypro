@@ -150,6 +150,12 @@ public class OrganisationController {
         users.update(id, f);
     }
 
+    @PostMapping("/users/{id}/password-link")
+    @Can("users.manage")
+    void passwordLink(@PathVariable long id) {
+        users.sendPasswordLink(id);
+    }
+
     @PostMapping("/users/{id}/resend-invite")
     @Can("users.manage")
     void resend(@PathVariable long id) {

@@ -134,6 +134,19 @@ public class HospitalController {
         return new Id(staff.create(f.employee(), f.account()));
     }
 
+    @PostMapping("/accounts")
+    @Can("users.manage")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    Id account(@Valid @RequestBody StaffService.NewAccount f) {
+        return new Id(staff.account(f));
+    }
+
+    @PostMapping("/staff/self")
+    @Can("users.manage")
+    Id self(@Valid @RequestBody StaffService.SelfForm f) {
+        return new Id(staff.self(f));
+    }
+
     @PutMapping("/staff/{id}")
     @Can("hospital.staff.manage")
     Id editStaff(@PathVariable long id, @Valid @RequestBody StaffService.EmployeeForm f) {

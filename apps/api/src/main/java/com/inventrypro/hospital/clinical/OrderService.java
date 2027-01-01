@@ -79,7 +79,10 @@ public class OrderService {
         if (!List.of("PENDING", "ACCEPTED", "IN_PROGRESS").contains(o.str("status"))) throw ApiException.conflict("ALREADY_DECIDED", "This request is closed.");
         boolean stops = List.of("REJECT", "CANCEL").contains(action);
         if (stops && (Clinic.text(note) == null || note.trim().length() < 3)) throw ApiException.rule("REASON_REQUIRED", "Give the reason.");
-        if ("CANCEL".equals(action)) clinic.chart(o.lng("patientId"));
+        if ("CANCEL".equals(action)) {
+            clinic.chart(o.lng("patientId"));
+            clinic.mine(o.lng("clinicianUserId"), "request");
+        }
         else if (!Principals.can("clinical.reports")) throw ApiException.forbidden("NOT_PERMITTED", "Your role does not carry out requests.");
         String to = switch (action) {
             case "ACCEPT" -> "ACCEPTED";

@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, Dialog, Input, PageHeader, Select, Spinner,
 import { errorMessage, get, post, put } from "../../lib/api";
 import { dateTime, titleCase } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
+import { WorkHere } from "../hospital/clinical/CareTeam";
 
 // ------------------------------------------------------------------ types and data
 
@@ -59,6 +60,8 @@ export function generatePassword() {
   return `${words[n[0] % words.length]}-${words[n[1] % words.length]}-${String(n[2] % 9000 + 1000)}${"!#$%&*?"[n[3] % 7]}`;
 }
 
+const useDepartments = (on: boolean) => useQuery({ queryKey: ["hospital", "/departments"], queryFn: () => get<{ id: number; name: string }[]>("/api/hospital/departments"), enabled: on });
+
 function limitText(limit?: { max: number; used: number }) {
   if (!limit || limit.max < 0 || limit.max >= 100000) return null;
   return `${limit.used} of ${limit.max} on your plan`;
@@ -90,7 +93,10 @@ export function Team() {
 // ------------------------------------------------------------------ staff
 
 function StaffTab() {
-  const { me } = useUserSession();
+  const { me, reload } = useUserSession();
+  const hospital = me?.product === "HOSPITAL";
+  const departments = useDepartments(hospital);
+  const [joining, setJoining] = useState(false);
   const staff = useStaff();
   const branches = useBranches();
   const [q, setQ] = useState("");
@@ -110,8 +116,8 @@ function StaffTab() {
     && (!branch || u.allBranches || u.owner || u.branchIds.includes(Number(branch))));
   const limit = limitText(me?.entitlements.limits.MAX_USERS);
   return (
-    <Card title="Staff" description={<>Everyone who can sign in to your business{limit ? ` · ${limit}` : ""}. Roles decide what they can do; branches decide where.</>}
-      actions={<Button onClick={() => setEditing("new")}><UserPlus className="size-4" />Add staff</Button>}>
+    <Card title="Staff" description={<>Everyone who can sign in{limit ? ` · ${limit}` : ""}. Roles decide what they can do; branches decide where.</>}
+      actions={<>{hospital && !me?.employee && <Button variant="secondary" onClick={() => setJoining(true)}>Work as a doctor here</Button>}<Button onClick={() => setEditing("new")}><UserPlus className="size-4" />Add staff</Button></>}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <SearchBox value={q} onChange={setQ} placeholder="Name, email or role" />
         <select className="input w-auto" aria-label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
@@ -140,7 +146,7 @@ function StaffTab() {
                 <td className="whitespace-nowrap text-slate">{u.lastActivityAt ? dateTime(u.lastActivityAt) : "—"}</td>
                 <td>
                   <div className="flex justify-end gap-1">
-                    <Link to={`/app/activity?userId=${u.id}`} title="Activity" aria-label={`${u.fullName}'s activity`} className="rounded-lg p-2 text-slate hover:bg-cloud hover:text-navy"><Activity className="size-4" /></Link>
+                    <Link to={hospital ? `/hospital/audit?userId=${u.id}` : `/app/activity?userId=${u.id}`} title="Activity" aria-label={`${u.fullName}'s activity`} className="rounded-lg p-2 text-slate hover:bg-cloud hover:text-navy"><Activity className="size-4" /></Link>
                     {!u.owner && u.id !== me?.user.id && (
                       <button onClick={() => setPassword(u)} title="Set a temporary password" aria-label={`Set a temporary password for ${u.fullName}`} className="rounded-lg p-2 text-slate hover:bg-cloud hover:text-navy"><KeyRound className="size-4" /></button>
                     )}
@@ -158,6 +164,7 @@ function StaffTab() {
         </Table>
       )}
       {editing && <StaffForm user={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {joining && <WorkHere departments={departments.data?.map((d) => [d.id, d.name]) ?? []} branches={me!.branches.map((b) => [b.id, b.name])} onClose={() => setJoining(false)} onDone={() => { reload(); }} />}
       {password && <TemporaryPassword user={password} onClose={() => setPassword(null)} />}
     </Card>
   );
@@ -176,6 +183,10 @@ function StaffForm({ user, onClose }: { user: StaffRow | null; onClose: () => vo
   const [allBranches, setAllBranches] = useState(user ? user.allBranches : false);
   const [branchIds, setBranchIds] = useState<number[]>(user?.branchIds ?? (me?.user.defaultBranchId ? [me.user.defaultBranchId] : []));
   const [status, setStatus] = useState(user?.status === "DISABLED" ? "DISABLED" : "ACTIVE");
+  const hospital = me?.product === "HOSPITAL";
+  const departments = useDepartments(hospital && !user);
+  const [jobTitle, setJobTitle] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
   const [signIn, setSignIn] = useState<"invite" | "password">("invite");
   const [temporary, setTemporary] = useState(generatePassword);
   const [created, setCreated] = useState<{ name: string; email: string; password: string } | null>(null);
@@ -190,11 +201,13 @@ function StaffForm({ user, onClose }: { user: StaffRow | null; onClose: () => vo
       if (!owner && !allBranches && branchIds.length === 0) throw new Error("Choose the branch (or branches) this person works in.");
       const body = { fullName, phone: phone || null, roleIds: owner ? user!.roles.map((r) => r.id) : roleIds, allBranches: owner ? true : allBranches, branchIds: allBranches ? [] : branchIds };
       if (user) return put(`/api/users/${user.id}`, { ...body, status: owner ? "ACTIVE" : status });
+      if (hospital) return post("/api/hospital/accounts", { ...body, email, jobTitle: jobTitle || null, departmentId: departmentId ? Number(departmentId) : null, temporaryPassword: signIn === "password" ? temporary : null });
       return post("/api/users", { ...body, email, temporaryPassword: signIn === "password" ? temporary : null });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["staff"] });
       qc.invalidateQueries({ queryKey: ["roles"] });
+      qc.invalidateQueries({ queryKey: ["hospital"] });
       if (!user && signIn === "password") setCreated({ name: fullName, email, password: temporary });
       else {
         toast({ tone: "success", title: user ? "Saved" : "Invitation sent", body: user ? `${fullName}'s access is updated. It applies straight away.` : `${fullName} will get an email to choose a password and sign in.` });
@@ -208,7 +221,7 @@ function StaffForm({ user, onClose }: { user: StaffRow | null; onClose: () => vo
       <Dialog open onClose={onClose} title="Staff member added" footer={<Button onClick={onClose}>Done</Button>}>
         <Alert tone="success" title={`${created.name} can sign in now`}>Give them these details. They will choose their own password the first time they sign in.</Alert>
         <dl className="mt-4 space-y-2 rounded-xl bg-cloud p-4 text-sm">
-          <div className="flex justify-between gap-3"><dt className="text-slate">Sign-in address</dt><dd className="font-medium">{window.location.origin}/login</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-slate">Sign-in address</dt><dd className="font-medium">{window.location.origin}{hospital ? "/hospital/login" : "/login"}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-slate">Email</dt><dd className="font-medium">{created.email}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-slate">Temporary password</dt><dd className="font-mono font-semibold">{created.password}</dd></div>
         </dl>
@@ -226,6 +239,12 @@ function StaffForm({ user, onClose }: { user: StaffRow | null; onClose: () => vo
           <Input label="Phone (optional)" value={phone} onChange={(e) => setPhone(e.target.value)} />
           <Input label="Email (used to sign in)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!!user}
             hint={user ? "The sign-in email cannot be changed." : undefined} />
+          {hospital && !user && (
+            <>
+              <Input label="Job title (optional)" placeholder="Medical officer" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
+              <Select label="Department" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}><option value="">None</option>{departments.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select>
+            </>
+          )}
           {user && !owner && (
             <Select label="Account" value={status} onChange={(e) => setStatus(e.target.value as "ACTIVE" | "DISABLED")}
               hint={status === "DISABLED" ? "They are signed out everywhere and cannot sign in. Their records stay." : undefined}>
@@ -296,19 +315,21 @@ function TemporaryPassword({ user, onClose }: { user: StaffRow; onClose: () => v
   const [password, setPassword] = useState(generatePassword);
   const [done, setDone] = useState(false);
   const qc = useQueryClient();
+  const toast = useToast();
+  const link = useMutation({ mutationFn: () => post(`/api/users/${user.id}/password-link`), onSuccess: () => { toast({ tone: "success", title: "Link sent", body: `${user.fullName} will get an email with a link to choose a new password.` }); onClose(); } });
   const save = useMutation({
     mutationFn: () => post(`/api/users/${user.id}/password`, { password }),
     onSuccess: () => { setDone(true); qc.invalidateQueries({ queryKey: ["staff"] }); },
   });
   return (
     <Dialog open onClose={onClose} title={`New password for ${user.fullName}`}
-      footer={done ? <Button onClick={onClose}>Done</Button> : <><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={save.isPending} onClick={() => save.mutate()}>Set password</Button></>}>
+      footer={done ? <Button onClick={onClose}>Done</Button> : <><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="secondary" loading={link.isPending} onClick={() => link.mutate()}>Email them a link instead</Button><Button loading={save.isPending} onClick={() => save.mutate()}>Set password</Button></>}>
       {done ? (
         <Alert tone="success" title="Password set">Give {user.fullName} this password: <span className="font-mono font-semibold">{password}</span>. They are signed out everywhere, and will choose their own password when they next sign in.</Alert>
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-slate">For when someone forgets their password or is locked out. It unlocks the account and signs them out everywhere.</p>
-          {save.isError && <Alert tone="error">{errorMessage(save.error)}</Alert>}
+          {(save.error ?? link.error) && <Alert tone="error">{errorMessage(save.error ?? link.error)}</Alert>}
           <div className="flex items-end gap-2">
             <div className="flex-1"><Input label="Temporary password" value={password} onChange={(e) => setPassword(e.target.value)} className="font-mono" /></div>
             <Button variant="secondary" onClick={() => setPassword(generatePassword())}>New</Button>
@@ -387,8 +408,8 @@ function BranchesTab() {
                   )}
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
-                  {can("reports.sales", "reports.inventory") && <Link to={`/app/reports?branchId=${b.id}`} className="btn-chip"><BarChart3 className="size-4" />Reports</Link>}
-                  {can("audit.view") && <Link to={`/app/activity?branchId=${b.id}`} className="btn-chip"><Activity className="size-4" />Activity</Link>}
+                  {me?.product !== "HOSPITAL" && can("reports.sales", "reports.inventory") && <Link to={`/app/reports?branchId=${b.id}`} className="btn-chip"><BarChart3 className="size-4" />Reports</Link>}
+                  {can("audit.view") && <Link to={`${me?.product === "HOSPITAL" ? "/hospital/audit" : "/app/activity"}?branchId=${b.id}`} className="btn-chip"><Activity className="size-4" />Activity</Link>}
                   {manage && <button className="btn-chip" onClick={() => setEditing(b)}><Pencil className="size-4" />Edit branch</button>}
                 </div>
               </section>

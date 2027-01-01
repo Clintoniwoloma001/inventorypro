@@ -55,6 +55,7 @@ public class BookingService {
     private final NotificationService notifications;
     private final AuditService audit;
     private final AppProperties props;
+    private final Clinic clinic;
 
     private static final String VIEW = """
             \nSELECT a.*, d.display_name AS doctor_name, d.designation, s.name AS specialty_name, t.name AS type_name, t.encounter_kind, p.patient_no, p.full_name AS patient_name, n.id AS moved_to_id
@@ -158,8 +159,25 @@ public class BookingService {
         Long me = staff.me().map(e -> e.lng("id")).orElse(0L);
         return db.list(VIEW + """
                  \nAND a.appointment_date BETWEEN :from AND :to AND (CAST(:d AS bigint) IS NULL OR a.doctor_id = :d) AND (CAST(:s AS text) IS NULL OR a.status = :s) AND (NOT :mine OR d.employee_id = :me)
-                 AND (CAST(:like AS text) IS NULL OR a.full_name ILIKE :like OR a.phone ILIKE :like OR a.booking_ref ILIKE :like OR p.patient_no ILIKE :like)""" + com.inventrypro.common.BranchScope.clause("a.branch_id") + " ORDER BY a.starts_at, a.id LIMIT 500",
-                com.inventrypro.common.BranchScope.params(map("from", a, "to", b, "d", doctorId, "s", ScheduleService.blank(status), "mine", mine, "me", me, "like", ScheduleService.blank(q) == null ? null : "%" + q.trim() + "%"))).stream().map(this::shown).toList();
+                 AND (CAST(:like AS text) IS NULL OR a.full_name ILIKE :like OR a.phone ILIKE :like OR a.booking_ref ILIKE :like OR p.patient_no ILIKE :like)""" + own() + com.inventrypro.common.BranchScope.clause("a.branch_id") + " ORDER BY a.starts_at, a.id LIMIT 500",
+                clinic.reader(com.inventrypro.common.BranchScope.params(map("from", a, "to", b, "d", doctorId, "s", ScheduleService.blank(status), "mine", mine, "me", me, "like", ScheduleService.blank(q) == null ? null : "%" + q.trim() + "%")))).stream().map(this::shown).toList();
+    }
+
+    /** A doctor sees what is booked with them or by them; a nurse, the patients in their care; the front desk, administrators and owner, all of it. */
+    private String own() {
+        if (!clinic.limited()) return "";
+        return Principals.can("clinical.consult") ? " AND (d.employee_id = :rdE OR a.created_by = :rdU)" : " AND p.id IS NOT NULL AND " + Clinic.BASIS + " IS NOT NULL";
+    }
+
+    private void allowed(long id) {
+        if (clinic.limited()) db.require("Appointment", VIEW + " AND a.id = :id" + own(), clinic.reader(map("id", id)));
+    }
+
+    /** One appointment, for whoever may see it. */
+    @Transactional(readOnly = true)
+    public Row see(long id) {
+        allowed(id);
+        return row(id);
     }
 
     /** Records that might be the person who booked, for the front desk to confirm. Nobody is linked automatically. */
@@ -183,6 +201,7 @@ public class BookingService {
 
     @Transactional
     public Row move(long id, Instant startsAt, Long doctorId, String reason, String exceptionReason) {
+        allowed(id);
         return row(shift(id, startsAt, doctorId, reason, exceptionReason, "STAFF"));
     }
 
@@ -205,6 +224,7 @@ public class BookingService {
     /** CANCELLED or NO_SHOW, by staff. */
     @Transactional
     public void close(long id, String to, String reason) {
+        allowed(id);
         Row a = db.require("Appointment", "SELECT * FROM appointments WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", id));
         if (!OPEN.contains(a.str("status"))) throw ApiException.rule("APPOINTMENT_CLOSED", "This appointment can no longer be changed.");
         if ("NO_SHOW".equals(to) && a.instant("startsAt").isAfter(Clock.now())) throw ApiException.rule("NOT_YET", "The appointment time has not come yet.");
@@ -256,7 +276,7 @@ public class BookingService {
     /** Appointments whose old time is gone and who have not chosen a new one. */
     @Transactional(readOnly = true)
     public List<Row> needTime() {
-        return db.list(VIEW + " AND a.status = 'NEEDS_NEW_TIME' ORDER BY a.starts_at LIMIT 200").stream().map(this::shown).toList();
+        return db.list(VIEW + " AND a.status = 'NEEDS_NEW_TIME'" + own() + " ORDER BY a.starts_at LIMIT 200", clinic.reader(map())).stream().map(this::shown).toList();
     }
 
     // ------------------------------------------------------------------ the next visit, from the doctor's screen
@@ -279,7 +299,7 @@ public class BookingService {
                 \nSELECT e.id AS encounter_id, e.follow_up_on, p.id AS patient_id, p.patient_no, p.full_name AS patient_name, p.phone, c.full_name AS clinician_name, d.id AS doctor_id FROM encounters e JOIN patients p ON p.tenant_id = e.tenant_id AND p.id = e.patient_id AND p.status = 'ACTIVE'
                   LEFT JOIN employees c ON c.tenant_id = e.tenant_id AND c.id = e.clinician_id LEFT JOIN doctor_profiles d ON d.tenant_id = e.tenant_id AND d.employee_id = e.clinician_id
                  WHERE e.tenant_id = :tenantId AND e.follow_up_on IS NOT NULL AND e.follow_up_on <= :until AND e.status = 'COMPLETED' AND NOT EXISTS (SELECT 1 FROM encounters x WHERE x.tenant_id = e.tenant_id AND x.patient_id = e.patient_id AND x.id > e.id AND x.status <> 'CANCELLED')
-                   AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = e.tenant_id AND a.patient_id = e.patient_id AND a.created_at >= e.completed_at AND a.status NOT IN ('CANCELLED','RESCHEDULED','NO_SHOW')) ORDER BY e.follow_up_on LIMIT 200""", map("until", staff.today().plusDays(7)));
+                   AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.tenant_id = e.tenant_id AND a.patient_id = e.patient_id AND a.created_at >= e.completed_at AND a.status NOT IN ('CANCELLED','RESCHEDULED','NO_SHOW'))""" + clinic.only() + " ORDER BY e.follow_up_on LIMIT 200", clinic.reader(map("until", staff.today().plusDays(7))));
     }
 
     // ------------------------------------------------------------------ booking links

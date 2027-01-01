@@ -43,7 +43,7 @@ public class AppointmentController {
     @GetMapping("/{id:\\d+}")
     @Can("appointments.view")
     Row get(@PathVariable long id) {
-        return bookings.row(id);
+        return bookings.see(id);
     }
 
     @PostMapping

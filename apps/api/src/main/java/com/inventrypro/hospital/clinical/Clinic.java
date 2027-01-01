@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -95,35 +96,65 @@ public class Clinic {
 
     // ------------------------------------------------------------------ who may open a chart
 
+    /**
+     * Why a patient {@code p} is in the signed-in person's care, as SQL. One rule for opening a chart and for every list, so nobody
+     * is shown a patient they could not open. Use with {@link #reader(Map)}.
+     */
+    public static final String BASIS = """
+             \n(CASE
+                  WHEN EXISTS (SELECT 1 FROM patient_assignments x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.employee_id = :rdE AND x.ended_at IS NULL) THEN 'ASSIGNED'
+                  WHEN EXISTS (SELECT 1 FROM encounters x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.clinician_id = :rdE AND x.status <> 'CANCELLED') THEN 'THEIR_PATIENT'
+                  WHEN EXISTS (SELECT 1 FROM admissions x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.clinician_id = :rdE) THEN 'THEIR_PATIENT'
+                  WHEN EXISTS (SELECT 1 FROM procedures x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.surgeon_id = :rdE AND x.status <> 'CANCELLED') THEN 'THEIR_PATIENT'
+                  WHEN :rdDoctor AND EXISTS (SELECT 1 FROM clinical_notes x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.author_id = :rdU) THEN 'THEIR_PATIENT'
+                  WHEN EXISTS (SELECT 1 FROM appointments x JOIN doctor_profiles d ON d.tenant_id = x.tenant_id AND d.id = x.doctor_id WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND (d.employee_id = :rdE OR (:rdDoctor AND x.created_by = :rdU)) AND x.status NOT IN ('CANCELLED','NO_SHOW')) THEN 'APPOINTMENT'
+                  WHEN :rdDoctor AND p.created_by = :rdU THEN 'REGISTERED'
+                  WHEN (:rdNurse OR :rdDoctor) AND EXISTS (SELECT 1 FROM admissions x JOIN wards w ON w.tenant_id = x.tenant_id AND w.id = x.ward_id WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.status = 'ADMITTED'
+                         AND ((:rdNurse AND w.department_id = :rdD) OR EXISTS (SELECT 1 FROM ward_assignments a WHERE a.tenant_id = w.tenant_id AND a.ward_id = w.id AND a.employee_id = :rdE AND a.from_date <= :rdToday AND (a.to_date IS NULL OR a.to_date >= :rdToday)))) THEN 'WARD'
+                  WHEN (:rdNurse OR :rdDoctor) AND EXISTS (SELECT 1 FROM procedures x JOIN wards w ON w.tenant_id = x.tenant_id AND w.id = x.theatre_id WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.status IN ('SCHEDULED','IN_THEATRE','RECOVERY')
+                         AND ((:rdNurse AND w.department_id = :rdD) OR EXISTS (SELECT 1 FROM ward_assignments a WHERE a.tenant_id = w.tenant_id AND a.ward_id = w.id AND a.employee_id = :rdE AND a.from_date <= :rdToday AND (a.to_date IS NULL OR a.to_date >= :rdToday)))) THEN 'THEATRE'
+                  WHEN EXISTS (SELECT 1 FROM encounters x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.status NOT IN ('COMPLETED','CANCELLED','SCHEDULED')
+                         AND ((:rdNurse AND x.stage IN ('VITALS','DOCTOR','TESTS')) OR (:rdDoctor AND x.clinician_id IS NULL AND x.stage <> 'FRONT_DESK'))) THEN 'IN_THE_QUEUE'
+                  WHEN EXISTS (SELECT 1 FROM patient_access_grants g WHERE g.tenant_id = p.tenant_id AND g.patient_id = p.id AND g.user_id = :rdU AND g.expires_at > :rdNow) THEN 'EMERGENCY_ACCESS'
+                  WHEN :rdOwner THEN 'OWNER'
+                  WHEN NOT (SELECT h.restrict_charts FROM hospital_profiles h WHERE h.tenant_id = p.tenant_id) THEN 'OPEN_POLICY' END)""";
+
+    public Map<String, Object> reader(Map<String, Object> m) {
+        AuthPrincipal me = Principals.current().orElse(null);
+        Row e = me == null ? null : staff.me().orElse(null);
+        m.put("rdE", e == null ? 0L : e.lng("id"));
+        m.put("rdD", e == null || e.lng("departmentId") == null ? 0L : e.lng("departmentId"));
+        m.put("rdU", me == null || me.userId() == null ? 0L : me.userId());
+        m.put("rdNurse", me != null && !me.owner() && me.can("clinical.nursing"));
+        m.put("rdDoctor", me != null && !me.owner() && me.can("clinical.consult"));
+        m.put("rdOwner", me != null && me.owner());
+        m.put("rdNow", Clock.now());
+        m.put("rdToday", staff.today());
+        return m;
+    }
+
+    /** Doctors and nurses are shown only their own patients. The owner, and the people who give patients to doctors, see everybody. */
+    public boolean limited() {
+        AuthPrincipal me = Principals.current().orElse(null);
+        return me != null && me.type() == AuthPrincipal.Type.USER && !me.owner() && me.can("clinical.chart") && !me.can("clinical.assign");
+    }
+
+    /** SQL limiting a patient alias {@code p} to the reader's own patients. Always use with {@link #reader(Map)}. */
+    public String only() {
+        return limited() ? " AND " + BASIS + " IS NOT NULL" : "";
+    }
+
     /** Why the signed-in person may open this patient's chart, or null. */
     public String basis(long patientId) {
         AuthPrincipal me = Principals.current().orElse(null);
         if (me == null) return "SYSTEM";
         if (me.type() != AuthPrincipal.Type.USER || !me.can("clinical.chart")) return null;
-        Row e = staff.me().orElse(null);
-        // The owner holds every permission, which is not the same as caring for the patient.
-        boolean clinician = !me.owner();
-        Map<String, Object> p = map("p", patientId, "e", e == null ? 0L : e.lng("id"), "d", e == null || e.lng("departmentId") == null ? 0L : e.lng("departmentId"), "u", me.userId(), "now", Clock.now(), "today", staff.today(),
-                "nurse", clinician && me.can("clinical.nursing"), "doctor", clinician && me.can("clinical.consult"));
-        return db.one("""
-                \nSELECT CASE
-                  WHEN EXISTS (SELECT 1 FROM encounters x WHERE x.tenant_id = :tenantId AND x.patient_id = :p AND x.clinician_id = :e AND x.status <> 'CANCELLED') THEN 'THEIR_PATIENT'
-                  WHEN EXISTS (SELECT 1 FROM admissions x WHERE x.tenant_id = :tenantId AND x.patient_id = :p AND x.clinician_id = :e) THEN 'THEIR_PATIENT'
-                  WHEN EXISTS (SELECT 1 FROM procedures x WHERE x.tenant_id = :tenantId AND x.patient_id = :p AND x.surgeon_id = :e AND x.status <> 'CANCELLED') THEN 'THEIR_PATIENT'
-                  WHEN EXISTS (SELECT 1 FROM appointments x JOIN doctor_profiles d ON d.tenant_id = x.tenant_id AND d.id = x.doctor_id WHERE x.tenant_id = :tenantId AND x.patient_id = :p AND d.employee_id = :e AND x.status NOT IN ('CANCELLED','NO_SHOW')) THEN 'APPOINTMENT'
-                  WHEN (:nurse OR :doctor) AND EXISTS (SELECT 1 FROM admissions x JOIN wards w ON w.tenant_id = x.tenant_id AND w.id = x.ward_id WHERE x.tenant_id = :tenantId AND x.patient_id = :p AND x.status = 'ADMITTED'
-                         AND (w.department_id = :d OR EXISTS (SELECT 1 FROM ward_assignments a WHERE a.tenant_id = w.tenant_id AND a.ward_id = w.id AND a.employee_id = :e AND a.from_date <= :today AND (a.to_date IS NULL OR a.to_date >= :today)))) THEN 'WARD'
-                  WHEN (:nurse OR :doctor) AND EXISTS (SELECT 1 FROM procedures x JOIN wards w ON w.tenant_id = x.tenant_id AND w.id = x.theatre_id WHERE x.tenant_id = :tenantId AND x.patient_id = :p AND x.status IN ('SCHEDULED','IN_THEATRE','RECOVERY')
-                         AND (w.department_id = :d OR EXISTS (SELECT 1 FROM ward_assignments a WHERE a.tenant_id = w.tenant_id AND a.ward_id = w.id AND a.employee_id = :e AND a.from_date <= :today AND (a.to_date IS NULL OR a.to_date >= :today)))) THEN 'THEATRE'
-                  WHEN EXISTS (SELECT 1 FROM encounters x WHERE x.tenant_id = :tenantId AND x.patient_id = :p AND x.status NOT IN ('COMPLETED','CANCELLED','SCHEDULED')
-                         AND ((:nurse AND x.stage IN ('VITALS','DOCTOR','TESTS')) OR (:doctor AND (x.clinician_id IS NULL OR x.department_id = :d)))) THEN 'IN_THE_QUEUE'
-                  WHEN EXISTS (SELECT 1 FROM patient_access_grants g WHERE g.tenant_id = :tenantId AND g.patient_id = :p AND g.user_id = :u AND g.expires_at > :now) THEN 'EMERGENCY_ACCESS'
-                  WHEN NOT :owner AND NOT (SELECT h.restrict_charts FROM hospital_profiles h WHERE h.tenant_id = :tenantId) THEN 'OPEN_POLICY' END AS basis""", with(p, "owner", me.owner())).map(r -> r.str("basis")).orElse(null);
+        return db.one("SELECT " + BASIS + " AS basis FROM patients p WHERE p.tenant_id = :tenantId AND p.id = :id", reader(map("id", patientId))).map(r -> r.str("basis")).orElse(null);
     }
 
-    private static Map<String, Object> with(Map<String, Object> m, String k, Object v) {
-        m.put(k, v);
-        return m;
+    /** What somebody else wrote stays as they wrote it, for everybody including the owner. */
+    public void mine(Long author, String what) {
+        if (!Objects.equals(author, Principals.userIdOrNull())) throw ApiException.forbidden("NOT_YOURS", "Only the person who wrote this " + what + " can change it. Add your own instead.");
     }
 
     /** Refuses unless the reader cares for this patient, and keeps a record that the chart was opened. */

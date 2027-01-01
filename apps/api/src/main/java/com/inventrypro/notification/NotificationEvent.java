@@ -61,6 +61,11 @@ public enum NotificationEvent {
     APPOINTMENT_BOOKED("Appointments booked, moved or cancelled", "appointments.manage", true, false),
     APPOINTMENT_MINE("Your own appointments", "hospital.attendance.self", true, false),
     REPORT_OVERDUE("End-of-day reports not filed, and clock-outs without one", "accountability.review", true, true),
+    TASK_GIVEN("A task was given to you or your department", "hospital.attendance.self", true, true),
+    PAY_UPDATE("Your payslips and staff loans", "hospital.attendance.self", true, true),
+    LOAN_REQUESTED("A member of staff asked for a loan", "loans.manage", true, true),
+    PAYROLL_TO_APPROVE("Payroll is waiting for approval", "payroll.approve", true, true),
+    BLOOD_REQUESTED("Blood was requested", "blood.manage", true, true),
     STOCK_VARIANCE("A stock count did not agree", "accountability.review", true, true),
     EXPLANATION_REQUESTED("You are asked to explain a stock variance", "hospital.attendance.self", true, true),
     EXPLANATION_ANSWERED("A stock variance was explained", "accountability.review", true, true);

@@ -382,7 +382,7 @@ public class DispensingService {
         boolean cost = Principals.can("products.view_cost");
         if (!cost) d.remove("totalValue");
         d.put("lines", db.list("""
-                SELECT l.id, l.line_no, l.product_id, l.product_name, l.unit_code, l.batch_no, l.quantity, l.directions, l.days_supply, l.next_refill_date, l.early_refill, l.previous_refill_date, l.early_reason,
+                SELECT l.id, l.line_no, l.product_id, l.product_name, l.unit_code, l.batch_no, l.expiry_date, l.quantity, l.directions, l.days_supply, l.next_refill_date, l.early_refill, l.previous_refill_date, l.early_reason,
                        COALESCE((SELECT SUM(r.quantity) FROM dispensing_lines r WHERE r.tenant_id = l.tenant_id AND r.original_line_id = l.id), 0) AS returned
                   FROM dispensing_lines l WHERE l.tenant_id = :tenantId AND l.dispensing_id = :id ORDER BY l.line_no""", map("id", id)));
         d.put("returns", db.list("SELECT id, dispense_no, given_by_name, received_by_name, notes, created_at FROM dispensings WHERE tenant_id = :tenantId AND original_id = :id ORDER BY id", map("id", id)));

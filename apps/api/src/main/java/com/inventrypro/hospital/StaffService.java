@@ -155,6 +155,41 @@ public class StaffService {
         return id;
     }
 
+    /** One form for somebody who signs in: their account, roles and branches, and the staff record that clinical work and attendance need. */
+    public record NewAccount(@NotBlank @Size(max = 120) String fullName, @NotBlank @Email @Size(max = 190) String email, @Size(max = 40) String phone, @Size(max = 100) String jobTitle, Long departmentId,
+                             @jakarta.validation.constraints.NotEmpty Set<Long> roleIds, boolean allBranches, Set<Long> branchIds, @Size(max = 200) String temporaryPassword) {}
+
+    /** The account's number. A staff record with the same email and no account is linked rather than made twice. */
+    @Transactional
+    public long account(NewAccount f) {
+        long user = users.create(new UserService.NewUser(f.fullName(), f.email(), f.phone(), f.roleIds(), f.allBranches(), f.branchIds(), f.temporaryPassword()));
+        long branch = f.allBranches() || f.branchIds() == null || f.branchIds().isEmpty() ? headOffice() : f.branchIds().iterator().next();
+        Row known = db.one("SELECT id FROM employees WHERE tenant_id = :tenantId AND lower(email) = lower(:e) AND user_id IS NULL AND status = 'ACTIVE' ORDER BY id LIMIT 1", map("e", f.email().trim())).orElse(null);
+        if (known != null) {
+            db.update("UPDATE employees SET user_id = :u, job_title = COALESCE(:j, job_title), department_id = COALESCE(:d, department_id), updated_at = :now WHERE tenant_id = :tenantId AND id = :id", map("u", user, "j", f.jobTitle(), "d", f.departmentId(), "now", Clock.now(), "id", known.lng("id")));
+            audit.record("STAFF_UPDATED", "EMPLOYEE", known.lng("id"), "Gave " + f.fullName().trim() + " a sign-in account", branch, null);
+        } else record(f.fullName(), f.email(), f.phone(), f.jobTitle(), f.departmentId(), branch, user);
+        return user;
+    }
+
+    public record SelfForm(@NotBlank @Size(max = 100) String jobTitle, Long departmentId, Long branchId) {}
+
+    /** The owner, or an administrator, as a member of staff: needed to be booked, to see patients and to sign notes. */
+    @Transactional
+    public long self(SelfForm f) {
+        if (staff.me().isPresent()) throw ApiException.conflict("ALREADY_STAFF", "You already have a staff record.");
+        var me = Principals.require();
+        return record(me.name(), me.email(), null, f.jobTitle(), f.departmentId(), f.branchId() == null ? headOffice() : f.branchId(), me.userId());
+    }
+
+    private long headOffice() {
+        return db.require("Branch", "SELECT id FROM branches WHERE tenant_id = :tenantId ORDER BY is_head_office DESC, id LIMIT 1", map()).lng("id");
+    }
+
+    private long record(String name, String email, String phone, String title, Long department, long branch, long user) {
+        return create(new EmployeeForm(name, null, title, department, null, branch, user, null, staff.today(), phone, email, null, null, null, null, null, null, null), null);
+    }
+
     @Transactional
     public void update(long id, EmployeeForm f) {
         Row before = staff.visible(id);
@@ -197,7 +232,7 @@ public class StaffService {
     }
 
     private void check(Long id, EmployeeForm f, Long userId) {
-        Principals.requireBranch(f.branchId());
+        if (!Principals.can("users.manage")) Principals.requireBranch(f.branchId());
         db.require("Site", "SELECT id FROM branches WHERE tenant_id = :tenantId AND id = :id", map("id", f.branchId()));
         if (f.departmentId() != null) db.require("Department", "SELECT id FROM departments WHERE tenant_id = :tenantId AND id = :id", map("id", f.departmentId()));
         if (userId != null) {

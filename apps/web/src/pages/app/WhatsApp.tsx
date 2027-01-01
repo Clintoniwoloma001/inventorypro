@@ -101,8 +101,8 @@ const PLACEHOLDERS = [
   { token: "{business}", label: "Business name" },
 ];
 
-export function useWhatsAppSettings(enabled = true) {
-  return useQuery({ queryKey: ["whatsapp-settings"], queryFn: () => get<WhatsAppSettings>("/api/whatsapp/settings"), enabled });
+export function useWhatsAppSettings(enabled = true, root = "/api/whatsapp/settings") {
+  return useQuery({ queryKey: ["whatsapp-settings"], queryFn: () => get<WhatsAppSettings>(root), enabled });
 }
 
 /** Opens a wa.me link in a new tab without giving WhatsApp's page a handle on this one. */
@@ -506,7 +506,8 @@ function History() {
 
 // ------------------------------------------------------------------ setup
 
-function Setup({ settings }: { settings: WhatsAppSettings }) {
+/** {@code root} is where the settings live: a hospital keeps its own beside its patient messages. */
+export function Setup({ settings, root = "/api/whatsapp/settings" }: { settings: WhatsAppSettings; root?: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState({
@@ -515,11 +516,11 @@ function Setup({ settings }: { settings: WhatsAppSettings }) {
   });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((s) => ({ ...s, [k]: e.target.value }));
   const save = useMutation({
-    mutationFn: () => put<WhatsAppSettings>("/api/whatsapp/settings", { ...f, delaySeconds: Number(f.delaySeconds) }),
+    mutationFn: () => put<WhatsAppSettings>(root, { ...f, delaySeconds: Number(f.delaySeconds) }),
     onSuccess: (s) => { qc.setQueryData(["whatsapp-settings"], s); setF((x) => ({ ...x, apiKey: "" })); toast({ tone: "success", title: "WhatsApp settings saved" }); },
   });
   const test = useMutation({
-    mutationFn: () => post<{ ok: boolean; message: string }>("/api/whatsapp/settings/test"),
+    mutationFn: () => post<{ ok: boolean; message: string }>(`${root}/test`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["whatsapp-settings"] }),
   });
   const gateway = f.provider !== "CLICK_TO_CHAT";

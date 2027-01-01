@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 @PublicEndpoint
 public class PublicBookingController {
     private final BookingService bookings;
+    private final com.inventrypro.hospital.messages.PatientMessageService papers;
     private final Idempotency idempotency;
     private final ActingFor acting;
     private final NamedParameterJdbcTemplate jdbc;
@@ -78,6 +79,19 @@ public class PublicBookingController {
     @PostMapping("/appointment/{token}/cancel")
     Map<String, Object> cancel(@PathVariable String token) {
         return in("appointments", "token", token, () -> bookings.cancel(token));
+    }
+
+    record Answer(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 20) String answer) {}
+
+    /** A paper the hospital sent a patient. The token opens nothing by itself: the patient answers a question first. */
+    @GetMapping("/document/{token}")
+    Map<String, Object> document(@PathVariable String token) {
+        return in("patient_messages", "token_hash", com.inventrypro.security.Tokens.sha256(token), () -> papers.gate(token));
+    }
+
+    @PostMapping("/document/{token}")
+    Map<String, Object> openDocument(@PathVariable String token, @Valid @RequestBody Answer a) {
+        return in("patient_messages", "token_hash", com.inventrypro.security.Tokens.sha256(token), () -> papers.open(token, a.answer()));
     }
 
     private <T> T in(String table, String column, String value, Supplier<T> work) {

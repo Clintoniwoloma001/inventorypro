@@ -120,7 +120,7 @@ class PlatformHospitalTest extends HospitalTest {
         Res made = post("/api/platform/demo-hospital", admin(), Map.of("password", password));
         assertStatus(made, 200);
         long id = made.body().path("tenant").path("id").asLong();
-        assertThat(count("employees", id)).isEqualTo(40);
+        assertThat(count("employees", id)).isEqualTo(43);
         assertThat(made.body().path("clinical").asBoolean()).isTrue();
         assertThat(post("/api/platform/demo-hospital/clinic", admin(), Map.of("password", password)).code()).isEqualTo("ALREADY_ADDED");
         clinicalWeek(id, password);
@@ -129,6 +129,10 @@ class PlatformHospitalTest extends HospitalTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payment_transactions WHERE tenant_id = :t", Map.of("t", id), Long.class)).as("no invented payments").isZero();
         assertThat(jdbc.queryForObject("SELECT string_agg(DISTINCT status, ',' ORDER BY status) FROM purchase_requisitions WHERE tenant_id = :t", Map.of("t", id), String.class)).isEqualTo("ORDERED,REJECTED,RETURNED,SUBMITTED");
         String owner = login("owner@demo-hospital.example", password);
+        // An expired batch is there to be seen, marked as expired and left out of what can be given.
+        JsonNode metformin = get("/api/hospital/stock?q=Metformin", owner).body().path("items").path(0);
+        assertThat(metformin.path("expiredQuantity").asInt()).isEqualTo(180);
+        assertThat(metformin.path("daysLeft").asInt()).isPositive();
         assertThat(get("/api/auth/me", owner).body().path("demo").asBoolean()).isTrue();
         assertStatus(get("/api/hospital/dashboard", owner), 200);
         JsonNode reports = get("/api/hospital/reports", owner).body();
@@ -167,9 +171,9 @@ class PlatformHospitalTest extends HospitalTest {
                 "variance_explanations", "clock_out_exceptions", "appointments", "appointment_waitlist", "patient_access_grants")) assertThat(count(t, id)).as(t).isPositive();
         String doctor = login("doctor@demo-hospital.example", password), desk = login("frontdesk@demo-hospital.example", password), admin = login("admin@demo-hospital.example", password);
         java.util.Set<String> kinds = new java.util.HashSet<>();
-        for (JsonNode p : get("/api/hospital/clinical/board", doctor).body().path("patients")) kinds.add(p.path("category").asText());
+        for (JsonNode p : get("/api/hospital/clinical/board", admin).body().path("patients")) kinds.add(p.path("category").asText());
         assertThat(kinds).contains("INPATIENT", "OUTPATIENT", "EMERGENCY", "IN_THEATRE", "POST_THEATRE");
-        assertThat(get("/api/hospital/clinical/board?referred=true", doctor).body().path("patients").size()).isGreaterThanOrEqualTo(3);
+        assertThat(get("/api/hospital/clinical/board?referred=true", admin).body().path("patients").size()).isGreaterThanOrEqualTo(3);
         assertThat(get("/api/hospital/appointments/need-time", desk).body().size()).isEqualTo(2);
         java.util.Set<String> states = new java.util.HashSet<>(jdbc.queryForList("SELECT DISTINCT status FROM stock_variances WHERE tenant_id = :t", Map.of("t", id), String.class));
         assertThat(states).contains("OPEN", "EXPLANATION_REQUESTED", "RESOLVED");

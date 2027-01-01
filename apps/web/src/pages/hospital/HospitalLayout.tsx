@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Activity, Landmark, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, ReceiptText, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, type LucideIcon } from "lucide-react";
+import { Activity, Landmark, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, ReceiptText, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, Armchair, Banknote, Droplets, FolderOpen, HandCoins, ListTodo, Send, ShieldPlus, Utensils, Wallet, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ToastProvider } from "../../components/kit";
@@ -11,6 +11,7 @@ import { InstallButton } from "../../pwa/InstallButton";
 import { isStandalone } from "../../pwa/install";
 import { signOutDevice, syncPush } from "../../pwa/push";
 import { rememberProduct, SignedInElsewhere } from "../public/ProductSwitch";
+import { ChangePasswordButton, ForcedPassword } from "../app/ChangePassword";
 import { AlarmBanner, AlarmNudge, NotificationBell } from "../app/Notifications";
 import { HospitalMark } from "./HospitalMark";
 import { useH } from "./kit";
@@ -28,7 +29,7 @@ interface Item {
 }
 
 export const SECTIONS: { title: string; items: Item[] }[] = [
-  { title: "Overview", items: [{ to: "/hospital/dashboard", label: "Dashboard", icon: Home }, { to: "/hospital/approvals", label: "Approvals", icon: ClipboardCheck, module: ["HOSPITAL_PROCUREMENT", "HOSPITAL_EXPENSES"] }] },
+  { title: "Overview", items: [{ to: "/hospital/dashboard", label: "Dashboard", icon: Home }, { to: "/hospital/approvals", label: "Approvals", icon: ClipboardCheck, module: ["HOSPITAL_PROCUREMENT", "HOSPITAL_EXPENSES"] }, { to: "/hospital/tasks", label: "Tasks", icon: ListTodo, module: "HOSPITAL_WORKSPACE" }, { to: "/hospital/library", label: "Documents", icon: FolderOpen, module: "HOSPITAL_WORKSPACE" }] },
   {
     title: "Patient care",
     items: [
@@ -43,6 +44,10 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/hospital/lab", label: "Laboratory", icon: FlaskConical, any: ["lab.work", "lab.verify"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/clinical/services", label: "Scans and services", icon: Scan, any: ["clinical.reports"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/clinical/theatre", label: "Theatre", icon: Scissors, any: ["clinical.theatre"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/blood", label: "Blood bank", icon: Droplets, any: ["blood.view"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/immunisation", label: "Immunisation", icon: ShieldPlus, any: ["immunisation.give", "immunisation.manage"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/kitchen", label: "Kitchen", icon: Utensils, any: ["kitchen.view"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/send", label: "Send to patients", icon: Send, any: ["patients.send"], module: ["HOSPITAL_CLINICAL", "HOSPITAL_BILLING"] },
     ],
   },
   {
@@ -52,6 +57,8 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/hospital/shifts", label: "Shifts", icon: CalendarDays, any: ["hospital.attendance.self", "hospital.shifts.manage", "hospital.attendance.view"], module: "HOSPITAL_SHIFTS" },
       { to: "/hospital/leave", label: "Leave", icon: Palmtree, any: ["hospital.leave.self", "hospital.leave.approve", "hospital.leave.manage"], module: "HOSPITAL_LEAVE" },
       { to: "/hospital/staff", label: "Staff", icon: UsersRound, any: ["hospital.staff.view"], module: "HOSPITAL_STAFF" },
+      { to: "/hospital/payroll", label: "Payroll and loans", icon: Banknote, any: ["payroll.manage", "payroll.approve", "loans.manage"], module: "HOSPITAL_PAYROLL" },
+      { to: "/hospital/my-pay", label: "My pay", icon: Wallet, any: ["hospital.attendance.self"], module: "HOSPITAL_PAYROLL" },
     ],
   },
   {
@@ -59,6 +66,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
     items: [
       { to: "/hospital/dispensing", label: "Dispensing", icon: Pill, any: ["hospital.dispensing.view", "hospital.dispensing.create"], module: "HOSPITAL_DISPENSING" },
       { to: "/hospital/bills", label: "Patient bills", icon: ReceiptText, any: ["patient_billing.view"], module: "HOSPITAL_BILLING" },
+      { to: "/hospital/hmo", label: "HMOs", icon: HandCoins, any: ["hmo.view"], module: "HOSPITAL_BILLING" },
       { to: "/hospital/usage", label: "Items used", icon: Bandage, any: ["hospital.stock.use", "clinical.analytics", "hospital.reports.view"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/accountability", label: "End-of-day reports", icon: ClipboardList, any: ["accountability.report", "accountability.review", "accountability.settings"], module: "HOSPITAL_ACCOUNTABILITY" },
       { to: "/hospital/inventory", label: "Inventory", icon: Boxes, any: ["inventory.view"], module: "HOSPITAL_STORES" },
@@ -66,6 +74,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/hospital/procurement", label: "Procurement", icon: ShoppingCart, any: ["requisitions.create", "purchases.view", "hospital.procurement.view_all"], module: "HOSPITAL_PROCUREMENT" },
       { to: "/hospital/suppliers", label: "Suppliers", icon: Truck, any: ["suppliers.view"], module: "HOSPITAL_PROCUREMENT" },
       { to: "/hospital/expenses", label: "Expenses", icon: WalletCards, any: ["hospital.expenses.request", "expenses.view", "hospital.expenses.pay"], module: "HOSPITAL_EXPENSES" },
+      { to: "/hospital/assets", label: "Assets", icon: Armchair, any: ["assets.view"], module: "HOSPITAL_ASSETS" },
       { to: "/hospital/accounting", label: "Accounting", icon: Landmark, any: ["accounting.view"] },
     ],
   },
@@ -107,6 +116,7 @@ export function HospitalLayout() {
   if (!me) return <Navigate to="/hospital/login" replace state={{ from: location.pathname + location.search }} />;
   if (me.product !== "HOSPITAL" && isStandalone() && location.pathname === "/hospital/dashboard") return <SignedInElsewhere me={me} />;
   if (me.product !== "HOSPITAL") return <Navigate to="/app" replace />;
+  if (me.user.mustChangePassword) return <ForcedPassword />;
   return <ToastProvider><Shell me={me} /></ToastProvider>;
 }
 
@@ -169,6 +179,7 @@ function Shell({ me }: { me: UserMe }) {
       <p className={clsx("truncate px-3 text-xs", light ? "text-slate" : "text-white/70")}>{me.employee?.departmentName ?? (me.user.owner ? "Owner" : "")}</p>
       <div className="mt-3 flex flex-col gap-1">
         <InstallButton block variant="ghost" className={clsx("justify-start", light ? "text-slate" : "text-white/85 hover:bg-white/10")} />
+        <ChangePasswordButton className={light ? "text-slate hover:bg-cloud hover:text-navy" : "text-white/80 hover:bg-white/10 hover:text-white"} />
         <button onClick={signOut} className={clsx("flex items-center gap-3 rounded-xl px-3 py-2 text-sm", light ? "text-slate hover:bg-cloud hover:text-navy" : "text-white/80 hover:bg-white/10 hover:text-white")}><LogOut className="size-4" aria-hidden />Sign out</button>
       </div>
       <p className={clsx("mt-3 px-3 text-[11px]", light ? "text-slate" : "text-white/60")}>Hospital OS by InventryPro</p>

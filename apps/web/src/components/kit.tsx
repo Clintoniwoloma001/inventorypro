@@ -4,7 +4,7 @@ import { AlertTriangle, Camera, CheckCircle2, ChevronLeft, ChevronRight, Info, L
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { get } from "../lib/api";
 import { bars } from "../lib/barcode";
-import { money } from "../lib/format";
+import { date, money } from "../lib/format";
 import { useUserSession } from "../lib/session";
 import type { Page, Product } from "../lib/types";
 import { Button, Dialog } from "./ui";
@@ -420,5 +420,28 @@ export function UpgradeNotice({ feature }: { feature: string }) {
       {lifetime ? <p className="text-sm text-slate">Contact InventryPro to add it to your lifetime plan.</p>
         : <a href="/app/billing" className="font-semibold text-emerald-600 hover:underline">See plans →</a>}
     </div>
+  );
+}
+
+export interface Shelf { nextExpiry?: string | null; daysLeft?: number | null; expiredOn?: string | null; expiredQuantity?: number; undated?: boolean }
+const daysWord = (n: number) => (n < 0 ? "Expired" : n === 0 ? "expires today" : `${n} ${n === 1 ? "day" : "days"} left`);
+
+/** One expiry date with the days it has left, or a clear mark once it has passed. */
+export function ExpiryDate({ on, days, prefix = "Expires" }: { on: string | null | undefined; days?: number | null; prefix?: string }) {
+  if (!on) return <span className="text-slate">No expiry date</span>;
+  const left = days ?? Math.round((Date.parse(on) - Date.parse(today())) / 86_400_000);
+  if (left < 0) return <span className="font-semibold text-danger">Expired {date(on)}</span>;
+  return <span className={clsx(left <= 30 ? "font-semibold text-danger" : left <= 90 ? "font-semibold text-[#8a5f00]" : "text-slate")}>{prefix && `${prefix} `}{date(on)}, {daysWord(left)}</span>;
+}
+
+/** What a store holds of an item, by expiry: the first batch still in date, and anything expired that must not be given out. */
+export function ShelfExpiry({ item, unit, blank = null }: { item: Shelf; unit: string; blank?: ReactNode }) {
+  const gone = Number(item.expiredQuantity ?? 0);
+  if (!item.nextExpiry && !gone && !item.undated) return <>{blank}</>;
+  return (
+    <span className="num block text-xs font-normal">
+      {item.nextExpiry ? <ExpiryDate on={item.nextExpiry} days={item.daysLeft} /> : item.undated && <span className="text-slate">No expiry date recorded</span>}
+      {gone > 0 && <span className="block font-semibold text-danger">{gone} {unit} expired{item.expiredOn && ` ${date(item.expiredOn)}`}, not to be given out</span>}
+    </span>
   );
 }

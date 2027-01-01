@@ -44,10 +44,30 @@ public class EmailOutbox {
     }
 
     private void insert(Long tenantId, String to, String subject, String html) {
-        jdbc.update("""
-                INSERT INTO email_outbox (tenant_id, to_address, subject, html_body, status, next_attempt_at, created_at)
-                VALUES (:tenant, :to, :subject, :html, 'PENDING', :now, :now)""",
-                SqlRows.bind(map("tenant", tenantId, "to", to, "subject", subject, "html", html, "now", Clock.now())));
+        insert(tenantId, to, subject, html, null, null, null);
+    }
+
+    private long insert(Long tenantId, String to, String subject, String html, String sender, String file, byte[] bytes) {
+        Long id = jdbc.queryForObject("""
+                INSERT INTO email_outbox (tenant_id, to_address, subject, html_body, sender_name, attachment_name, attachment, status, next_attempt_at, created_at)
+                VALUES (:tenant, :to, :subject, :html, :sender, :file, :bytes, 'PENDING', :now, :now) RETURNING id""",
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource(SqlRows.bind(map("tenant", tenantId, "to", to, "subject", subject, "html", html, "sender", sender, "file", file, "now", Clock.now())))
+                        .addValue("bytes", bytes, java.sql.Types.BINARY), Long.class);
+        return id == null ? 0 : id;
+    }
+
+    /** From the business itself, in its own name and colour, with a PDF attached. The file is dropped from the queue once sent. */
+    public long queueFile(Long tenantId, String to, String subject, String business, String colour, String contact, String htmlBody, String file, byte[] bytes) {
+        String c = colour != null && colour.matches("#[0-9A-Fa-f]{6}") ? colour : "#0B2A4A";
+        String html = """
+                <!doctype html><html><body style="margin:0;background:#F4F7FA;font-family:Arial,Helvetica,sans-serif;color:#172033">
+                <table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:32px 16px">
+                <table role="presentation" width="560" style="max-width:560px;width:100%%;background:#FFFFFF;border-radius:12px;overflow:hidden" cellspacing="0" cellpadding="0">
+                <tr><td style="background:%s;padding:20px 28px;color:#FFFFFF;font-size:20px;font-weight:700">%s</td></tr>
+                <tr><td style="padding:28px;font-size:15px;line-height:1.6">%s</td></tr>
+                <tr><td style="padding:16px 28px;border-top:1px solid #E2E8F0;color:#64748B;font-size:12px">%s</td></tr>
+                </table></td></tr></table></body></html>""".formatted(c, HtmlUtils.htmlEscape(business), htmlBody, HtmlUtils.htmlEscape(contact));
+        return insert(tenantId, to, subject, html, business, file, bytes);
     }
 
     private String page(String heading, String content, String linkLabel, String link) {
@@ -77,13 +97,15 @@ public class EmailOutbox {
         for (Row m : due) {
             try {
                 MimeMessage msg = mail.createMimeMessage();
-                MimeMessageHelper h = new MimeMessageHelper(msg, "UTF-8");
-                h.setFrom(new InternetAddress(props.mail().from(), settings.get("email.sender_name", "InventryPro")));
+                byte[] file = (byte[]) m.get("attachment");
+                MimeMessageHelper h = new MimeMessageHelper(msg, file != null, "UTF-8");
+                h.setFrom(new InternetAddress(props.mail().from(), m.str("senderName") != null ? m.str("senderName") : settings.get("email.sender_name", "InventryPro")));
                 h.setTo(m.str("toAddress"));
                 h.setSubject(m.str("subject"));
                 h.setText(m.str("htmlBody"), true);
+                if (file != null) h.addAttachment(m.str("attachmentName"), new org.springframework.core.io.ByteArrayResource(file), "application/pdf");
                 mail.send(msg);
-                jdbc.update("UPDATE email_outbox SET status = 'SENT', sent_at = :now, attempts = attempts + 1 WHERE id = :id",
+                jdbc.update("UPDATE email_outbox SET status = 'SENT', sent_at = :now, attachment = NULL, attempts = attempts + 1 WHERE id = :id",
                         SqlRows.bind(map("now", Clock.now(), "id", m.lng("id"))));
                 sent++;
             } catch (Exception e) {

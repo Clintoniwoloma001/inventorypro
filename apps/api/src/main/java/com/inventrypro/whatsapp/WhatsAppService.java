@@ -401,7 +401,18 @@ public class WhatsAppService {
         return new Connection(Provider.valueOf(s.str("provider")), s.str("baseUrl"), sealed == null ? null : secrets.open(sealed), s.str("instanceName"));
     }
 
-    static String link(String phone, String text) {
+    /** The gateway, or null when messages are sent from the person's own device. */
+    public Connection connected() {
+        Row s = stored();
+        return Provider.valueOf(s.str("provider")) == Provider.CLICK_TO_CHAT ? null : connection(s);
+    }
+
+    /** As WhatsApp writes it, or null when it is not a usable number. */
+    public String number(String raw) {
+        return PhoneNumbers.normalise(raw, stored().str("defaultCountryCode"));
+    }
+
+    public static String link(String phone, String text) {
         return "https://wa.me/" + phone + "?text=" + URLEncoder.encode(text, StandardCharsets.UTF_8).replace("+", "%20");
     }
 

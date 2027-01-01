@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { addDays, Tabs } from "../../../components/kit";
+import { addDays, ExpiryDate, type Shelf, ShelfExpiry, Tabs } from "../../../components/kit";
 import { Alert, Badge, Button, Card, Empty, PageHeader, Spinner } from "../../../components/ui";
 import { errorMessage } from "../../../lib/api";
 import { date, money } from "../../../lib/format";
 import { DateRange, List, Pick, query, useH, useHospitalTime } from "../kit";
 import { Bars, Columns } from "./charts";
+import { Chips } from "./shared";
+
 import { Tile, Tiles } from "./FrontDesk";
 
 interface Data {
   patients: Record<"registered" | "newPatients" | "returningPatients" | "inpatients" | "admitted" | "discharged" | "averageStay" | "operations", number | null>; visits: Record<"total" | "completed" | "pending" | "emergency" | "referred" | "booked" | "walkIn" | "admitted" | "followUps" | "waitMinutes" | "visitMinutes", number | null>;
   trend: { day: string; visits: number; newPatients: number; admissions: number; prescriptions: number; tests: number }[]; doctors: { name: string; visits: number; completed: number; minutes: number | null }[]; bookings: { doctor: string; specialty: string; booked: number; attended: number; missed: number; cancelled: number; online: number; places: number }[];
-  medicines: Record<"prescriptions" | "lines" | "waiting" | "part" | "dispensed" | "dosesDue" | "dosesGiven" | "dosesMissed" | "dosesUnrecorded" | "lostValue" | "returns", number>; prescribed: { name: string; times: number; quantity: number; unitCode: string }[]; early: { n: number; patients: number; staff: number }; conditions: { name: string; code: string | null; patients: number }[]; lab: Record<"ordered" | "released" | "waiting" | "hours" | "late", number | null>; tests: { name: string; times: number }[];
+  medicines: Record<"prescriptions" | "lines" | "waiting" | "part" | "dispensed" | "dosesDue" | "dosesGiven" | "dosesMissed" | "dosesUnrecorded" | "lostValue" | "returns", number>; prescribed: (Shelf & { name: string; times: number; quantity: number; unitCode: string })[]; expiry: Batch[]; early: { n: number; patients: number; staff: number }; conditions: { name: string; code: string | null; patients: number }[]; lab: Record<"ordered" | "released" | "waiting" | "hours" | "late", number | null>; tests: { name: string; times: number }[];
   stores: { name: string; stockValue: number; patientUse: number; departmentUse: number; wasted: number; sent: number; received: number }[];
 }
 const MEASURES = [["visits", "Visits"], ["newPatients", "New patients"], ["admissions", "Admissions"], ["prescriptions", "Prescriptions"], ["tests", "Results released"]] as const;
@@ -47,13 +49,27 @@ export function Analytics() {
         ) : tab === "medicines" ? (
           <div className="flex flex-col gap-6">
             <Tiles><Tile label="Prescriptions" value={plain(Number(d.medicines.prescriptions))} note={`${d.medicines.lines} medicines`} /><Tile label="Not dispensed yet" value={d.medicines.waiting} note={`${d.medicines.part} partly`} /><Tile label="Ward doses given" value={share(d.medicines.dosesGiven, d.medicines.dosesDue)} note={`${d.medicines.dosesGiven} of ${d.medicines.dosesDue} due`} /><Tile label="Doses not recorded" value={d.medicines.dosesUnrecorded} warn={Number(d.medicines.dosesUnrecorded) > 0} note={`${d.medicines.dosesMissed} missed`} /><Tile label="Given before the date" value={d.early.n} warn={Number(d.early.n) > 0} note={`${d.early.patients} patients`} /><Tile label="Medicine lost" value={money(d.medicines.lostValue)} note={`${d.medicines.returns} returns`} /></Tiles>
-            <div className="grid items-start gap-6 lg:grid-cols-2"><Card title="Most prescribed"><Bars show={(v) => `${v} times`} rows={d.prescribed.map((p) => ({ name: p.name, value: Number(p.times), note: `${Number(p.quantity)} ${p.unitCode} in all` }))} /></Card><Card title="Laboratory tests"><Bars show={(v) => `${v} times`} rows={d.tests.map((t) => ({ name: t.name, value: Number(t.times) }))} /><p className="mt-4 border-t border-line pt-3 text-sm text-slate">{d.lab.released} released in {d.lab.hours ?? "—"} hours on average, {d.lab.late} later than promised, {d.lab.waiting} waiting now.</p></Card></div>
+            <div className="grid items-start gap-6 lg:grid-cols-2"><Card title="Most prescribed"><Bars show={(v) => `${v} times`} rows={d.prescribed.map((p) => ({ name: p.name, value: Number(p.times), note: <>{Number(p.quantity)} {p.unitCode} in all<ShelfExpiry item={p} unit={p.unitCode} blank={<span className="block text-xs">No expiry date recorded</span>} /></> }))} /></Card><Card title="Laboratory tests"><Bars show={(v) => `${v} times`} rows={d.tests.map((t) => ({ name: t.name, value: Number(t.times) }))} /><p className="mt-4 border-t border-line pt-3 text-sm text-slate">{d.lab.released} released in {d.lab.hours ?? "—"} hours on average, {d.lab.late} later than promised, {d.lab.waiting} waiting now.</p></Card></div>
+            <MedicineExpiry rows={d.expiry ?? []} />
           </div>
         ) : (
           <Card title="Stock by place"><List rows={d.stores} keyOf={(r) => r.name} empty="No stores" cols={[{ head: "Store", main: true, cell: (r) => r.name }, { head: "Stock now", right: true, cell: (r) => money(r.stockValue) }, { head: "Received", right: true, cell: (r) => money(r.received) }, { head: "Sent out", right: true, cell: (r) => money(r.sent) }, { head: "For patients", right: true, cell: (r) => money(r.patientUse) }, { head: "For the department", right: true, cell: (r) => money(r.departmentUse) }, { head: "Wasted", right: true, cell: (r) => <span className={Number(r.wasted) > 0 ? "font-bold text-danger" : ""}>{money(r.wasted)}</span> }]} /><p className="mt-4 text-sm"><Link to="/hospital/usage" className="font-semibold text-emerald-600 hover:underline">See item by item where gauze, gloves and reagents go</Link></p></Card>
         )}
       </>}
     </>
+  );
+}
+
+interface Batch { productId: number; productName: string; batchNo: string; warehouseId: number; warehouseName: string; quantity: number; unitCode: string; expiryDate: string | null; daysLeft: number | null }
+function MedicineExpiry({ rows }: { rows: Batch[] }) {
+  const gone = rows.filter((r) => r.daysLeft !== null && r.daysLeft < 0), soon = rows.filter((r) => r.daysLeft !== null && r.daysLeft >= 0 && r.daysLeft <= 90), blank = rows.filter((r) => r.daysLeft === null);
+  const [show, setShow] = useState<"ALL" | "GONE" | "SOON" | "BLANK">("ALL");
+  const shown = { ALL: rows, GONE: gone, SOON: soon, BLANK: blank }[show];
+  return (
+    <Card title="Expiry of medicines in stock" description="Every batch, the first to expire first. Expired medicines cannot be dispensed.">
+      <div className="mb-4"><Chips label="Show" options={[["ALL", `All batches, ${rows.length}`], ["GONE", `Expired, ${gone.length}`], ["SOON", `Within 90 days, ${soon.length}`], ["BLANK", `No expiry date, ${blank.length}`]]} value={show} onChange={setShow} /></div>
+      <List rows={shown} keyOf={(b) => `${b.productId}-${b.warehouseId}-${b.batchNo}`} empty="No batches here" cols={[{ head: "Medicine", main: true, cell: (b) => b.productName }, { head: "Batch", cell: (b) => b.batchNo }, { head: "Store", cell: (b) => b.warehouseName }, { head: "In stock", right: true, cell: (b) => `${Number(b.quantity)} ${b.unitCode}` }, { head: "Expires", cell: (b) => <ExpiryDate on={b.expiryDate} days={b.daysLeft} prefix="" /> }]} />
+    </Card>
   );
 }
 

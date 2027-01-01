@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import clsx from "clsx";
 import { ChevronDown, Download, Paperclip, Plus, Trash2, Upload, X } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { Pager, Table, Th, useToast } from "../../components/kit";
+import { Pager, type Shelf, ShelfExpiry, Table, Th, useToast } from "../../components/kit";
 import { Alert, Badge, Button, Dialog, Empty, Field, Spinner, statusTone } from "../../components/ui";
 import { ApiError, api, apiFile, errorMessage, get, upload } from "../../lib/api";
 import { date, newKey, titleCase } from "../../lib/format";
@@ -338,7 +338,7 @@ export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "
 
 // ------------------------------------------------------------------ lines of stock items
 
-export interface Stock {
+export interface Stock extends Shelf {
   id: number; sku: string; barcode: string | null; name: string; description: string | null; brand: string | null; categoryId: number | null; categoryName: string | null; supplyType: string | null; unitId: number; unitCode: string; allowsFraction: boolean;
   unitCost?: number; reorderLevel: number | null; reorderQuantity: number | null; preferredSupplierId: number | null; trackBatch: boolean; quantity: number; value?: number; sellingPrice?: number | null;
 }
@@ -373,7 +373,7 @@ export function ItemPicker({ onPick, store, exclude, inStockOnly, onCode, placeh
         <div className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-line bg-white py-1 shadow-xl">
           {found.isLoading ? <p className="px-4 py-3 text-sm text-slate">Searching…</p> : items.length === 0 ? <p className="px-4 py-3 text-sm text-slate">{inStockOnly ? "Nothing in this store matches." : "No items found."}</p> : items.map((s) => (
             <button key={s.id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(s)} className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left hover:bg-cloud">
-              <span className="min-w-0"><span className="block truncate font-medium text-navy">{s.name}</span><span className="text-xs text-slate">{s.sku}{s.categoryName ? ` · ${s.categoryName}` : ""}</span></span>
+              <span className="min-w-0"><span className="block truncate font-medium text-navy">{s.name}</span><span className="text-xs text-slate">{s.sku}{s.categoryName ? ` · ${s.categoryName}` : ""}</span><ShelfExpiry item={s} unit={s.unitCode} /></span>
               <span className={clsx("num shrink-0 text-sm", Number(s.quantity) <= 0 ? "text-danger" : "text-slate")}>{Number(s.quantity)} {s.unitCode}</span>
             </button>
           ))}

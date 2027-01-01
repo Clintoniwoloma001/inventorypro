@@ -11,7 +11,7 @@ InventryPro is a multi-tenant business app for Nigerian traders: stock, sales, p
 |---|---|
 | API: Java 21, Spring Boot 3.5 | `apps/api` |
 | Web: React 19, Vite, Tailwind | `apps/web` |
-| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V22). `database/migrations/postgresql` is an older copy that nothing uses. |
+| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V23). `database/migrations/postgresql` is an older copy that nothing uses. |
 | Deployment scripts | `deploy/scripts` |
 | Hospital OS, the second product: released 23 December 2026 | [HOSPITAL_OS.md](HOSPITAL_OS.md) |
 | How the owner uses stock, audits and greetings | [OWNER_GUIDE_STOCK_AND_GREETINGS.md](OWNER_GUIDE_STOCK_AND_GREETINGS.md) |
@@ -83,7 +83,7 @@ To see what is set: `vercel env ls production --scope imaginr --project inventor
 
 **How greetings go out:** a job looks every 5 minutes for businesses with a greeting turned on. From the chosen hour (07:00, 13:00 or 18:00, when `vercel.json` wakes the server) until 21:00 local time, each greeting creates one bulk message (`whatsapp_greeting_runs` stops a second). Gateways send it; click to chat waits for staff, who are notified. While a gateway message is being sent, `KeepAwake` visits the public address every minute so the server is not stopped halfway.
 
-**Migration order:** `flyway.out-of-order` is on because V21 went live before Hospital OS's V20 and V22.
+**Migration order:** `flyway.out-of-order` is on because V21 went live before Hospital OS's V20, V22 and V23.
 
 ## Rules to keep
 

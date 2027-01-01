@@ -2,19 +2,19 @@ import clsx from "clsx";
 import { Barcode, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { SearchBox, Tabs, useCan, useDebounced } from "../../components/kit";
+import { ExpiryDate, SearchBox, ShelfExpiry, Tabs, useCan, useDebounced } from "../../components/kit";
 import { Alert, Button, Card, Dialog, Input, PageHeader, Select } from "../../components/ui";
 import { errorMessage } from "../../lib/api";
-import { date, money } from "../../lib/format";
+import { money } from "../../lib/format";
 import type { Page } from "../../lib/types";
 import { Badge } from "../../components/ui";
-import { FormDialog, ItemPicker, List, nameOf, Paged, Pick, query, SUPPLY_TYPES, useH, useHospitalTime, useSave, useStockOptions, valuesFrom, type F, type Stock, type StockOptions } from "./kit";
+import { FormDialog, ItemPicker, List, nameOf, Paged, Pick, query, SUPPLY_TYPES, useH, useSave, useStockOptions, valuesFrom, type F, type Stock, type StockOptions } from "./kit";
 
 import { Labels } from "./Labels";
 
 type Work = "opening" | "adjust" | "count" | "transfer";
-interface Item extends Stock { nextExpiry: string | null }
-interface Batch { productId: number; productName: string; unitCode: string; warehouseId: number; warehouseName: string; batchNo: string; quantity: number; expiryDate: string | null }
+type Item = Stock;
+interface Batch { productId: number; productName: string; unitCode: string; warehouseId: number; warehouseName: string; batchNo: string; quantity: number; expiryDate: string | null; daysLeft: number | null }
 
 export function HospitalInventory() {
   const can = useCan();
@@ -43,7 +43,6 @@ export function HospitalInventory() {
 }
 
 function Items({ o, start, onOpen, onLabel }: { o?: StockOptions; start: string; onOpen?: (i: Item) => void; onLabel: (i: Item) => void }) {
-  const { today } = useHospitalTime();
   const [q, setQ] = useState("");
   const [store, setStore] = useState("");
   const [type, setType] = useState("");
@@ -60,7 +59,7 @@ function Items({ o, start, onOpen, onLabel }: { o?: StockOptions; start: string;
       <Paged q={list} page={page} onPage={setPage} onOpen={onOpen} empty={term || filter || type ? "No items match." : "No items yet."} cols={[
         { head: "Item", main: true, cell: (i) => <>{i.name}<span className="block text-xs font-normal text-slate">{i.sku}</span></> }, { head: "Category", cell: (i) => i.categoryName ?? "—" },
         { head: "In stock", right: true, cell: (i) => { const n = Number(i.quantity); return <span className={clsx("font-semibold", n <= 0 ? "text-danger" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "text-[#9a6b00]" : "text-navy")}>{n} {i.unitCode}<span className="block text-xs font-normal">{n <= 0 ? "Out of stock" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "Running low" : ""}</span></span>; } },
-        { head: "Reorder at", right: true, cell: (i) => (i.reorderLevel ? Number(i.reorderLevel) : "—") }, { head: "First expiry", cell: (i) => (i.nextExpiry ? <span className={clsx(i.nextExpiry < today && "font-semibold text-danger")}>{date(i.nextExpiry)}</span> : "—") }, { head: "Value", right: true, hidden: !cost, cell: (i) => money(i.value) },
+        { head: "Reorder at", right: true, cell: (i) => (i.reorderLevel ? Number(i.reorderLevel) : "—") }, { head: "Expiry", cell: (i) => <div className="md:min-w-40"><ShelfExpiry item={i} unit={i.unitCode} blank="—" /></div> }, { head: "Value", right: true, hidden: !cost, cell: (i) => money(i.value) },
         { head: "Price", right: true, cell: (i) => (Number(i.sellingPrice) > 0 ? money(i.sellingPrice) : "Not set") }, { head: "", right: true, cell: (i) => <Button size="sm" variant="ghost" aria-label={`Print a barcode label for ${i.name}`} onClick={(e) => { e.stopPropagation(); onLabel(i); }}><Barcode className="size-4" aria-hidden />Label</Button> },
       ]} />
     </Card>
@@ -68,16 +67,14 @@ function Items({ o, start, onOpen, onLabel }: { o?: StockOptions; start: string;
 }
 
 function Expiry({ o }: { o?: StockOptions }) {
-  const { today } = useHospitalTime();
   const [store, setStore] = useState("");
   const [days, setDays] = useState("90");
   const q = useH<Batch[]>(`/stock/batches${query({ warehouseId: store, withinDays: days })}`);
-  const left = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 86_400_000);
   return (
     <Card>
       <div className="mb-5 flex flex-wrap gap-2"><Pick label="Expiring" value={days} onChange={setDays} all="All batches" options={[["0", "Expired"], ["30", "Within 30 days"], ["90", "Within 90 days"], ["180", "Within 180 days"]]} />{(o?.stores.length ?? 0) > 1 && <Pick label="Store" value={store} onChange={setStore} all="All stores" options={o!.stores.map((s) => [s.id, s.name])} />}</div>
       <List q={q} rows={q.data} empty="No batches expire in this time." keyOf={(b) => `${b.productId}-${b.warehouseId}-${b.batchNo}`} cols={[{ head: "Item", main: true, cell: (b) => b.productName }, { head: "Batch", cell: (b) => b.batchNo }, { head: "Store", cell: (b) => b.warehouseName }, { head: "Quantity", right: true, cell: (b) => `${Number(b.quantity)} ${b.unitCode}` },
-        { head: "Expires", cell: (b) => (b.expiryDate ? <>{date(b.expiryDate)} {left(b.expiryDate) < 0 ? <Badge tone="red">Expired</Badge> : left(b.expiryDate) <= 90 && <Badge tone="gold">{left(b.expiryDate)} days</Badge>}</> : "Not recorded") }]} />
+        { head: "Expires", cell: (b) => <ExpiryDate on={b.expiryDate} days={b.daysLeft} prefix="" /> }]} />
     </Card>
   );
 }

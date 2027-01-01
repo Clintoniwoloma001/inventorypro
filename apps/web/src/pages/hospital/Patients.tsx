@@ -1,12 +1,15 @@
 import { ArrowLeft, FileText, Pill, Plus, Printer } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { BarcodeView, SearchBox, useCan, useDebounced, useFeature } from "../../components/kit";
+import { BarcodeView, SearchBox, Tabs, useCan, useDebounced, useFeature } from "../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Empty, Input, PageHeader, Spinner } from "../../components/ui";
 import { errorMessage } from "../../lib/api";
 import { date } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
 import type { Page } from "../../lib/types";
+import { CoverForm, type Cover } from "./care/Hmo";
+import { PaperList } from "./Papers";
+import { CareTeam } from "./clinical/CareTeam";
 import { CATEGORY_NAMES, Chips, QrView, Where, who, type Now } from "./clinical/shared";
 import { BillList } from "./Bills";
 import { DispenseView, Holding, Records, type Supply } from "./Dispensing";
@@ -57,13 +60,16 @@ export function Patients() {
   const [page, setPage] = useState(0);
   const [adding, setAdding] = useState(false);
   const [more, setMore] = useState(false);
-  const [f, setF] = useState({ category: "", departmentId: "", status: "", appointment: "", from: "", to: "" });
+  const { me } = useUserSession();
+  const both = !!me?.employee && can("clinical.consult", "clinical.nursing") && can("clinical.assign", "management.view");
+  const [f, setF] = useState({ category: "", departmentId: "", status: "", appointment: "", from: "", to: "", mine: both });
   const set = (p: Partial<typeof f>) => { setF({ ...f, ...p }); setPage(0); };
   const term = useDebounced(q, 250);
   const list = useH<Page<Patient>>(`/patients${query({ q: term, page, ...f })}`, { keep: true });
   return (
     <>
       <PageHeader title="Patients" actions={<>{can("patients.import") && <Link to="/hospital/patients/import"><Button variant="secondary">Bring in patients</Button></Link>}{can("hospital.patients.manage") && <Link to="/hospital/patients/duplicates"><Button variant="secondary">Find duplicates</Button></Link>}{can("hospital.patients.manage") && <Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Register patient</Button>}</>} />
+      {both && <Tabs value={f.mine ? "mine" : "all"} onChange={(v) => set({ mine: v === "mine" })} tabs={[{ value: "mine", label: "My patients" }, { value: "all", label: "Everybody" }]} />}
       <Card>
         <div className="mb-5 flex flex-col gap-3">
           <div className="flex flex-wrap gap-2"><SearchBox value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Name, patient ID or phone" /><Button variant="secondary" onClick={() => setMore(!more)}>{more ? "Fewer filters" : "More filters"}</Button></div>
@@ -75,7 +81,7 @@ export function Patients() {
             <span className="text-sm text-slate">Registered</span>{f.from ? <><DateRange from={f.from} to={f.to} max={today} onChange={(from, to) => set({ from, to })} /><Button size="sm" variant="ghost" onClick={() => set({ from: "", to: "" })}>Any date</Button></> : <Button size="sm" variant="secondary" onClick={() => set({ from: `${today.slice(0, 7)}-01`, to: today })}>Choose dates</Button>}
           </div>}
         </div>
-        <Paged q={list} page={page} onPage={setPage} onOpen={(p) => nav(clinical ? `/hospital/clinical/patients/${p.id}` : `/hospital/patients/${p.id}`)} empty={term || Object.values(f).some(Boolean) ? "No patient matches." : "No patients yet."} cols={[
+        <Paged q={list} page={page} onPage={setPage} onOpen={(p) => nav(clinical ? `/hospital/clinical/patients/${p.id}` : `/hospital/patients/${p.id}`)} empty={term || Object.values(f).some(Boolean) ? (f.mine && !term ? "No patients of your own. Look under everybody." : "No patient matches.") : "No patients yet."} cols={[
           { head: "Patient", main: true, cell: (p) => <>{p.fullName}<span className="num block text-xs font-normal text-slate">{[p.patientNo, who(p)].filter(Boolean).join(" · ")}</span></> }, { head: "Now", cell: (p) => <><Where p={p} />{p.wardName && <span className="mt-1 block text-xs text-slate">{p.wardName}{p.bedLabel && `, bed ${p.bedLabel}`}</span>}</> }, { head: "Phone", cell: (p) => p.phone ?? "—" },
           { head: "Allergies", cell: (p) => (p.allergies ? <span className="font-medium text-danger">{p.allergies}</span> : "—") }, { head: "Record", cell: (p) => (p.status === "ACTIVE" ? "Active" : <Status value={p.status} />) },
         ]} />
@@ -114,13 +120,16 @@ export function PatientDetail() {
         {m?.duplicates.some((d) => d.status === "OPEN") && <Alert tone="warning" title="This may be the same person as another record">{m.duplicates.filter((d) => d.status === "OPEN").map((d) => `${d.fullName}, ${d.patientNo} (${d.reasons.toLowerCase()})`).join("; ")}. <Link className="font-semibold underline" to="/hospital/patients/duplicates">Compare them</Link></Alert>}
         {p.allergies && <Alert tone="error" title="Allergies">{p.allergies}</Alert>}
         <div className="grid items-start gap-6 lg:grid-cols-2">
+          {clinical && can("clinical.assign", "clinical.chart", "hospital.patients.manage") && <CareTeam patientId={p.id} name={p.fullName} />}
           <Card title="Details"><Facts items={[["Sex", p.sex && sentence(p.sex)], ["Date of birth", p.dateOfBirth && date(p.dateOfBirth)], ["Phone", p.phone], ["Email", p.email], ["Blood group", p.bloodGroup], ["Address", [p.addressLine, p.state, p.country].filter(Boolean).join(", ")], ["Next of kin", [p.nextOfKin, p.nextOfKinRelationship, p.nextOfKinPhone].filter(Boolean).join(", ")], ["In an emergency", [p.emergencyName, p.emergencyRelationship, p.emergencyPhone].filter(Boolean).join(", ")], ["Insurance", [p.insuranceProvider, p.insuranceNo].filter(Boolean).join(", ")], ["Best way to reach them", p.preferredContact && sentence(p.preferredContact)], ["Registered", p.registeredOn && date(p.registeredOn)]]} /></Card>
+          {billing && can("hmo.view") && <CoverCard patient={p} />}
           {can("hospital.dispensing.view") || !m ? <Card title="Has now"><Holding rows={p.current ?? []} /></Card> : null}
           {m && <Card title="Identity numbers" actions={manage && <Button size="sm" variant="secondary" onClick={() => setOpen("id")}>Add</Button>}>{m.identifiers.length ? <Facts items={m.identifiers.map((i) => [IDS.find(([k]) => k === i.kind)?.[1] ?? i.kind, i.value])} /> : <p className="text-sm text-slate">None recorded. They are never required.</p>}</Card>}
           {m && <Card title="Consent" actions={can("hospital.patients.manage", "clinical.consult") && <Button size="sm" variant="secondary" onClick={() => setOpen("consent")}>Record</Button>}>{m.consents.length ? <ul className="flex flex-col gap-2 text-sm">{m.consents.map((c) => <li key={c.id} className="flex items-start gap-3"><Badge tone={c.given ? "green" : "red"}>{c.given ? "Agreed" : "Refused"}</Badge><span><b className="text-navy">{CONSENTS.find(([k]) => k === c.kind)?.[1]}</b><span className="block text-xs text-slate">{[c.givenByName, c.relationship].filter(Boolean).join(", ")} · {stamp(c.createdAt)}, recorded by {c.recordedByName}</span></span></li>)}</ul> : <p className="text-sm text-slate">Nothing recorded.</p>}</Card>}
           {m && <Card><Attachments type="PATIENT" id={p.id} canAdd={can("hospital.patients.manage", "clinical.consult", "clinical.nursing")} /></Card>}
         </div>
         {can("hospital.dispensing.view") && <Records patientId={p.id} />}
+        {can("patients.send") && <PaperList patientId={p.id} />}
         {billing && <BillList patientId={p.id} onOpen={(b) => nav(`/hospital/bills?view=${b}`)} />}
       </div>
       {open === "edit" && <PatientForm patient={p} onClose={close} />}
@@ -129,6 +138,18 @@ export function PatientDetail() {
       {open === "consent" && <FormDialog title="Record consent" fields={[{ name: "kind", label: "For what", type: "select", required: true, options: CONSENTS }, { name: "given", label: "They agreed", type: "check" }, { name: "givenByName", label: "Given by", required: true }, { name: "relationship", label: "Relationship to the patient" }, { name: "notes", label: "Notes", type: "textarea", wide: true }]} initial={{ kind: "", given: true, givenByName: p.fullName, relationship: "", notes: "" }} say="Consent recorded" onClose={close} send={() => ({ path: `/clinical/patients/${p.id}/consents` })} />}
       {params.get("view") && <DispenseView id={Number(params.get("view"))} onClose={() => setParams({})} />}
     </>
+  );
+}
+
+function CoverCard({ patient }: { patient: Patient }) {
+  const can = useCan();
+  const q = useH<Cover[]>(`/hmo/covers?patientId=${patient.id}`);
+  const [edit, setEdit] = useState<Cover | "new" | null>(null);
+  return (
+    <Card title="HMO cover" actions={can("hmo.manage", "hospital.patients.manage") && <Button size="sm" variant="secondary" onClick={() => setEdit("new")}>Add</Button>}>
+      {q.isLoading ? <Spinner /> : !q.data?.length ? <p className="text-sm text-slate">None. The patient pays.</p> : <ul className="flex flex-col gap-2 text-sm">{q.data.map((c) => <li key={c.id} className="flex items-center justify-between gap-3"><span><b className="text-navy">{c.hmoName}</b><span className="block text-slate">{[c.memberNo, c.planName, c.validUntil && `until ${date(c.validUntil)}`].filter(Boolean).join(" · ")}</span></span><span className="flex items-center gap-2"><Badge tone={c.inForce ? "green" : "red"}>{c.inForce ? "In force" : "Not in force"}</Badge>{can("hmo.manage", "hospital.patients.manage") && <Button size="sm" variant="ghost" onClick={() => setEdit(c)}>Edit</Button>}</span></li>)}</ul>}
+      {edit && <CoverForm cover={edit === "new" ? undefined : edit} patient={patient} onClose={() => setEdit(null)} />}
+    </Card>
   );
 }
 

@@ -37,6 +37,7 @@ public class InsightService {
     private final Clinic clinic;
     private final Staff staff;
     private final AuditService audit;
+    private final com.inventrypro.hospital.StoreService stores;
 
     /** What is waiting for the person signed in, by what their role can do. */
     @Transactional(readOnly = true)
@@ -97,7 +98,7 @@ public class InsightService {
     public List<Row> people(String can) {
         return db.list("""
                 \nSELECT e.id, e.full_name, e.job_title, d.name AS department_name FROM employees e LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id WHERE e.tenant_id = :tenantId AND e.status = 'ACTIVE'
-                   AND (CAST(:can AS text) IS NULL OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id AND rp.permission_code = :can WHERE ur.tenant_id = e.tenant_id AND ur.user_id = e.user_id)) ORDER BY e.full_name LIMIT 1000""", map("can", Clinic.text(can)));
+                   AND (CAST(:can AS text) IS NULL OR EXISTS (SELECT 1 FROM users o WHERE o.tenant_id = e.tenant_id AND o.id = e.user_id AND o.is_owner) OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id AND rp.permission_code = :can WHERE ur.tenant_id = e.tenant_id AND ur.user_id = e.user_id)) ORDER BY e.full_name LIMIT 1000""", map("can", Clinic.text(can)));
     }
 
     private static final String MINE = """
@@ -147,7 +148,11 @@ public class InsightService {
                        (SELECT COUNT(*) FROM medication_doses d WHERE d.tenant_id = :tenantId AND d.due_at >= :a AND d.due_at < LEAST(:b, :now) AND d.status = 'MISSED') AS doses_missed, (SELECT COUNT(*) FROM medication_doses d WHERE d.tenant_id = :tenantId AND d.due_at >= :a AND d.due_at < LEAST(:b, :now) AND d.status = 'DUE') AS doses_unrecorded,
                        (SELECT COALESCE(SUM(value), 0) FROM medication_losses x WHERE x.tenant_id = :tenantId AND x.created_at >= :a AND x.created_at < :b AND x.status IN ('RECORDED','DESTROYED')) AS lost_value, (SELECT COUNT(*) FROM medication_losses x WHERE x.tenant_id = :tenantId AND x.created_at >= :a AND x.created_at < :b AND x.kind = 'RETURN') AS returns
                   FROM medication_lines l WHERE l.tenant_id = :tenantId AND l.created_at >= :a AND l.created_at < :b""", p));
-        out.put("prescribed", db.list("SELECT l.medicine_name AS name, COUNT(*) AS times, SUM(l.quantity) AS quantity, l.unit_code FROM medication_lines l WHERE l.tenant_id = :tenantId AND l.created_at >= :a AND l.created_at < :b GROUP BY l.medicine_name, l.unit_code ORDER BY times DESC LIMIT 15", p));
+        List<Row> prescribed = db.list("SELECT l.medicine_name AS name, COUNT(*) AS times, SUM(l.quantity) AS quantity, l.unit_code, MAX(COALESCE(l.product_id, l.matched_product_id)) AS product_id FROM medication_lines l WHERE l.tenant_id = :tenantId AND l.created_at >= :a AND l.created_at < :b GROUP BY l.medicine_name, l.unit_code ORDER BY times DESC LIMIT 15", p);
+        out.put("prescribed", prescribed);
+        stores.expiry(prescribed, "productId", null);
+        // Every batch of medicine in stock, the first to expire first, whatever period is chosen.
+        out.put("expiry", stores.batches(null, null, null).stream().filter(x -> "PHARMACEUTICALS".equals(x.str("supplyType"))).toList());
         out.put("early", db.require("Early supplies", "SELECT COUNT(*) AS n, COUNT(DISTINCT d.patient_id) AS patients, COUNT(DISTINCT d.given_by_user_id) AS staff FROM dispensings d WHERE d.tenant_id = :tenantId AND d.early_refill AND d.dispensed_on BETWEEN :da AND :db", p));
         // Groups of one or two people are left out, so a figure never points at a patient.
         out.put("conditions", db.list("SELECT g.title AS name, g.code, COUNT(DISTINCT g.patient_id) AS patients FROM diagnoses g WHERE g.tenant_id = :tenantId AND g.diagnosed_on BETWEEN :da AND :db GROUP BY g.title, g.code HAVING COUNT(DISTINCT g.patient_id) >= 3 ORDER BY patients DESC LIMIT 15", p));

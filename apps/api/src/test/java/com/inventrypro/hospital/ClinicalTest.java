@@ -73,7 +73,9 @@ class ClinicalTest extends HospitalTest {
         refused(h.post("desk", "/clinical/visits", visitOf(p)), "ALREADY_HERE");
         // The front desk runs the queue but never opens the chart.
         assertStatus(h.get("desk", "/clinical/visits/" + visit), 403);
-        assertStatus(h.get("owner", "/clinical/patients/" + p + "/chart"), 403);
+        // The owner is also a doctor here, so the owner opens every chart and each opening is on record. An administrator opens none.
+        ok(h.get("owner", "/clinical/patients/" + p + "/chart"));
+        assertThat(jdbc.queryForObject("SELECT basis FROM patient_access_log WHERE tenant_id = :t AND patient_id = :p ORDER BY id DESC LIMIT 1", Map.of("t", h.id, "p", p), String.class)).isEqualTo("OWNER");
 
         assertThat(ok(h.get("nurse", "/clinical/queue?stage=VITALS")).size()).isEqualTo(1);
         ok(h.post("nurse", "/clinical/vitals", m("patientId", p, "encounterId", visit, "readings", List.of(m("code", "TEMP", "value", 38.4), m("code", "WEIGHT", "value", 64), m("code", "HEIGHT", "value", 160)))));
@@ -188,6 +190,55 @@ class ClinicalTest extends HospitalTest {
         assertThat(board.path("patients").path(0).path("cameAsEmergency").asBoolean()).isTrue();
         JsonNode left = ok(h.post("doctor", "/clinical/admissions/" + admission + "/discharge", m("outcome", "HOME", "summary", m("course", "Treated"))));
         assertThat(left.path("unused").size()).isZero();
+    }
+
+    /** Expired medicine is shown everywhere with its date, and neither the pharmacy, a department nor a nurse can give it out. */
+    @Test
+    void expired_medicine_is_shown_and_never_given() throws Exception {
+        Hospital h = clinic();
+        long ward = ward(h);
+        long amox = h.item("Amoxicillin 500mg", "PHARMACEUTICALS", true, 50);
+        h.open(amox, 30, "OLD-1", TODAY.plusDays(40));
+        h.open(amox, 20, "NEW-1", TODAY.plusDays(200));
+        long p = patient(h, "Dayo Bello");
+        h.made(h.post("doctor", "/clinical/admissions", m("patientId", p, "wardId", ward, "reason", "Observation", "source", "REFERRED", "referredFrom", "Hope Clinic", "clinicianId", h.employee.get("doctor"))));
+        long order = h.made(h.post("doctor", "/clinical/prescriptions", m("patientId", p, "lines", List.of(m("productId", amox, "dose", 500, "doseUnit", "mg", "unitsPerDose", 1, "route", "Oral", "frequency", "AS_NEEDED", "durationDays", 5, "quantity", 40)))));
+        JsonNode l = ok(h.get("pharmacist", "/clinical/pharmacy/" + order)).path("lines").path(0);
+        assertThat(l.path("nextExpiry").asText()).isEqualTo(TODAY.plusDays(40).toString());
+        assertThat(l.path("daysLeft").asInt()).isEqualTo(40);
+        assertThat(l.path("available").asInt()).isEqualTo(50);
+        long line = l.path("id").asLong();
+        h.made(h.post("pharmacist", "/clinical/pharmacy/" + order + "/dispense", m("warehouseId", h.store, "identityChecked", true, "receivedByEmployeeId", h.employee.get("nurse"), "lines", List.of(m("lineId", line, "quantity", 2)))));
+
+        // Forty-one days pass for the first batch, on the shelf and on the ward.
+        jdbc.getJdbcTemplate().execute("DO $$ BEGIN PERFORM set_config('session_replication_role', 'replica', true); UPDATE inventrypro.product_batches SET expiry_date = DATE '" + TODAY.minusDays(1) + "' WHERE tenant_id = " + h.id + " AND batch_no = 'OLD-1';"
+                + " UPDATE inventrypro.dispensing_lines SET expiry_date = DATE '" + TODAY.minusDays(1) + "' WHERE tenant_id = " + h.id + " AND batch_no = 'OLD-1'; END $$");
+
+        l = ok(h.get("pharmacist", "/clinical/pharmacy/" + order)).path("lines").path(0);
+        assertThat(l.path("available").asInt()).isEqualTo(20);
+        assertThat(l.path("expiredQuantity").asInt()).isEqualTo(28);
+        assertThat(l.path("nextExpiry").asText()).isEqualTo(TODAY.plusDays(200).toString());
+        JsonNode medicine = ok(h.get("doctor", "/clinical/medicines?q=Amoxicillin")).path(0);
+        assertThat(medicine.path("available").asInt()).isEqualTo(20);
+        assertThat(medicine.path("expiredQuantity").asInt()).isEqualTo(28);
+        JsonNode shelf = ok(h.get("owner", "/stock?q=Amoxicillin")).path("items").path(0);
+        assertThat(shelf.path("expiredQuantity").asInt()).isEqualTo(28);
+        assertThat(shelf.path("daysLeft").asInt()).isEqualTo(200);
+
+        // Named or not, the expired batch stays where it is.
+        refused(h.post("pharmacist", "/clinical/pharmacy/" + order + "/dispense", m("warehouseId", h.store, "identityChecked", true, "receivedByEmployeeId", h.employee.get("nurse"), "lines", List.of(m("lineId", line, "quantity", 1, "batchNo", "OLD-1")))), "BATCH_EXPIRED");
+        refused(h.post("pharmacist", "/clinical/pharmacy/" + order + "/dispense", m("warehouseId", h.store, "identityChecked", true, "receivedByEmployeeId", h.employee.get("nurse"), "lines", List.of(m("lineId", line, "quantity", 21)))), "INSUFFICIENT_STOCK");
+        refused(h.post("owner", "/dispensing/department", m("departmentId", h.department.get("WARD"), "warehouseId", h.store, "receivedByEmployeeId", h.employee.get("nurse"), "lines", List.of(m("productId", amox, "quantity", 1, "batchNo", "OLD-1")))), "BATCH_EXPIRED");
+
+        // The two already on the ward expired there: the nurse sees it and cannot give them.
+        JsonNode r = ok(h.get("nurse", "/clinical/round?wardId=" + ward)).path("lines").path(0);
+        assertThat(r.path("expiredOnHand").asInt()).isEqualTo(2);
+        Map<String, Object> dose = m("outcome", "GIVEN", "identityCheck", "WRISTBAND", "checks", CHECKS);
+        refused(h.post("nurse", "/clinical/prescription-lines/" + line + "/give", dose), "BATCH_EXPIRED");
+        h.made(h.post("pharmacist", "/clinical/pharmacy/" + order + "/dispense", m("warehouseId", h.store, "identityChecked", true, "receivedByEmployeeId", h.employee.get("nurse"), "lines", List.of(m("lineId", line, "quantity", 1)))));
+        ok(h.post("nurse", "/clinical/prescription-lines/" + line + "/give", dose));
+        assertThat(ok(h.get("nurse", "/clinical/prescription-lines/" + line + "/trace")).path("given").path(0).path("batches").asText()).contains("NEW-1");
+        assertThat(h.held(amox)).isEqualByComparingTo("47");
     }
 
     @Test

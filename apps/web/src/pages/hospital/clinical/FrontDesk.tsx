@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, Dialog, Empty, Field, Input, PageHeader, Sp
 import { errorMessage } from "../../../lib/api";
 import { query, ReasonDialog, sentence, Status, useH, useHospitalTime, useSave } from "../kit";
 import { PatientForm } from "../Patients";
+import { Give } from "./CareTeam";
 import { BookDialog, useDoctors, type Appointment } from "./booking";
 import { Chips, PatientPicker, PersonPicker, stageName, TRIAGE_CHOICES, TriageDot, waited, who, type Person, type QueueRow } from "./shared";
 
@@ -30,6 +31,7 @@ export function FrontDesk() {
   const [arriving, setArriving] = useState<Appointment | "walk-in" | null>(null);
   const [booking, setBooking] = useState(false);
   const [registering, setRegistering] = useState(false);
+  const [giving, setGiving] = useState<QueueRow | null>(null);
   const at = (s: string) => desk.data?.waiting.find((w) => w.stage === s);
   const list = appts.data ?? [];
   const todo = list.filter((a) => ["PENDING", "CONFIRMED", "NEEDS_NEW_TIME"].includes(a.status));
@@ -74,8 +76,9 @@ export function FrontDesk() {
           )}
         </Card>
       </div>
-      <div className="mt-6"><Card title="Patients here now"><QueueList rows={queue.data} loading={queue.isLoading} error={queue.error} /></Card></div>
+      <div className="mt-6"><Card title="Patients here now"><QueueList rows={queue.data} loading={queue.isLoading} error={queue.error} open={(r) => can("clinical.assign") && <Button size="sm" variant="ghost" onClick={() => setGiving(r)}>Give to</Button>} /></Card></div>
       {arriving && <CheckIn appointment={arriving === "walk-in" ? undefined : arriving} onClose={() => setArriving(null)} />}
+      {giving && <Give patientId={giving.patientId} name={giving.patientName} onClose={() => setGiving(null)} />}
       {booking && <BookDialog onClose={() => setBooking(false)} />}
       {registering && <PatientForm onClose={() => setRegistering(false)} />}
     </>

@@ -44,6 +44,15 @@ import { Receipts } from "./Receipts";
 import { Shifts } from "./Shifts";
 import { Staff, StaffDetail } from "./StaffPages";
 import { ProcurementApprovals } from "./Workflows";
+import { Blood } from "./care/Blood";
+import { HmoPage } from "./care/Hmo";
+import { Immunisation } from "./care/Immunisation";
+import { Kitchen } from "./care/Kitchen";
+import { Assets } from "./management/Assets";
+import { Library } from "./management/Library";
+import { MyPay, Payroll } from "./management/Payroll";
+import { Tasks } from "./management/Tasks";
+import { Papers } from "./Papers";
 
 /** Everything under /hospital. Loaded only when somebody goes there, so Business OS stays as light as it was. */
 export default function HospitalRoutes() {
@@ -102,6 +111,16 @@ export default function HospitalRoutes() {
         <Route path="suppliers" element={<HospitalSuppliers />} />
         <Route path="expenses" element={<Expenses />} />
         <Route path="accounting" element={<Accounting hospital />} />
+        <Route path="payroll" element={<Payroll />} />
+        <Route path="my-pay" element={<MyPay />} />
+        <Route path="assets" element={<Assets />} />
+        <Route path="library" element={<Library />} />
+        <Route path="tasks" element={<Tasks />} />
+        <Route path="blood" element={<Blood />} />
+        <Route path="immunisation" element={<Immunisation />} />
+        <Route path="kitchen" element={<Kitchen />} />
+        <Route path="hmo" element={<HmoPage />} />
+        <Route path="send" element={<Papers />} />
         <Route path="expenses/:id" element={<ExpenseDetail />} />
         <Route path="reports" element={<HospitalReports />} />
         <Route path="audit" element={<Activity />} />

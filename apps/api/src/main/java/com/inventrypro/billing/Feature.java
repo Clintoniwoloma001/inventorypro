@@ -17,7 +17,10 @@ public enum Feature {
     HOSPITAL_BRANDING("Hospital branding", Product.HOSPITAL),
     HOSPITAL_CLINICAL("Medical records, wards, laboratory and appointments", Product.HOSPITAL),
     HOSPITAL_ACCOUNTABILITY("End-of-day stock accountability", Product.HOSPITAL),
-    HOSPITAL_BILLING("Patient bills, invoices and receipts", Product.HOSPITAL);
+    HOSPITAL_BILLING("Patient bills, invoices and receipts", Product.HOSPITAL),
+    HOSPITAL_PAYROLL("Payroll and staff loans", Product.HOSPITAL),
+    HOSPITAL_ASSETS("Asset register", Product.HOSPITAL),
+    HOSPITAL_WORKSPACE("Document library and tasks", Product.HOSPITAL);
 
     public final String label;
     /** The product that offers it, or null when both do. */

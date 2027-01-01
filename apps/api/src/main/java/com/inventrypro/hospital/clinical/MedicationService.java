@@ -133,11 +133,13 @@ public class MedicationService {
             List<Row> batches = db.list("""
                     \nSELECT m.product_id, m.warehouse_id, m.batch_no, b.expiry_date, SUM(m.quantity) AS quantity FROM stock_movements m LEFT JOIN product_batches b ON b.tenant_id = m.tenant_id AND b.product_id = m.product_id AND b.batch_no = m.batch_no
                      WHERE m.tenant_id = :tenantId AND m.product_id IN (:ids) AND m.warehouse_id IN (:at) AND m.batch_no IS NOT NULL GROUP BY m.product_id, m.warehouse_id, m.batch_no, b.expiry_date HAVING SUM(m.quantity) > 0 ORDER BY b.expiry_date NULLS LAST""", p);
+            stores.expiry(out, "productId", at);
             for (Row r : out) {
                 Long id = r.lng("productId");
                 List<Row> mine = held.stream().filter(h -> h.lng("productId").equals(id)).toList();
                 r.put("form", form(r.str("form"), r.str("unitCode"), r.str("name")));
-                r.put("available", mine.stream().map(h -> h.dec("quantity")).reduce(BigDecimal.ZERO, BigDecimal::add));
+                // Expired stock is still held, but nobody can be given it.
+                r.put("available", mine.stream().map(h -> h.dec("quantity")).reduce(BigDecimal.ZERO, BigDecimal::add).subtract(r.dec("expiredQuantity")).max(BigDecimal.ZERO));
                 r.put("stores", mine);
                 r.put("batches", batches.stream().filter(b -> b.lng("productId").equals(id)).toList());
             }
@@ -233,7 +235,7 @@ public class MedicationService {
     /** Active prescriptions: what the patient is taking now. */
     private static final String TAKING = """
             \nSELECT l.id, l.order_id, COALESCE(l.product_id, l.matched_product_id) AS product_id, l.medicine_name, l.strength, l.form, l.dose, l.dose_unit, l.units_per_dose, l.route, l.frequency, l.times, l.rate, l.duration_days, l.quantity, l.unit_code, l.start_date, l.stop_date, l.instructions, l.status,
-                   o.order_no, o.clinician_name, o.inpatient, m.generic_name, m.active_ingredients, m.drug_class
+                   o.order_no, o.clinician_name, o.inpatient, (SELECT MIN(x.expiry_date) FROM dispensing_lines x WHERE x.tenant_id = l.tenant_id AND x.medication_line_id = l.id AND x.original_line_id IS NULL) AS supplied_expiry, m.generic_name, m.active_ingredients, m.drug_class
               FROM medication_lines l JOIN clinical_orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id LEFT JOIN medicine_details m ON m.tenant_id = l.tenant_id AND m.product_id = COALESCE(l.product_id, l.matched_product_id)
              WHERE l.tenant_id = :tenantId AND l.patient_id = :p AND l.stop_date >= :today AND l.status NOT IN ('STOPPED','CANCELLED','REJECTED')""";
 
@@ -502,11 +504,12 @@ public class MedicationService {
         o.put("allergies", db.list("SELECT substance, reaction, severity FROM patient_allergies WHERE tenant_id = :tenantId AND patient_id = :p AND status = 'ACTIVE'", map("p", patient)));
         o.put("holding", dispensing.current(patient));
         List<Row> lines = db.list(LINES + " AND l.order_id = :o ORDER BY l.line_no", map("o", id));
+        stores.expiry(lines, "itemId", o.lng("warehouseId") == null ? List.of() : List.of(o.lng("warehouseId")));
         for (Row l : lines) {
             l.put("alerts", db.list("SELECT kind, level, message, source, override_reason, override_by_name FROM medication_alerts WHERE tenant_id = :tenantId AND line_id = :l ORDER BY id", map("l", l.lng("id"))));
             l.put("history", clinic.events("PRESCRIPTION", l.lng("id")));
             l.put("batches", l.lng("itemId") == null ? List.of() : stores.batches(l.lng("itemId"), o.lng("warehouseId"), null));
-            l.put("available", l.lng("itemId") == null ? BigDecimal.ZERO : db.decimal("SELECT COALESCE(SUM(quantity - reserved_quantity), 0) FROM stock_balances WHERE tenant_id = :tenantId AND product_id = :p AND warehouse_id = :w", map("p", l.lng("itemId"), "w", o.lng("warehouseId"))));
+            l.put("available", l.lng("itemId") == null ? BigDecimal.ZERO : db.decimal("SELECT COALESCE(SUM(quantity - reserved_quantity), 0) FROM stock_balances WHERE tenant_id = :tenantId AND product_id = :p AND warehouse_id = :w", map("p", l.lng("itemId"), "w", o.lng("warehouseId"))).subtract(l.get("expiredQuantity") == null ? BigDecimal.ZERO : l.dec("expiredQuantity")).max(BigDecimal.ZERO));
         }
         o.put("lines", lines);
         o.put("dispensings", db.list("SELECT id, dispense_no, kind, given_by_name, received_by_name, received_by_relation, warehouse_id, dispensed_on, created_at, from_ward_stock, early_refill FROM dispensings WHERE tenant_id = :tenantId AND (order_id = :o OR original_id IN (SELECT x.id FROM dispensings x WHERE x.tenant_id = :tenantId AND x.order_id = :o)) ORDER BY id", map("o", id)));
@@ -674,10 +677,15 @@ public class MedicationService {
             else if ("MISSED_UNRECORDED".equals(s)) missed++;
         }
         List<Row> given = db.list("SELECT id, line_id, dose_id, outcome, dose, dose_unit, quantity, given_at, nurse_name, reason, response, adverse_reaction FROM medication_administrations WHERE tenant_id = :tenantId AND line_id IN (:ids) AND given_at >= :from AND given_at < :to ORDER BY given_at", p);
+        LocalDate today = staff.today();
+        List<Row> held = db.list("SELECT z.* FROM (SELECT x.medication_line_id AS line_id, x.expiry_date, " + LEFT + " AS \"left\" FROM dispensing_lines x WHERE x.tenant_id = :tenantId AND x.medication_line_id IN (:ids) AND x.original_line_id IS NULL) z WHERE z.\"left\" > 0", p);
         for (Row l : lines) {
+            List<Row> mine = held.stream().filter(h -> h.lng("lineId").equals(l.lng("id")) && h.get("expiryDate") != null).toList();
+            l.put("suppliedExpiry", mine.stream().map(h -> h.date("expiryDate")).filter(e -> !e.isBefore(today)).min(java.util.Comparator.naturalOrder()).orElse(null));
+            l.put("expiredOnHand", mine.stream().filter(h -> h.date("expiryDate").isBefore(today)).map(h -> h.dec("left")).reduce(BigDecimal.ZERO, BigDecimal::add));
             l.put("doses", doses.stream().filter(d -> d.lng("lineId").equals(l.lng("id"))).toList());
             l.put("given", given.stream().filter(d -> d.lng("lineId").equals(l.lng("id"))).toList());
-            l.put("wardStock", l.lng("wardStoreId") == null || l.lng("itemId") == null ? BigDecimal.ZERO : db.decimal("SELECT COALESCE(SUM(quantity), 0) FROM stock_balances WHERE tenant_id = :tenantId AND product_id = :p AND warehouse_id = :s", map("p", l.lng("itemId"), "s", l.lng("wardStoreId"))));
+            l.put("wardStock", l.lng("wardStoreId") == null || l.lng("itemId") == null ? BigDecimal.ZERO : stores.usable(l.lng("itemId"), l.lng("wardStoreId")));
         }
         return map("date", day, "lines", lines, "due", due, "overdue", overdue, "missed", missed, "checks", List.of(rules.str("administrationChecks").split(",")));
     }
@@ -718,12 +726,18 @@ public class MedicationService {
         List<Object[]> take = new ArrayList<>();
         if (given) {
             BigDecimal left = quantity;
+            LocalDate day = LocalDate.ofInstant(at, staff.zone()), expired = null;
             for (Row x : supplies(lineId)) {
+                if (x.get("expiryDate") != null && x.date("expiryDate").isBefore(day)) {
+                    expired = x.date("expiryDate");
+                    continue;
+                }
                 BigDecimal t = left.min(x.dec("left"));
                 if (t.signum() > 0) take.add(new Object[] {x.lng("id"), t});
                 left = left.subtract(t);
             }
             if (left.signum() > 0) {
+                if (!f.fromWardStock() && expired != null) throw ApiException.rule("BATCH_EXPIRED", "The " + l.str("medicineName") + " held for this patient expired on " + expired + ". Do not give it. Record it under Return or waste, and ask the pharmacy for more.");
                 if (!f.fromWardStock()) throw ApiException.rule("NOT_DISPENSED", "The pharmacy has not dispensed enough " + l.str("medicineName") + " for this dose. Use ward stock if the ward has it, or record that it was not available.", map("missing", left));
                 if (l.lng("wardStoreId") == null || l.lng("itemId") == null) throw ApiException.rule("NO_WARD_STORE", "This ward has no store of its own to take the medicine from.");
                 DocRef doc = dispensing.forPrescription(new DispensingService.Prescribed(patient, l.lng("orderId"), l.lng("admissionId"), l.lng("wardStoreId"), true, l.str("clinicianName"), staff.actor(), "Nurse", clinic.employee(), null,
@@ -745,7 +759,7 @@ public class MedicationService {
     }
 
     private List<Row> supplies(long lineId) {
-        return db.list("SELECT x.id, x.batch_no, " + LEFT + " AS \"left\" FROM dispensing_lines x WHERE x.tenant_id = :tenantId AND x.medication_line_id = :l AND x.original_line_id IS NULL ORDER BY x.expiry_date NULLS LAST, x.id FOR UPDATE OF x", map("l", lineId)).stream().filter(x -> x.dec("left").signum() > 0).toList();
+        return db.list("SELECT x.id, x.batch_no, x.expiry_date, " + LEFT + " AS \"left\" FROM dispensing_lines x WHERE x.tenant_id = :tenantId AND x.medication_line_id = :l AND x.original_line_id IS NULL ORDER BY x.expiry_date NULLS LAST, x.id FOR UPDATE OF x", map("l", lineId)).stream().filter(x -> x.dec("left").signum() > 0).toList();
     }
 
     // ------------------------------------------------------------------ not given: returned, wasted, broken

@@ -109,6 +109,26 @@ public class WhatsAppGateway {
         }
     }
 
+    /** A file with a few words. Some free gateway editions send text only; the caller then sends a link instead. */
+    public Result sendFile(Connection c, String phone, String caption, String name, String type, byte[] bytes) {
+        String data = java.util.Base64.getEncoder().encodeToString(bytes);
+        try {
+            HttpResponse<String> r = switch (c.provider()) {
+                case WAHA -> call(c, "POST", "/api/sendFile", Map.of("session", session(c), "chatId", phone + "@c.us", "caption", caption, "file", Map.of("mimetype", type, "filename", name, "data", data)), "X-Api-Key");
+                case EVOLUTION -> call(c, "POST", "/message/sendMedia/" + enc(c.instance()), Map.of("number", phone, "mediatype", "document", "mimetype", type, "caption", caption, "media", data, "fileName", name), "apikey");
+                case CLICK_TO_CHAT -> throw new IllegalArgumentException("Click to chat is sent from the person's own device");
+            };
+            return r.statusCode() >= 200 && r.statusCode() < 300 ? Result.ok(null) : Result.failed("The gateway answered " + r.statusCode() + ".");
+        } catch (ApiException e) {
+            return Result.failed(e.getMessage());
+        } catch (IOException e) {
+            return Result.failed("The gateway could not be reached: " + e.getClass().getSimpleName() + ".");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Result.failed("Interrupted.");
+        }
+    }
+
     private HttpResponse<String> call(Connection c, String method, String path, Object body, String keyHeader) throws IOException, InterruptedException {
         URI uri = URI.create(stripSlash(c.baseUrl()) + path);
         checkAddress(uri);

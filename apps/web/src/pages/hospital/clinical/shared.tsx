@@ -3,7 +3,7 @@ import { AlertTriangle, Check, ChevronDown, Plus, Trash2, X } from "lucide-react
 import qr from "qrcode-generator";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { NumInput, useDebounced } from "../../../components/kit";
+import { ExpiryDate, NumInput, ShelfExpiry, useDebounced } from "../../../components/kit";
 import { Badge, Button } from "../../../components/ui";
 import { date } from "../../../lib/format";
 import type { Page } from "../../../lib/types";
@@ -23,6 +23,7 @@ export interface Allergy { id: number; substance: string; reaction: string | nul
 export interface Vital { id?: number; code: string; label: string; value: number; unit: string | null; outOfRange: boolean; takenAt: string; recordedByName: string }
 export interface Diagnosis { id: number; code: string | null; title: string; rank?: string; certainty: string; status: string; diagnosedOn?: string; clinicianName?: string }
 export interface MedLine {
+  suppliedExpiry?: string | null;
   id: number; orderId: number; productId: number | null; itemId?: number | null; medicineName: string; strength: string | null; form: string; dose: number; doseUnit: string; unitsPerDose: number; route: string; frequency: string; times: string | null; asNeeded?: boolean; rate: string | null; durationDays: number; quantity: number; unitCode: string;
   startDate: string; stopDate: string; instructions: string | null; status: string; refills?: number; dispensed?: number; directions?: string; statusNote?: string | null; orderNo?: string; clinicianName?: string; inpatient?: boolean;
 }
@@ -199,7 +200,7 @@ export function PersonPicker({ can, label, value, onChange, all = "Choose a pers
 
 export const useMyStores = (on = true) => useH<Store[]>(on ? "/accountability/stores" : null);
 
-export interface Used { item: Pick<Stock, "id" | "name" | "unitCode"> & { trackBatch?: boolean }; quantity: string; batchNo: string; expected?: number }
+export interface Used { item: Pick<Stock, "id" | "name" | "unitCode" | "nextExpiry" | "daysLeft" | "expiredOn" | "expiredQuantity" | "undated"> & { trackBatch?: boolean }; quantity: string; batchNo: string; expected?: number }
 export const usedBody = (rows: Used[]) => rows.filter((u) => Number(u.quantity) > 0).map((u) => ({ productId: u.item.id, quantity: Number(u.quantity), batchNo: u.batchNo.trim() || null, expectedQuantity: u.expected ?? null }));
 
 /** Quantities really used, taken from one store. What was expected is shown beside it, never recorded on its own. */
@@ -209,7 +210,7 @@ export function UsedItems({ store, rows, onChange }: { store: string; rows: Used
     <div className="flex flex-col gap-2.5">
       {rows.map((r, i) => (
         <div key={r.item.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-cloud px-3 py-2">
-          <span className="min-w-36 flex-1 text-sm"><b className="text-navy">{r.item.name}</b>{r.expected !== undefined && <span className="block text-xs text-slate">Usually {r.expected} {r.item.unitCode}</span>}</span>
+          <span className="min-w-36 flex-1 text-sm"><b className="text-navy">{r.item.name}</b>{r.expected !== undefined && <span className="block text-xs text-slate">Usually {r.expected} {r.item.unitCode}</span>}<ShelfExpiry item={r.item} unit={r.item.unitCode} /></span>
           <NumInput label={`Quantity of ${r.item.name}`} className="w-24" value={r.quantity} placeholder="0" onChange={(v) => set(i, { quantity: v })} /><span className="w-10 text-sm text-slate">{r.item.unitCode}</span>
           {r.item.trackBatch && <input className="input w-32 px-2.5 py-1.5 text-sm" aria-label={`Batch of ${r.item.name}`} placeholder="Batch" value={r.batchNo} onChange={(e) => set(i, { batchNo: e.target.value })} />}
           <button type="button" className="rounded-lg p-1.5 text-slate hover:bg-white hover:text-danger" aria-label={`Remove ${r.item.name}`} onClick={() => onChange(rows.filter((_, n) => n !== i))}><Trash2 className="size-4" /></button>
@@ -274,7 +275,7 @@ export function VisitRecord({ v, onNote }: { v: PastVisit; onNote?: (n: Note) =>
       {v.notes.map((n) => <section key={n.id}><h4 className="mb-1 text-xs font-bold uppercase tracking-wide text-slate">{n.title}</h4><NoteText content={n.content} /><p className="mt-1.5 text-xs text-slate">{n.authorName}, {stamp(n.signedAt)}{n.versionNo > 1 && `, corrected (version ${n.versionNo})`}{onNote && <> · <button type="button" className="font-semibold text-emerald-600 hover:underline" onClick={() => onNote(n)}>Versions and corrections</button></>}</p></section>)}
       {v.diagnoses.length > 0 && block("Diagnosis", <ul className="text-sm">{v.diagnoses.map((d) => <li key={d.id}><b className="text-navy">{d.title}</b> <span className="text-slate">{[d.code, sentence(d.certainty).toLowerCase()].filter(Boolean).join(", ")}</span></li>)}</ul>)}
       {v.tests.length > 0 && block("Tests", <ul className="flex flex-col gap-2 text-sm">{v.tests.map((t) => <li key={t.id}><p className="font-semibold text-navy">{t.testName} {t.status !== "RELEASED" && <span className="font-normal text-slate">({sentence(t.status).toLowerCase()})</span>}</p>{t.results && <Results rows={t.results} />}{(t.interpretation || t.comments) && <p className="mt-1 text-slate">{[t.interpretation, t.comments].filter(Boolean).join(". ")}</p>}</li>)}</ul>)}
-      {v.medicines.length > 0 && block("Medicines", <ul className="flex flex-col gap-1 text-sm">{v.medicines.map((m) => <li key={m.id}><b className="text-navy">{m.medicineName}</b> <span className="text-slate">{m.directions}</span><span className="block text-xs text-slate">{Number(m.dispensed ?? 0)} of {Number(m.quantity)} {m.unitCode} dispensed{m.status === "STOPPED" ? ", stopped" : ""}</span></li>)}</ul>)}
+      {v.medicines.length > 0 && block("Medicines", <ul className="flex flex-col gap-1 text-sm">{v.medicines.map((m) => <li key={m.id}><b className="text-navy">{m.medicineName}</b> <span className="text-slate">{m.directions}</span><span className="block text-xs text-slate">{Number(m.dispensed ?? 0)} of {Number(m.quantity)} {m.unitCode} dispensed{m.status === "STOPPED" ? ", stopped" : ""}{m.suppliedExpiry && <>, <ExpiryDate on={m.suppliedExpiry} prefix="expires" /></>}</span></li>)}</ul>)}
       {v.orders.length > 0 && block("Other requests", <ul className="flex flex-col gap-1.5 text-sm">{v.orders.map((o) => <li key={o.id}><b className="text-navy">{o.title}</b> <span className="text-slate">{sentence(o.status).toLowerCase()}</span>{o.findings && <p className="whitespace-pre-wrap">{o.findings}{o.conclusion && ` ${o.conclusion}`}</p>}</li>)}</ul>)}
       {(v.followUp || v.followUpOn) && block("Plan", <p className="text-sm">{[v.followUp, v.followUpOn && `Next visit ${date(v.followUpOn)}`].filter(Boolean).join(". ")}</p>)}
     </div>

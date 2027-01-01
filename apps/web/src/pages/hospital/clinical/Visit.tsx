@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { ArrowLeft, Check, CheckCircle2, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { addDays, useDebounced } from "../../../components/kit";
+import { addDays, ExpiryDate, useDebounced } from "../../../components/kit";
 import { Alert, Button, Card, Field, Input, Spinner } from "../../../components/ui";
 import { api, ApiError, errorMessage } from "../../../lib/api";
 import { date } from "../../../lib/format";
@@ -50,7 +50,7 @@ export function Visit() {
           {v.now.orders.filter((o) => o.findings).map((o) => <p key={o.id} className="text-sm"><b className="text-navy">{o.title}:</b> {o.findings} {o.conclusion}</p>)}
         </div>
       </Card>
-      {v.patient.taking.length > 0 && <Card title="Taking now"><ul className="flex flex-col gap-2 text-sm">{v.patient.taking.map((m) => <li key={m.id}><b className="text-navy">{m.medicineName}</b> <span className="text-slate">until {date(m.stopDate)}</span></li>)}</ul></Card>}
+      {v.patient.taking.length > 0 && <Card title="Taking now"><ul className="flex flex-col gap-2 text-sm">{v.patient.taking.map((m) => <li key={m.id}><b className="text-navy">{m.medicineName}</b> <span className="text-slate">until {date(m.stopDate)}</span>{m.suppliedExpiry && <span className="block text-xs"><ExpiryDate on={m.suppliedExpiry} /></span>}</li>)}</ul></Card>}
       <EarlierMedicines id={v.patientId} onMore={() => nav(`/hospital/clinical/patients/${v.patientId}?tab=before`)} />
       {v.patient.history.length > 0 && <Card title="Known history"><ul className="flex flex-col gap-1.5 text-sm">{v.patient.history.map((h) => <li key={h.id}><span className="text-slate">{sentence(h.kind)}:</span> {h.details}</li>)}</ul></Card>}
       <Card title="Earlier visits" description={last.length ? undefined : "This is the patient's first visit recorded here."}>

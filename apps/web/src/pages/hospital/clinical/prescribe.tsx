@@ -6,8 +6,9 @@ import { Alert, Button, Dialog, Input } from "../../../components/ui";
 import { errorMessage } from "../../../lib/api";
 import { query, useH, useSave } from "../kit";
 import { Chips, TapList } from "./shared";
+import { date } from "../../../lib/format";
 
-export interface Medicine { productId: number | null; choiceId?: number; name: string; form: string; unitCode?: string; genericName?: string | null; strength?: string | null; route?: string | null; available: number; typed?: boolean; formulary?: string; allowsFraction?: boolean }
+export interface Medicine { productId: number | null; choiceId?: number; name: string; form: string; unitCode?: string; genericName?: string | null; strength?: string | null; route?: string | null; available: number; expiredQuantity?: number; nextExpiry?: string | null; daysLeft?: number | null; typed?: boolean; formulary?: string; allowsFraction?: boolean }
 export interface Dose { key: string; productId: number | null; name: string; form: string; unitCode: string; available: number | null; each: string; strength: string; unit: string; route: string; frequency: string; days: string; quantity: string; rate: string; instructions: string; override: string }
 export interface SafetyAlert { kind: string; level: "INFO" | "REVIEW" | "HARD_STOP"; message: string; source: string }
 
@@ -66,7 +67,7 @@ export function PickMedicines({ chosen, onChange }: { chosen: Dose[]; onChange: 
     <div className="flex flex-col gap-3">
       {chosen.length > 0 && <ul className="flex flex-wrap gap-2">{chosen.map((c) => <li key={c.key} className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 py-1.5 pl-3 pr-1.5 text-sm font-semibold text-emerald-600">{c.name}<button type="button" className="rounded p-1 hover:text-danger" aria-label={`Remove ${c.name}`} onClick={() => onChange(chosen.filter((x) => x.key !== c.key))}><Trash2 className="size-3.5" /></button></li>)}</ul>}
       <TapList label="Medicines" placeholder="Search medicines" loading={list.isFetching && !list.data} onSearch={setQ} chosen={chosen.map((c) => c.key)} typeWord="medicine" onType={(name) => { const m = { productId: null, name, form: "OTHER", available: 0 }; if (!chosen.some((c) => c.key === keyOf(m))) onChange([...chosen, startDose(m)]); }}
-        options={(list.data ?? []).map((m) => ({ key: keyOf(m), name: m.name, warn: !m.typed && Number(m.available) <= 0, note: m.typed ? "Typed before, not in the store" : Number(m.available) > 0 ? `${[m.genericName !== m.name && m.genericName, m.strength].filter(Boolean).join(" ")}${m.genericName || m.strength ? " · " : ""}${Number(m.available)} ${m.unitCode} in the pharmacy` : "Out of stock" }))}
+        options={(list.data ?? []).map((m) => ({ key: keyOf(m), name: m.name, warn: !m.typed && Number(m.available) <= 0, note: m.typed ? "Typed before, not in the store" : Number(m.available) > 0 ? `${[m.genericName !== m.name && m.genericName, m.strength].filter(Boolean).join(" ")}${m.genericName || m.strength ? " · " : ""}${Number(m.available)} ${m.unitCode} in the pharmacy${m.nextExpiry ? `, expires ${date(m.nextExpiry)}, ${m.daysLeft} days left` : ""}` : Number(m.expiredQuantity) > 0 ? "Only expired stock left" : "Out of stock" }))}
         onToggle={(o) => { const m = list.data?.find((x) => keyOf(x) === o.key); if (m) toggle(m); }} />
     </div>
   );

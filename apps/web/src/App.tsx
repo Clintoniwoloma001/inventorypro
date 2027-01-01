@@ -52,6 +52,7 @@ const HospitalWizard = lazy(() => import("./pages/admin/HospitalWizard"));
 const FenceOverview = lazy(() => import("./pages/admin/FenceOverview"));
 const BookingPage = lazy(() => import("./pages/public/Booking").then((m) => ({ default: m.BookingPage })));
 const AppointmentPage = lazy(() => import("./pages/public/Booking").then((m) => ({ default: m.AppointmentPage })));
+const PatientDocument = lazy(() => import("./pages/public/PatientDocument"));
 const Hospital = lazy(() => import("./pages/hospital/HospitalRoutes"));
 
 export function makeQueryClient() {
@@ -82,6 +83,7 @@ export function AppRoutes() {
       <Route path="/shop/:token" element={<Shop />} />
       <Route path="/shop/:token/:productId" element={<Shop />} />
       <Route path="/order/:token" element={<CustomerOrder />} />
+      <Route path="/document/:token" element={<Suspense fallback={<Spinner />}><PatientDocument /></Suspense>} />
       <Route path="/book/:slug" element={<Suspense fallback={<Spinner />}><BookingPage /></Suspense>} />
       <Route path="/appointment/:token" element={<Suspense fallback={<Spinner />}><AppointmentPage /></Suspense>} />
       {/* Inside /app so that they stay within the installed app. */}
