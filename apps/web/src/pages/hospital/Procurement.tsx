@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { SearchBox, Table, Tabs, Th, useCan, useDebounced } from "../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Spinner } from "../../components/ui";
@@ -81,12 +81,13 @@ export function RequisitionForm() {
 
 function Editor({ r }: { r?: Full }) {
   const nav = useNavigate();
+  const wanted = useLocation().state as { lines?: EditLine[] } | null;
   const { me } = useUserSession();
   const { today } = useHospitalTime();
   const o = useStockOptions();
   const departments = useDepartments();
   const [f, setF] = useState({ title: r?.title ?? "", category: r?.category ?? "MEDICAL_SUPPLIES", departmentId: String(r?.departmentId ?? me!.employee?.departmentId ?? ""), warehouseId: String(r?.warehouseId ?? ""), neededBy: r?.neededBy ?? "", reason: r?.reason ?? "" });
-  const [lines, setLines] = useState<EditLine[]>(r?.lines.map((l) => ({ item: { id: l.productId, name: l.productName, unitCode: l.unitCode, quantity: l.inStock }, quantity: String(Number(l.quantity)), price: l.estimatedPrice === null ? "" : String(Number(l.estimatedPrice)) })) ?? []);
+  const [lines, setLines] = useState<EditLine[]>(r ? r.lines.map((l) => ({ item: { id: l.productId, name: l.productName, unitCode: l.unitCode, quantity: l.inStock }, quantity: String(Number(l.quantity)), price: l.estimatedPrice === null ? "" : String(Number(l.estimatedPrice)) })) : (wanted?.lines ?? []));
   const stores = o.data?.stores.filter((s) => s.status === "ACTIVE") ?? [];
   const store = f.warehouseId || String(stores.find((s) => s.defaultStore)?.id ?? stores[0]?.id ?? "");
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
