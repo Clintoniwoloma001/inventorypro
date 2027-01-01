@@ -83,6 +83,20 @@ public class UserService {
 
     @Transactional
     public long create(NewUser f) {
+        long id = add(f);
+        notifications.send(NotificationEvent.ACCOUNT_CHANGE, "INFO", "New user added", f.fullName().trim() + " can now access your business account.", "/app/team", null, null);
+        return id;
+    }
+
+    /** An account for somebody already on the staff register. These are often made for a whole list at once, so the owner hears once a day, not once a person. */
+    @Transactional
+    public long createForStaff(NewUser f) {
+        long id = add(f);
+        notifications.send(NotificationEvent.ACCOUNT_CHANGE, "INFO", "Accounts created for staff", "Accounts were created for people on the staff register. See who has access under Users and roles.", "/hospital/team", "STAFF_ACCOUNTS:" + LocalDate.now(), null);
+        return id;
+    }
+
+    private long add(NewUser f) {
         entitlements.requireCapacity(Limit.MAX_USERS);
         String email = AuthService.normalise(f.email());
         if (jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = :e", Map.of("e", email), Long.class) > 0) {
@@ -103,7 +117,6 @@ public class UserService {
         assign(u, f.roleIds(), f.allBranches(), f.branchIds());
         if (!temporary) invite(u);
         audit.record("USER_CREATED", "USER", u.getId(), "Added user " + u.getFullName() + " (" + email + ")", null, Map.of("roleIds", f.roleIds()));
-        notifications.send(NotificationEvent.ACCOUNT_CHANGE, "INFO", "New user added", u.getFullName() + " can now access your business account.", "/app/team", null, null);
         return u.getId();
     }
 

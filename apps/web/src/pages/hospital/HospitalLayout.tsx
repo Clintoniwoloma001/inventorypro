@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Activity, Baby, Sprout, Landmark, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, ReceiptText, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, Armchair, Banknote, Droplets, FolderOpen, HandCoins, ListTodo, Send, ShieldPlus, Utensils, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Baby, Sprout, Landmark, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, ReceiptText, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, Armchair, Banknote, UserRoundSearch, Droplets, FolderOpen, HandCoins, ListTodo, Send, ShieldPlus, Utensils, Wallet, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ToastProvider } from "../../components/kit";
@@ -59,6 +59,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/hospital/shifts", label: "Shifts", icon: CalendarDays, any: ["hospital.attendance.self", "hospital.shifts.manage", "hospital.attendance.view"], module: "HOSPITAL_SHIFTS" },
       { to: "/hospital/leave", label: "Leave", icon: Palmtree, any: ["hospital.leave.self", "hospital.leave.approve", "hospital.leave.manage"], module: "HOSPITAL_LEAVE" },
       { to: "/hospital/staff", label: "Staff", icon: UsersRound, any: ["hospital.staff.view"], module: "HOSPITAL_STAFF" },
+      { to: "/hospital/recruitment", label: "Recruitment", icon: UserRoundSearch, any: ["recruitment.manage"], module: "HOSPITAL_STAFF" },
       { to: "/hospital/payroll", label: "Payroll and loans", icon: Banknote, any: ["payroll.manage", "payroll.approve", "loans.manage"], module: "HOSPITAL_PAYROLL" },
       { to: "/hospital/my-pay", label: "My pay", icon: Wallet, any: ["hospital.attendance.self"], module: "HOSPITAL_PAYROLL" },
     ],

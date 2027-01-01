@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, Plus, Share2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { addDays, NumInput, SearchBox, Tabs, useCan, useDebounced, useToast } from "../../../components/kit";
@@ -9,6 +9,7 @@ import { useUserSession } from "../../../lib/session";
 import { Combobox, DateRange, FormDialog, List, Pick, query, ReasonDialog, sentence, Status, useH, useHospitalTime, useSave, type F } from "../kit";
 import { BookDialog, useDoctors, useSetup, type Appointment, type Doctor } from "./booking";
 import { Chips, Trail } from "./shared";
+import { ShareBooking, type LinkRow } from "./ShareBooking";
 
 const WEEK: [number, string][] = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [7, "Sunday"]];
 
@@ -17,13 +18,14 @@ export function Appointments() {
   const [params, setParams] = useSearchParams();
   const view = params.get("view") ?? "LIST", settings = can("appointments.settings"), manage = can("appointments.manage");
   const need = useH<Appointment[]>("/appointments/need-time", { every: 60_000 });
-  const [booking, setBooking] = useState(false);
+  const [booking, setBooking] = useState(false), [sharing, setSharing] = useState(false);
   return (
     <>
-      <PageHeader title="Appointments" actions={manage && <Button onClick={() => setBooking(true)}><Plus className="size-4" aria-hidden />Book</Button>} />
+      <PageHeader title="Appointments" actions={<>{settings && <Button variant="secondary" onClick={() => setSharing(true)}><Share2 className="size-4" aria-hidden />Share booking link</Button>}{manage && <Button onClick={() => setBooking(true)}><Plus className="size-4" aria-hidden />Book</Button>}</>} />
       <Tabs value={view} onChange={(v) => setParams(v === "LIST" ? {} : { view: v })} tabs={[{ value: "LIST", label: "Bookings" }, { value: "NEEDS", label: `Need a new time${need.data?.length ? ` (${need.data.length})` : ""}` }, { value: "WAITING", label: "Waiting list" }, { value: "FOLLOW", label: "To call back" }, { value: "DOCTORS", label: "Doctors' schedules" }, { value: "DAYS", label: "Closed and extra days" }, { value: "LINKS", label: "Booking links", hidden: !settings }, { value: "KINDS", label: "Specialties and kinds", hidden: !settings }]} />
       {view === "LIST" ? <Bookings /> : view === "NEEDS" ? <Card description="The doctor is no longer available at these times. Each patient with an email has been asked to choose a new time. Nobody is moved without agreeing.">{<Rows q={need} empty="Nobody needs a new time" />}</Card> : view === "WAITING" ? <Waiting /> : view === "FOLLOW" ? <FollowUps /> : view === "DOCTORS" ? <Doctors /> : view === "DAYS" ? <Exceptions /> : view === "LINKS" ? <Links /> : <Kinds />}
       {booking && <BookDialog onClose={() => setBooking(false)} />}
+      {sharing && <ShareBooking onClose={() => setSharing(false)} />}
     </>
   );
 }
@@ -170,7 +172,6 @@ function Exceptions() {
   );
 }
 
-interface LinkRow { id: number; slug: string; name: string; specialtyId: number | null; doctorId: number | null; specialtyName: string | null; doctorName: string | null; heading: string | null; message: string | null; expiresOn: string | null; status: string; booked: number; createdAt: string }
 function Links() {
   const q = useH<LinkRow[]>("/appointments/links");
   const setup = useSetup(), doctors = useDoctors();
@@ -181,12 +182,11 @@ function Links() {
   const save = useSave<[LinkRow, string], unknown>(([l, status]) => ({ method: "PUT", path: `/appointments/links/${l.id}`, body: { ...body(l), status } }), { say: "Saved" });
   const fresh = useSave<LinkRow>((l) => ({ path: "/appointments/links", body: { ...body(l), status: "ACTIVE" } }), { say: "New address made, the old one is off", then: (_, l) => { save.mutate([l, "INACTIVE"]); setSwap(null); } });
   const fields: F[] = [{ name: "name", label: "Name for staff", required: true }, { name: "expiresOn", label: "Works until", type: "date", hint: "Empty means it does not end." }, { name: "specialtyId", label: "Only this specialty", type: "select", options: (setup.data?.specialties ?? []).map((s) => [s.id, s.name]) }, { name: "doctorId", label: "Only this doctor", type: "select", options: (doctors.data ?? []).map((d) => [d.id, d.displayName]) }, { name: "heading", label: "Heading on the page", wide: true }, { name: "message", label: "Message on the page", type: "textarea", wide: true }, { name: "status", label: "Status", type: "select", required: true, options: [["ACTIVE", "On"], ["INACTIVE", "Off"]] }];
-  const url = (l: LinkRow) => `${location.origin}/book/${l.slug}`;
   return (
     <Card title="Booking links" description="Each address opens only the booking page. It never leads into the hospital's own system." actions={<Button size="sm" onClick={() => setEdit("new")}>New link</Button>}>
       <List q={q} rows={q.data} empty="No booking link yet" cols={[{ head: "Link", main: true, cell: (r) => r.name }, { head: "For", cell: (r) => r.doctorName ?? r.specialtyName ?? "Every doctor online" }, { head: "Booked", right: true, cell: (r) => r.booked }, { head: "Works until", cell: (r) => (r.expiresOn ? date(r.expiresOn) : "No end") }, { head: "Status", cell: (r) => <Badge tone={r.status === "ACTIVE" ? "green" : "slate"}>{r.status === "ACTIVE" ? "On" : "Off"}</Badge> }]} actions={(r) => <>{r.status === "ACTIVE" && <Button size="sm" onClick={() => setShare(r)}>Share</Button>}<Button size="sm" variant="secondary" onClick={() => setEdit(r)}>Change</Button>{r.status === "ACTIVE" && <Button size="sm" variant="ghost" onClick={() => setSwap(r)}>New address</Button>}<Button size="sm" variant="ghost" onClick={() => save.mutate([r, r.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"])}>{r.status === "ACTIVE" ? "Turn off" : "Turn on"}</Button></>} />
       {edit && <FormDialog title={edit === "new" ? "New booking link" : "Change the link"} fields={fields} initial={edit === "new" ? { name: "", expiresOn: "", specialtyId: "", doctorId: "", heading: "", message: "", status: "ACTIVE" } : Object.fromEntries(fields.map((x) => [x.name, String((edit as unknown as Record<string, unknown>)[x.name] ?? "")]))} say="Link saved" onClose={() => setEdit(null)} send={() => ({ method: edit === "new" ? "POST" : "PUT", path: edit === "new" ? "/appointments/links" : `/appointments/links/${edit.id}` })} />}
-      {share && <Dialog open onClose={() => setShare(null)} size="lg" title={share.name}><div className="flex flex-col gap-5"><CopyLine open label="Address" text={url(share)} /><CopyLine label="For your website" text={`<iframe src="${url(share)}" title="Book an appointment" style="width:100%;height:900px;border:0"></iframe>`} /><div><p className="label">How it looks</p><iframe src={`/book/${share.slug}`} title="Booking page" className="h-96 w-full rounded-xl border border-line" /></div></div></Dialog>}
+      {share && <ShareBooking first={share} onClose={() => setShare(null)} />}
       {swap && <Dialog open onClose={() => setSwap(null)} title="Make a new address?" footer={<><Button variant="secondary" onClick={() => setSwap(null)}>Keep the old one</Button><Button loading={fresh.isPending} onClick={() => fresh.mutate(swap)}>Make a new address</Button></>}><p className="text-sm">The old address stops working at once. Patients already booked keep their appointments.</p></Dialog>}
     </Card>
   );

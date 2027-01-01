@@ -206,6 +206,7 @@ class SpecialtyTest extends HospitalTest {
         refused(h.post("doctor", "/maternity/babies/" + v.path("babies").path(1).path("id").asLong() + "/register", m("fullName", "No")), "STILLBORN");
         long child = h.made(h.post("doctor", "/maternity/babies/" + girl + "/register", m("fullName", "Baby Ada")));
         refused(h.post("doctor", "/maternity/babies/" + girl + "/register", m("fullName", "Baby Ada")), "ALREADY_REGISTERED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patient_assignments WHERE tenant_id = :t AND patient_id = :p AND employee_id = :e AND ended_at IS NULL", Map.of("t", h.id, "p", child, "e", h.employee.get("doctor")), Long.class)).isEqualTo(1);
         assertThat(ok(h.get("doctor", "/patients/" + child)).path("nextOfKin").asText()).isEqualTo("Ada Mother");
         refused(h.post("doctor", "/maternity/entries/" + birth + "/void", m("reason", "Too late")), "BABY_REGISTERED");
         ok(h.post("doctor", "/maternity/" + g + "/entries", entry("POSTNATAL_BABY", "baby", 1, "weight", 2850, "feeding", "Breast")));

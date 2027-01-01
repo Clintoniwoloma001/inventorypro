@@ -5,7 +5,7 @@ import { ExpiryDate, Tabs, useCan } from "../../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Empty, Field, Input, Spinner } from "../../../components/ui";
 import { ApiError, errorMessage } from "../../../lib/api";
 import { date } from "../../../lib/format";
-import { EarlierMedicines, PreviousRecords } from "../PatientImport";
+import { EarlierCare, PreviousRecords } from "../PatientImport";
 import { Attachments, DateRange, FormDialog, List, Pick, query, ReasonDialog, sentence, Status, useH, useHospitalTime, useSave } from "../kit";
 import { EmergencyAccess } from "./access";
 import { TrendLine } from "./charts";
@@ -64,7 +64,7 @@ export function Chart() {
             <Card title="Medicines now">{p.taking.length ? <ul className="flex flex-col gap-2.5 text-sm">{p.taking.map((m) => <li key={m.id}><button type="button" className="text-left font-bold text-navy hover:underline" onClick={() => setTrace(m.id)}>{m.medicineName}</button><span className="block text-slate">{m.directions ?? `${Number(m.dose)} ${m.doseUnit}`} · until {date(m.stopDate)}{m.suppliedExpiry && <span className="block text-xs"><ExpiryDate on={m.suppliedExpiry} /></span>}</span></li>)}</ul> : <p className="text-sm text-slate">None prescribed here.</p>}
               {p.holding.length > 0 && <div className="mt-4 border-t border-line pt-3"><p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate">Collected from the pharmacy</p><ul className="flex flex-col gap-1 text-sm">{p.holding.map((h) => <li key={h.productId}>{Number(h.quantity)} {h.unitCode} {h.productName}, next due {date(h.nextRefillDate)}</li>)}</ul></div>}</Card>
             <CareTeam patientId={p.id} name={p.fullName} />
-            {!!before.data?.length && <EarlierMedicines id={p.id} onMore={() => setTab("before")} />}
+            {!!before.data?.length && <EarlierCare id={p.id} onMore={() => setTab("before")} />}
             <Card title="Allergies" actions={care && <Button size="sm" variant="secondary" onClick={() => setOpen("allergy")}>Add</Button>}>{p.allergyList.length ? <ul className="flex flex-col gap-2 text-sm">{p.allergyList.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-2"><AlertTriangle className="size-4 text-danger" aria-hidden /><b className="text-navy">{a.substance}</b><span className="text-slate">{[a.reaction, sentence(a.severity).toLowerCase()].filter(Boolean).join(", ")}</span>{care && <button type="button" className="text-xs font-semibold text-slate hover:underline" onClick={() => setSettle({ what: "allergy", id: a.id, name: a.substance })}>Change</button>}</li>)}</ul> : <p className="text-sm text-slate">{p.allergies || "Not asked yet."}</p>}</Card>
             <Card title="Known history" actions={care && <Button size="sm" variant="secondary" onClick={() => setOpen("history")}>Add</Button>}>{p.history.length ? <ul className="flex flex-col gap-2 text-sm">{p.history.map((h) => <li key={h.id}><span className="text-slate">{sentence(h.kind)}{h.since && `, since ${h.since}`}:</span> {h.details} {care && <button type="button" className="text-xs font-semibold text-slate hover:underline" onClick={() => setSettle({ what: "history", id: h.id, name: h.details })}>Change</button>}</li>)}</ul> : <p className="text-sm text-slate">None recorded.</p>}</Card>
             <Card title={p.admissionId ? "On admission" : "Next appointment"}>

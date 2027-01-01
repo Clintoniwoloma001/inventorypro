@@ -11,6 +11,7 @@ import com.inventrypro.hospital.PatientService;
 import com.inventrypro.hospital.Staff;
 import com.inventrypro.hospital.clinical.Clinic;
 import com.inventrypro.common.DocType;
+import com.inventrypro.security.Principals;
 import com.inventrypro.tenancy.Numbers;
 import com.inventrypro.tenancy.TenantDb;
 import jakarta.validation.Valid;
@@ -271,6 +272,11 @@ public class MaternityService {
         Row p = patients.save(null, new PatientService.PatientForm(null, fullName, b.str("sex"), b.instant("bornAt").atZone(staff.zone()).toLocalDate(), null, mother.str("addressLine"), mother.str("fullName"), mother.str("phone"), null, "DIED".equals(b.str("outcome")) ? "DECEASED" : "ACTIVE", true,
                 null, null, null, null, null, null, "Mother", null, null, null, null));
         db.update("UPDATE newborns SET patient_id = :p, updated_at = :now WHERE tenant_id = :tenantId AND id = :id", map("p", p.lng("id"), "now", Clock.now(), "id", baby));
+        // Whoever looks after the mother, and whoever registers the baby, looks after the baby too.
+        Map<Long, String> team = new LinkedHashMap<>();
+        for (Row c : db.list("SELECT employee_id, kind FROM patient_assignments WHERE tenant_id = :tenantId AND patient_id = :m AND ended_at IS NULL ORDER BY id", map("m", b.lng("motherId")))) team.putIfAbsent(c.lng("employeeId"), c.str("kind"));
+        staff.me().ifPresent(e -> team.putIfAbsent(e.lng("id"), Principals.can("clinical.consult") ? "DOCTOR" : "NURSE"));
+        team.forEach((e, kind) -> db.insertDoc("patient_assignments", map("patient_id", p.lng("id"), "employee_id", e, "kind", kind, "reason", "Born to a patient in their care", "assigned_by_name", staff.actor())));
         return p;
     }
 

@@ -64,7 +64,7 @@ public enum RoleTemplate {
             "purchases.invoice", "expenses.view", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage",
             "clinical.queue", "clinical.settings", "clinical.access_review", "clinical.analytics", "appointments.view", "appointments.manage", "appointments.exceptions", "appointments.settings", "accountability.report", "accountability.review", "accountability.override", "accountability.settings", "hospital.stock.use",
             "patient_billing.view", "patient_billing.create", "patient_billing.payments", "patient_billing.adjust", "patient_billing.prices", "patients.import",
-            "clinical.assign", "patients.send", "management.view", "payroll.manage", "payroll.approve", "loans.manage", "assets.view", "assets.manage", "library.manage", "tasks.manage", "blood.view", "blood.manage", "immunisation.give", "immunisation.manage", "kitchen.view", "kitchen.order", "kitchen.manage", "hmo.view", "hmo.manage"))),
+            "clinical.assign", "patients.send", "management.view", "payroll.manage", "payroll.approve", "loans.manage", "assets.view", "assets.manage", "library.manage", "tasks.manage", "blood.view", "blood.manage", "immunisation.give", "immunisation.manage", "kitchen.view", "kitchen.order", "kitchen.manage", "hmo.view", "hmo.manage", "recruitment.manage"))),
     DEPARTMENT_HEAD("Department Head", "Leads a department: its staff, roster, leave, requests and approvals.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.staff.view", "hospital.attendance.view", "hospital.attendance.approve", "hospital.shifts.manage", "hospital.leave.approve",
             "products.view", "inventory.view", "purchases.view",
@@ -73,7 +73,7 @@ public enum RoleTemplate {
     HR_OFFICER("HR Officer", "Keeps staff records, rosters, attendance and leave.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.staff.view", "hospital.staff.manage", "hospital.attendance.view", "hospital.attendance.approve", "hospital.attendance.manage",
             "hospital.shifts.manage", "hospital.leave.approve", "hospital.leave.manage", "hospital.reports.view",
-            "payroll.manage", "loans.manage", "library.manage", "tasks.manage"))),
+            "payroll.manage", "loans.manage", "library.manage", "tasks.manage", "recruitment.manage"))),
     PHARMACIST("Pharmacist", "Dispenses drugs and consumables to patients.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "hospital.dispensing.view", "hospital.dispensing.create", "hospital.dispensing.early",
             "products.view", "inventory.view", "inventory.movements",

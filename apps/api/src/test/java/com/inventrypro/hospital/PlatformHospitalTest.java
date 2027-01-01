@@ -151,6 +151,10 @@ class PlatformHospitalTest extends HospitalTest {
         // Lateness reaches the payroll waiting for the owner, and maternity and fertility have every stage to show.
         assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(l.lateness), 0) FROM payroll_lines l JOIN payroll_runs r ON r.id = l.run_id WHERE l.tenant_id = :t AND r.status = 'DRAFT'", Map.of("t", id), java.math.BigDecimal.class)).isPositive();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM lateness_penalties WHERE tenant_id = :t AND method = 'LEAVE' AND leave_type_id IS NOT NULL", Map.of("t", id), Long.class)).isPositive();
+        JsonNode jobs = get("/api/hospital/recruitment/jobs", owner).body().path("jobs"), nurses = get("/api/hospital/recruitment/applications?q=Cole", owner).body();
+        assertThat(jobs).hasSize(2);
+        assertThat(nurses.path(0).path("matchPercent").asInt()).isEqualTo(100);
+        assertThat(nurses.path(0).path("stage").asText()).isEqualTo("INTERVIEW");
         String midwife = login("midwife@demo-hospital.example", password), embryologist = login("embryologist@demo-hospital.example", password);
         assertThat(get("/api/hospital/maternity", midwife).body()).hasSize(4);
         assertThat(get("/api/hospital/maternity?show=LABOUR", midwife).body()).hasSize(1);

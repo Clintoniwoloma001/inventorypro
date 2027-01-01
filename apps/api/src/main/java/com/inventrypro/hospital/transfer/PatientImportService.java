@@ -244,6 +244,30 @@ public class PatientImportService {
                 "r.happened_at DESC NULLS LAST, r.id DESC", map("p", patientId, "k", Clinic.text(kind)), page, size);
     }
 
+    /** What to know first about somebody treated before: their last visit, the newest plan and note, medicines and doses given. */
+    @Transactional // opening a record is written to its access log
+    public Map<String, Object> previousSummary(long patientId) {
+        clinic.chart(patientId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("visit", latest(patientId, "VISIT", "", 1).stream().findFirst().orElse(null));
+        // Plans were written inside the notes, under a heading of their own.
+        Row plan = latest(patientId, "NOTE", "AND r.details ~* '(^|\\n)\\s*(treatment )?plan\\M'", 1).stream().findFirst().orElse(null);
+        Row note = latest(patientId, "NOTE", "", 1).stream().findFirst().orElse(null);
+        out.put("plan", plan);
+        out.put("note", plan != null && note != null && plan.lng("id").equals(note.lng("id")) ? null : note);
+        out.put("medicines", latest(patientId, "PRESCRIPTION", "", 5));
+        out.put("doses", latest(patientId, "DOSE", "AND r.state = 'Administered'", 5));
+        return out;
+    }
+
+    private List<Row> latest(long patientId, String kind, String only, int n) {
+        return db.list("""
+                SELECT r.id, r.source, r.kind, r.version_no, r.happened_at, r.title, r.details, r.recorded_by, r.state FROM previous_records r
+                 WHERE r.tenant_id = :tenantId AND r.kind = :k AND r.patient_id IN (SELECT p.id FROM patients p WHERE p.tenant_id = :tenantId AND (p.id = :p OR p.merged_into_id = :p))
+                   AND NOT EXISTS (SELECT 1 FROM previous_records n WHERE n.tenant_id = r.tenant_id AND n.source = r.source AND n.kind = r.kind AND n.source_ref = r.source_ref AND n.version_no > r.version_no)
+                 """ + only + " ORDER BY r.happened_at DESC NULLS LAST, r.id DESC LIMIT " + n, map("p", patientId, "k", kind));
+    }
+
     @Transactional // opening a record is written to its access log
     public List<Row> previousKinds(long patientId) {
         clinic.chart(patientId);

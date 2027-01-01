@@ -1,22 +1,22 @@
-import { ArrowLeft, Mail, Phone, Plus } from "lucide-react";
+import { ArrowLeft, Mail, Phone, Plus, Upload, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { SearchBox, useCan, useDebounced } from "../../components/kit";
 import { Alert, Badge, Button, Card, Field, PageHeader, Spinner } from "../../components/ui";
-import { errorMessage, get } from "../../lib/api";
+import { errorMessage } from "../../lib/api";
 import { date } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
 import type { Page } from "../../lib/types";
-import { useQuery } from "@tanstack/react-query";
 import { Attachments, departmentOptions, Facts, FormDialog, label, Paged, Pick, query, sentence, Status, useDepartments, useH, useHospitalTime, valuesFrom, type F } from "./kit";
+import { GiveAccount, useGivable } from "./StaffAccounts";
 
-interface Employee {
+export interface Employee {
   id: number; employeeNo: string; fullName: string; jobTitle: string | null; phone: string | null; email: string | null; status: string; hiredOn: string | null; employmentType: string; departmentId: number | null; departmentName: string | null; branchId: number; branchName: string;
   managerId: number | null; managerName: string | null; userId: number | null; userEmail: string | null; userStatus: string | null; lastLoginAt: string | null; roles: string | null;
 }
 interface Full extends Employee { gender: string | null; dateOfBirth: string | null; addressLine: string | null; licenceNo: string | null; emergencyName: string | null; emergencyPhone: string | null; emergencyRelationship: string | null; history: { fromStatus: string | null; toStatus: string; effectiveOn: string; reason: string | null; changedByName: string | null }[] }
 
-const EMPLOYMENT = [["FULL_TIME", "Full time"], ["PART_TIME", "Part time"], ["CONTRACT", "Contract"], ["LOCUM", "Locum"], ["INTERN", "Intern"], ["VOLUNTEER", "Volunteer"]] as [string, string][];
+export const EMPLOYMENT = [["FULL_TIME", "Full time"], ["PART_TIME", "Part time"], ["CONTRACT", "Contract"], ["LOCUM", "Locum"], ["INTERN", "Intern"], ["VOLUNTEER", "Volunteer"]] as [string, string][];
 
 export function Staff() {
   const can = useCan();
@@ -24,21 +24,27 @@ export function Staff() {
   const [q, setQ] = useState("");
   const [dep, setDep] = useState("");
   const [status, setStatus] = useState("ACTIVE");
+  const [account, setAccount] = useState("");
+  const [giving, setGiving] = useState<Employee | null>(null);
   const [page, setPage] = useState(0);
   const [adding, setAdding] = useState(false);
   const term = useDebounced(q, 250);
   const departments = useDepartments();
-  const list = useH<Page<Employee>>(`/staff${query({ q: term, departmentId: dep, status, page })}`, { keep: true });
+  const list = useH<Page<Employee>>(`/staff${query({ q: term, departmentId: dep, status, withoutAccount: account || undefined, page })}`, { keep: true });
   return (
     <>
-      <PageHeader title="Staff" description={list.data && `${list.data.total} ${list.data.total === 1 ? "person" : "people"}`} actions={can("hospital.staff.manage") && <Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Add staff</Button>} />
+      <PageHeader title="Staff" description={list.data && `${list.data.total} ${list.data.total === 1 ? "person" : "people"}`} actions={<>
+        {can("users.manage") && <Button variant="secondary" onClick={() => nav("/hospital/staff/accounts")}><UserPlus className="size-4" aria-hidden />Create accounts</Button>}
+        {can("hospital.staff.manage") && <Button variant="secondary" onClick={() => nav("/hospital/staff/import")}><Upload className="size-4" aria-hidden />Import staff</Button>}
+        {can("hospital.staff.manage") && <Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Add staff</Button>}</>} />
       <Card>
-        <div className="mb-5 flex flex-wrap gap-2"><SearchBox value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Name, staff number, job or phone" /><Pick label="Department" value={dep} onChange={(v) => { setDep(v); setPage(0); }} all="All departments" options={departmentOptions(departments.data)} /><Pick label="Status" value={status} onChange={(v) => { setStatus(v); setPage(0); }} all="All" options={[["ACTIVE", "Active"], ["SUSPENDED", "Suspended"], ["LEFT", "Left"]]} /></div>
-        <Paged q={list} page={page} onPage={setPage} onOpen={(e) => nav(`/hospital/staff/${e.id}`)} empty={term || dep ? "Nobody matches." : "No staff yet."} cols={[
+        <div className="mb-5 flex flex-wrap gap-2"><SearchBox value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Name, staff number, job or phone" /><Pick label="Department" value={dep} onChange={(v) => { setDep(v); setPage(0); }} all="All departments" options={departmentOptions(departments.data)} /><Pick label="Status" value={status} onChange={(v) => { setStatus(v); setPage(0); }} all="All" options={[["ACTIVE", "Active"], ["SUSPENDED", "Suspended"], ["LEFT", "Left"]]} /><Pick label="Account" value={account} onChange={(v) => { setAccount(v); setPage(0); }} all="With or without account" options={[["true", "No account"]]} /></div>
+        <Paged q={list} page={page} onPage={setPage} onOpen={(e) => nav(`/hospital/staff/${e.id}`)} empty={term || dep || account ? "Nobody matches." : "No staff yet."} actions={can("users.manage") ? (e) => (!e.userId && e.status === "ACTIVE" ? <Button size="sm" variant="secondary" className="whitespace-nowrap" onClick={() => setGiving(e)}>Create account</Button> : null) : undefined} cols={[
           { head: "Name", main: true, cell: (e) => <>{e.fullName}<span className="block text-xs font-normal text-slate">{e.employeeNo}</span></> }, { head: "Job", cell: (e) => <>{e.jobTitle ?? "—"}<span className="block text-xs text-slate">{e.departmentName ?? "No department"}</span></> },
           { head: "Phone", cell: (e) => e.phone ?? "—" }, { head: "Account", cell: (e) => (e.userId ? <>{e.roles ?? "No role"}{e.userStatus !== "ACTIVE" && <span className="ml-1.5"><Status value={e.userStatus} /></span>}</> : <span className="text-slate">None</span>) }, { head: "Status", cell: (e) => <Status value={e.status} /> },
         ]} />
       </Card>
+      {giving && <GiveAccount person={giving} onClose={() => setGiving(null)} />}
       {adding && <EmployeeForm onClose={() => setAdding(false)} onDone={(id) => nav(`/hospital/staff/${id}`)} />}
     </>
   );
@@ -49,7 +55,7 @@ export function EmployeeForm({ employee, onClose, onDone }: { employee?: Full; o
   const can = useCan();
   const departments = useDepartments();
   const people = useH<Page<Employee>>("/staff?status=ACTIVE&size=100");
-  const roles = useQuery({ queryKey: ["roles"], queryFn: () => get<{ id: number; code: string; name: string }[]>("/api/roles"), enabled: !employee && can("users.manage") });
+  const roles = useGivable(!employee && can("users.manage"));
   const [account, setAccount] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
   if (departments.isLoading || people.isLoading) return null;
@@ -68,7 +74,7 @@ export function EmployeeForm({ employee, onClose, onDone }: { employee?: Full; o
         <div className="rounded-xl bg-cloud p-4">
           <label className="flex items-center gap-2.5 font-medium"><input type="checkbox" className="size-4 accent-[var(--color-emerald)]" checked={account} onChange={(e) => setAccount(e.target.checked)} />Give them an account</label>
           <p className="mt-1 text-sm text-slate">They get an email to choose their own password. Without one they cannot clock in themselves.</p>
-          {account && <div className="mt-3"><Field label="Roles"><div className="grid gap-1.5 sm:grid-cols-2">{roles.data?.filter((r) => r.code !== "BUSINESS_OWNER").map((r) => <label key={r.id} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[var(--color-emerald)]" checked={picked.includes(r.id)} onChange={() => setPicked((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))} />{r.name}</label>)}</div></Field></div>}
+          {account && <div className="mt-3"><Field label="Roles"><div className="grid gap-1.5 sm:grid-cols-2">{roles.data?.map((r) => <label key={r.id} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[var(--color-emerald)]" checked={picked.includes(r.id)} onChange={() => setPicked((p) => (p.includes(r.id) ? p.filter((x) => x !== r.id) : [...p, r.id]))} />{r.name}</label>)}</div></Field></div>}
         </div>
       )}
     </FormDialog>
@@ -80,6 +86,7 @@ export function StaffDetail() {
   const can = useCan();
   const { today, stamp } = useHospitalTime();
   const [edit, setEdit] = useState(false);
+  const [giving, setGiving] = useState(false);
   const [status, setStatus] = useState(false);
   const q = useH<Full>(`/staff/${id}`);
   if (q.isLoading) return <Spinner />;
@@ -100,10 +107,11 @@ export function StaffDetail() {
           <Card><Attachments type="EMPLOYEE" id={e.id} canAdd={manage} /></Card>
         </div>
         <div className="flex flex-col gap-6">
-          <Card title="Account">{e.userId ? <Facts items={[["Signs in as", e.userEmail], ["Access", <Status key="a" value={e.userStatus} />], ["Roles", e.roles], ["Last signed in", e.lastLoginAt ? stamp(e.lastLoginAt) : "Never"]]} /> : <p className="text-sm text-slate">No account. {can("users.manage") && <Link className="font-semibold text-emerald-600 hover:underline" to="/hospital/team">Add one under Users and roles</Link>}</p>}</Card>
+          <Card title="Account">{e.userId ? <Facts items={[["Signs in as", e.userEmail], ["Access", <Status key="a" value={e.userStatus} />], ["Roles", e.roles], ["Last signed in", e.lastLoginAt ? stamp(e.lastLoginAt) : "Never"]]} /> : <p className="text-sm text-slate">No account. They cannot sign in or clock in themselves.{can("users.manage") && e.status === "ACTIVE" && <Button size="sm" className="mt-3 flex" onClick={() => setGiving(true)}>Create account</Button>}</p>}</Card>
           <Card title="History">{e.history.length === 0 ? <p className="text-sm text-slate">No changes yet.</p> : <ol className="flex flex-col gap-3 text-sm">{e.history.map((h, i) => <li key={i} className="border-l-2 border-line pl-3"><p className="font-semibold text-navy">{label(h.toStatus)} <Badge>{date(h.effectiveOn)}</Badge></p><p className="text-slate">{h.reason}{h.changedByName && ` · ${h.changedByName}`}</p></li>)}</ol>}</Card>
         </div>
       </div>
+      {giving && <GiveAccount person={e} onClose={() => setGiving(false)} />}
       {edit && <EmployeeForm employee={e} onClose={() => setEdit(false)} />}
       {status && <FormDialog title={`Change ${e.fullName}'s status`} intro="Suspending or leaving stops their account at once. Their past records are kept." submit="Change status" say="Status changed" onClose={() => setStatus(false)} initial={{ status: e.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE", effectiveOn: today, reason: "" }}
         fields={[{ name: "status", label: "New status", type: "select", required: true, options: ([["ACTIVE", "Active"], ["SUSPENDED", "Suspended"], ["LEFT", "Left the hospital"]] as [string, string][]).filter(([k]) => k !== e.status) }, { name: "effectiveOn", label: "From", type: "date", required: true }, { name: "reason", label: "Reason", type: "textarea", required: true, wide: true }]} send={() => ({ path: `/staff/${e.id}/status` })} />}

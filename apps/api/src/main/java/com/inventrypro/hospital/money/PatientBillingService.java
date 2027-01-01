@@ -57,7 +57,7 @@ public class PatientBillingService {
     private final AuditService audit;
 
     /** Leave {@code unitPrice} out to charge the usual price. Another price, like a discount, needs its own permission. */
-    public record BillLine(Long productId, Long serviceId, @Pattern(regexp = "DISPENSED|LAB|ORDER|PROCEDURE|VISIT") String sourceType, Long sourceId, @Size(max = 200) String description,
+    public record BillLine(Long productId, Long serviceId, @Pattern(regexp = "DISPENSED|LAB|ORDER|PROCEDURE|VISIT|STAY|BLOOD") String sourceType, Long sourceId, @Size(max = 200) String description,
                            @NotNull @DecimalMin("0.0001") BigDecimal quantity, @DecimalMin("0") BigDecimal unitPrice) {}
 
     public record PayForm(@NotNull @DecimalMin("0.01") BigDecimal amount, @NotNull @Pattern(regexp = "CASH|BANK_TRANSFER|CARD|CHEQUE") String method, Long moneyAccountId, @DecimalMin("0") BigDecimal tendered, @Size(max = 100) String reference) {}
@@ -121,10 +121,23 @@ public class PatientBillingService {
                     LEFT JOIN service_prices s ON s.tenant_id = o.tenant_id AND s.status = 'ACTIVE' AND s.kind IN ('IMAGING','PROCEDURE','OTHER') AND lower(s.name) = lower(o.title) WHERE o.tenant_id = :tenantId AND o.kind = 'IMAGING' AND o.status NOT IN ('CANCELLED','REJECTED')
                   UNION ALL SELECT 'PROCEDURE', r.id, r.patient_id, COALESCE(r.started_at, r.created_at), r.name, NULL, NULL, NULL, s.id, 1, s.price, r.procedure_no FROM procedures r
                     LEFT JOIN service_prices s ON s.tenant_id = r.tenant_id AND s.status = 'ACTIVE' AND s.kind = 'PROCEDURE' AND lower(s.name) = lower(r.name) WHERE r.tenant_id = :tenantId AND r.status IN ('IN_THEATRE','RECOVERY','COMPLETED')
+                  UNION ALL SELECT 'BLOOD', i.id, i.patient_id, i.started_at, 'Blood transfusion, unit ' || u.unit_no, NULL, NULL, NULL, s.id, 1, s.price, q.request_no FROM blood_issues i JOIN blood_units u ON u.tenant_id = i.tenant_id AND u.id = i.unit_id JOIN blood_requests q ON q.tenant_id = i.tenant_id AND q.id = i.request_id
+                    LEFT JOIN service_prices s ON s.tenant_id = i.tenant_id AND s.status = 'ACTIVE' AND lower(s.name) = 'blood transfusion' WHERE i.tenant_id = :tenantId AND i.started_at IS NOT NULL
+                  UNION ALL SELECT 'VISIT', e.id, e.patient_id, e.started_at, 'Consultation' || COALESCE(' with ' || c.full_name, ''), NULL, NULL, NULL, s.id, 1, s.price, e.encounter_no FROM encounters e LEFT JOIN employees c ON c.tenant_id = e.tenant_id AND c.id = e.clinician_id
+                    JOIN (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(id) END AS id, CASE WHEN COUNT(*) = 1 THEN MAX(price) END AS price, COUNT(*) AS n FROM service_prices WHERE tenant_id = :tenantId AND kind = 'CONSULTATION' AND status = 'ACTIVE') s ON s.n > 0
+                   WHERE e.tenant_id = :tenantId AND e.started_at IS NOT NULL AND e.status <> 'CANCELLED' AND e.arrival <> 'INPATIENT'
+                     AND NOT EXISTS (SELECT 1 FROM patient_bill_lines b JOIN patient_bills h ON h.tenant_id = b.tenant_id AND h.id = b.bill_id JOIN service_prices k ON k.tenant_id = b.tenant_id AND k.id = b.service_id AND k.kind = 'CONSULTATION'
+                                      WHERE b.tenant_id = e.tenant_id AND b.active AND b.source_type IS NULL AND h.patient_id = e.patient_id AND h.billed_on BETWEEN CAST(COALESCE(e.arrived_at, e.started_at) AS date) AND CAST(e.started_at AS date) + 1)
+                  UNION ALL SELECT 'STAY', a.id, a.patient_id, COALESCE(a.discharged_at, :now), 'Ward bed by the day, ' || w.name, NULL, NULL, NULL, s.id,
+                         GREATEST(1, CAST(COALESCE(a.discharged_at, :now) AS date) - CAST(a.admitted_at AS date)) - COALESCE((SELECT SUM(b.quantity) FROM patient_bill_lines b WHERE b.tenant_id = a.tenant_id AND b.active AND b.source_type = 'STAY' AND b.source_id = a.id), 0), s.price, a.admission_no
+                    FROM admissions a JOIN wards w ON w.tenant_id = a.tenant_id AND w.id = a.ward_id
+                    CROSS JOIN LATERAL (SELECT COUNT(*) AS n, CASE WHEN COUNT(*) FILTER (WHERE own) = 1 THEN MAX(id) FILTER (WHERE own) WHEN COUNT(*) = 1 THEN MAX(id) END AS id, CASE WHEN COUNT(*) FILTER (WHERE own) = 1 THEN MAX(price) FILTER (WHERE own) WHEN COUNT(*) = 1 THEN MAX(price) END AS price
+                                          FROM (SELECT id, price, lower(name) LIKE '%' || lower(w.name) || '%' AS own FROM service_prices WHERE tenant_id = a.tenant_id AND kind = 'BED' AND status = 'ACTIVE') k) s
+                   WHERE a.tenant_id = :tenantId AND a.status <> 'CANCELLED' AND s.n > 0
                 ) z JOIN patients p ON p.tenant_id = :tenantId AND p.id = z.patient_id
                  WHERE z.quantity > 0 AND (CAST(:p AS bigint) IS NULL OR z.patient_id = :p) AND (CAST(:from AS date) IS NULL OR z.at >= :from) AND (CAST(:to AS date) IS NULL OR z.at < CAST(:to AS date) + 1)
-                   AND NOT EXISTS (SELECT 1 FROM patient_bill_lines b WHERE b.tenant_id = :tenantId AND b.active AND b.source_type = z.source_type AND b.source_id = z.source_id)
-                 ORDER BY z.at DESC, z.source_id DESC LIMIT 1000""", map("p", patientId, "from", from, "to", to));
+                   AND NOT EXISTS (SELECT 1 FROM patient_bill_lines b WHERE b.tenant_id = :tenantId AND b.active AND z.source_type <> 'STAY' AND b.source_type = z.source_type AND b.source_id = z.source_id)
+                 ORDER BY z.at DESC, z.source_id DESC LIMIT 1000""", map("p", patientId, "from", from, "to", to, "now", Clock.now()));
     }
 
     // ------------------------------------------------------------------ making a bill

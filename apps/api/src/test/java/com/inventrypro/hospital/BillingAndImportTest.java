@@ -237,10 +237,14 @@ class BillingAndImportTest extends HospitalTest {
 
         // A last run on the day of the change: only what is new or changed comes in, and the earlier version is kept.
         long again = ok(h.post("admin", "/imports", m("source", "Old EMR", "patients", 3, "records", 2))).path("id").asLong();
-        List<Object> later = new ArrayList<>(List.of(entry("7", "101", "LAB", "Full blood count", "Hb 12.1, corrected to 11.9"), entry("10", "101", "NOTE", "Review", "Better")));
+        List<Object> later = new ArrayList<>(List.of(entry("7", "101", "LAB", "Full blood count", "Hb 12.1, corrected to 11.9"), entry("10", "101", "NOTE", "Review", "Better\nPLAN: continue, see in a week")));
         JsonNode r = ok(h.post("admin", "/imports/" + again + "/parts", m("patients", part.get("patients"), "records", later)));
         assertThat(r.path("recordsAdded").asInt()).isEqualTo(2);
         assertThat(count("SELECT COUNT(*) FROM previous_records WHERE tenant_id = :t AND kind = 'LAB'", h)).isEqualTo(2);
+        JsonNode care = ok(h.get("doctor", "/imports/patients/" + ngozi + "/summary"));
+        assertThat(care.path("plan").path("details").asText()).contains("see in a week");
+        assertThat(care.path("note").isNull()).isTrue();
+        assertStatus(h.get("admin", "/imports/patients/" + ngozi + "/summary"), 403);
         assertThat(ok(h.get("doctor", "/imports/patients/" + ngozi + "?kind=LAB")).path("total").asInt()).isEqualTo(1);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update("UPDATE previous_records SET title = 'x' WHERE tenant_id = :t", Map.of("t", h.id))).hasMessageContaining("cannot be changed");
     }

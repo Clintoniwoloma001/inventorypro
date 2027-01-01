@@ -112,3 +112,8 @@ export function NextOn({ on }: { on: string | null }) {
   if (!on) return <span className="text-slate">None set</span>;
   return on.slice(0, 10) < today ? <Badge tone="red">{date(on)}, passed</Badge> : on.slice(0, 10) === today ? <Badge tone="gold">Today</Badge> : <>{date(on)}</>;
 }
+
+/** Why an administrator sees totals and nothing else here, and who can change it. */
+export function ClinicalOnly({ what, who, children }: { what: string; who: string; children?: ReactNode }) {
+  return <div className="mb-6"><Alert title={`${what} are open to clinical staff only`}>Your account sees the totals. {who} and the hospital's owner can open and add the records. If you need them too, ask the owner to give you one of those roles under Users and roles.{children}</Alert></div>;
+}
