@@ -13,6 +13,8 @@ import { PrescribeDialog } from "./prescribe";
 import { VitalsDialog } from "./Queue";
 import { BloodRequest } from "../care/Blood";
 import { VaccineCard } from "../care/Immunisation";
+import { FertilityCard } from "../specialty/Fertility";
+import { WomensCare } from "../specialty/Maternity";
 import { CareTeam } from "./CareTeam";
 import { Chips, Fold, NOTE_LABELS, NoteText, PatientBar, TapList, VisitRecord, visitTitle, VitalsLine, type Summary, type Vital } from "./shared";
 import { TraceDialog } from "./trace";
@@ -20,7 +22,7 @@ import { BedPicker } from "./Visit";
 import type { Ward } from "./shared";
 
 interface Event { kind: string; refId: number; at: string; title: string; detail: string | null; who: string | null; status: string }
-const KINDS: [string, string][] = [["VISIT", "Visits"], ["NOTE", "Notes"], ["DIAGNOSIS", "Diagnoses"], ["PRESCRIPTION", "Prescriptions"], ["DISPENSED", "Dispensed"], ["GIVEN", "Doses given"], ["VITALS", "Vitals"], ["LAB", "Laboratory"], ["IMAGING", "Scans"], ["PROCEDURE", "Procedures"], ["THEATRE", "Theatre"], ["ADMISSION", "Admissions"], ["DISCHARGE", "Discharges"], ["CARE_PLAN", "Care plans"], ["ALLERGY", "Allergies"], ["HISTORY", "History"], ["REFERRAL", "Referrals"], ["PREVIOUS", "From the previous system"], ["APPOINTMENT", "Appointments"], ["DOCUMENT", "Documents"], ["REGISTRATION", "Registration"]];
+const KINDS: [string, string][] = [["VISIT", "Visits"], ["NOTE", "Notes"], ["DIAGNOSIS", "Diagnoses"], ["PRESCRIPTION", "Prescriptions"], ["DISPENSED", "Dispensed"], ["GIVEN", "Doses given"], ["VITALS", "Vitals"], ["LAB", "Laboratory"], ["IMAGING", "Scans"], ["PROCEDURE", "Procedures"], ["THEATRE", "Theatre"], ["ADMISSION", "Admissions"], ["DISCHARGE", "Discharges"], ["CARE_PLAN", "Care plans"], ["ALLERGY", "Allergies"], ["HISTORY", "History"], ["REFERRAL", "Referrals"], ["SPECIALTY", "Maternity and fertility"], ["PREVIOUS", "From the previous system"], ["APPOINTMENT", "Appointments"], ["DOCUMENT", "Documents"], ["REGISTRATION", "Registration"]];
 type Open = "vitals" | "note" | "prescribe" | "tests" | "admit" | "discharge" | "allergy" | "history" | "plan" | "concern" | "blood" | null;
 
 export function Chart() {
@@ -50,8 +52,9 @@ export function Chart() {
         {can("clinical.prescribe") && <Button size="sm" onClick={() => setOpen("prescribe")}><Pill className="size-4" aria-hidden />Prescribe</Button>}
       </PatientBar>
       {p.escalations.map((e) => <div key={e.id} className="mb-4"><Alert tone={e.level === "CONCERN" ? "warning" : "error"} title={`${sentence(e.level)}, raised by ${e.raisedByName}, ${stamp(e.createdAt)}`}>{e.concern}{can("clinical.consult") && <> <button type="button" className="font-semibold underline" onClick={() => setAnswer(e.id)}>Answer</button></>}</Alert></div>)}
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: "now", label: "Now" }, { value: "visits", label: "Visits" }, { value: "time", label: "Everything by date" }, { value: "before", label: "Before", hidden: !before.data?.length }, { value: "vitals", label: "Vitals" }, { value: "plans", label: "Care plans" }, { value: "vaccines", label: "Vaccines", hidden: !can("immunisation.give") }, { value: "log", label: "Who opened this", hidden: !can("clinical.access_review") }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "now", label: "Now" }, { value: "visits", label: "Visits" }, { value: "time", label: "Everything by date" }, { value: "before", label: "Before", hidden: !before.data?.length }, { value: "vitals", label: "Vitals" }, { value: "plans", label: "Care plans" }, { value: "vaccines", label: "Vaccines", hidden: !can("immunisation.give") }, { value: "women", label: p.sex === "MALE" ? "Fertility" : "Maternity and fertility", hidden: !(p.sex === "MALE" ? can("fertility.care") : can("maternity.care", "fertility.care")) }, { value: "log", label: "Who opened this", hidden: !can("clinical.access_review") }]} />
       {tab === "vaccines" && <VaccineCard id={p.id} />}
+      {tab === "women" && <div className="flex flex-col gap-6">{p.sex !== "MALE" && can("maternity.care") && <WomensCare id={p.id} name={p.fullName} />}{can("fertility.care") && <FertilityCard id={p.id} name={p.fullName} male={p.sex === "MALE"} />}</div>}
       {tab === "now" && (
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Card title="Last visit" description={visits[0] && visitTitle(visits[0])}>{visits[0] ? <VisitRecord v={visits[0]} onNote={setNote} /> : <Empty title="No visit recorded yet" />}</Card>

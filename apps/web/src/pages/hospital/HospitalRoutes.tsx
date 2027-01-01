@@ -52,6 +52,8 @@ import { Assets } from "./management/Assets";
 import { Library } from "./management/Library";
 import { MyPay, Payroll } from "./management/Payroll";
 import { Tasks } from "./management/Tasks";
+import { Fertility, FertilityPage } from "./specialty/Fertility";
+import { Maternity, PregnancyPage } from "./specialty/Maternity";
 import { Papers } from "./Papers";
 
 /** Everything under /hospital. Loaded only when somebody goes there, so Business OS stays as light as it was. */
@@ -118,6 +120,10 @@ export default function HospitalRoutes() {
         <Route path="tasks" element={<Tasks />} />
         <Route path="blood" element={<Blood />} />
         <Route path="immunisation" element={<Immunisation />} />
+        <Route path="maternity" element={<Maternity />} />
+        <Route path="maternity/:id" element={<PregnancyPage />} />
+        <Route path="fertility" element={<Fertility />} />
+        <Route path="fertility/:id" element={<FertilityPage />} />
         <Route path="kitchen" element={<Kitchen />} />
         <Route path="hmo" element={<HmoPage />} />
         <Route path="send" element={<Papers />} />

@@ -20,6 +20,8 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 | Patient bills, receipts, service prices, scan and charge | `hospital/money/` | `/hospital/bills`, `/dispensing/new` |
 | Payroll, loans, assets, documents, tasks, owner dashboard | `hospital/management/` | `/hospital/payroll`, `/assets`, `/library`, `/tasks`, `/dashboard` |
 | Blood bank, immunisation, kitchen, HMO prices and claims | `hospital/care/` | `/hospital/blood`, `/immunisation`, `/kitchen`, `/hmo` |
+| Lateness penalties (pay or leave) | `hospital/LatenessService` | `/hospital/attendance?tab=lateness` |
+| Maternity, gynaecology, fertility and IVF | `hospital/specialty/` | `/hospital/maternity`, `/fertility`, "Maternity and fertility" on a chart |
 | Results and receipts sent to patients | `hospital/messages/` | `/hospital/send`, public `/document/...` |
 | Patients and history from another system | `hospital/transfer/` | `/hospital/patients/import`, "Before" on a chart |
 | Barcode labels for stores and departments | `documents`, `pages/hospital/Labels.tsx` | `/hospital/inventory` |
@@ -28,7 +30,7 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 | Audit alerts | `audit/AuditAlerts` | notifications |
 | Branding | `branding/` | `/hospital/settings`, `/admin/branding` |
 | Super Admin | `platform/HospitalAdmin*`, `platform/DemoHospital` | `/admin/hospitals`, `/admin/hospitals/new`, `/admin/hospitals/areas`, `/admin/hospitals/demo` |
-| Tables | `database/migrations/V19__hospital_os.sql`, `V20__clinical_records.sql`, `V22__patient_billing_and_records_import.sql`, `V23__hospital_management.sql` | |
+| Tables | `database/migrations/V19__hospital_os.sql`, `V20__clinical_records.sql`, `V22__patient_billing_and_records_import.sql`, `V23__hospital_management.sql`, `V24__lateness_penalties_and_maternity_fertility.sql` | |
 
 ## Rules worth knowing
 
@@ -37,6 +39,8 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 - **Dispensing** is tied to a patient (number and name). The same drug before its refill date needs a reason and its own permission, and the owner is alerted. Records can't be edited or deleted, by the application or by SQL (database triggers); a mistake is corrected by a return, which is a new record.
 - **Receipts:** goods from a supplier or a store are confirmed by somebody on the receiving side. A shortage raises an alert. Unconfirmed receipts are reminded once.
 - **Approval workflows** are versioned. Requests under way keep the version they started with. Nobody approves their own request.
+- **Lateness penalties** are set and waived only by the owner or somebody with the administrator role; it is not a permission that can be given away. A person's own rule is used instead of the one for everybody. Penalties are worked out again from attendance whenever it changes, so a corrected record corrects the penalty. Cash comes off the next payroll, as far as the pay allows, and a waived penalty already taken is given back on the next one. Whether a fine may be taken from wages is a legal question for the hospital.
+- **Maternity and fertility forms** are defined once, in `RecordForms`; the server checks entries against them and the screens draw from them. Limits only catch typing slips and are not reference ranges. Entries are never edited: a wrong one is crossed out with a reason. Egg, sperm and embryo steps need signed consent and a second person as witness. The laboratory opens the fertility file but not the medical chart, and that is logged.
 - **Email** never names patients or drugs given to them. Demo hospitals send no email.
 - **Stock leaves once.** Dispensing or recorded use moves stock; prescribing, ordering a test and giving a dose never do. `ClinicalTest` and `AcceptanceScenariosTest` prove it; keep them passing.
 - **Patient bills:** an item is charged only as part of handing it over, so stock and money agree. What was done and not billed is listed under Patient bills. An item without a price cannot be charged until somebody enters one.

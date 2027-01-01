@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Activity, Landmark, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, ReceiptText, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, Armchair, Banknote, Droplets, FolderOpen, HandCoins, ListTodo, Send, ShieldPlus, Utensils, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Baby, Sprout, Landmark, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, ReceiptText, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, Armchair, Banknote, Droplets, FolderOpen, HandCoins, ListTodo, Send, ShieldPlus, Utensils, Wallet, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ToastProvider } from "../../components/kit";
@@ -46,6 +46,8 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/hospital/clinical/theatre", label: "Theatre", icon: Scissors, any: ["clinical.theatre"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/blood", label: "Blood bank", icon: Droplets, any: ["blood.view"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/immunisation", label: "Immunisation", icon: ShieldPlus, any: ["immunisation.give", "immunisation.manage"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/maternity", label: "Maternity and gynaecology", icon: Baby, any: ["maternity.care", "clinical.analytics"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/fertility", label: "Fertility and IVF", icon: Sprout, any: ["fertility.care", "fertility.lab", "clinical.analytics"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/kitchen", label: "Kitchen", icon: Utensils, any: ["kitchen.view"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/send", label: "Send to patients", icon: Send, any: ["patients.send"], module: ["HOSPITAL_CLINICAL", "HOSPITAL_BILLING"] },
     ],
