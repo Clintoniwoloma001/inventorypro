@@ -187,7 +187,8 @@ export function bodyFrom(fields: F[], v: Values) {
   }));
 }
 
-export function Fields({ fields, values, set, errors = {} }: { fields: F[]; values: Values; set: (v: Values) => void; errors?: Record<string, string> }) {
+/** With {@code plain}, for clinical forms where nearly everything may be left out, the few that are needed are marked instead. */
+export function Fields({ fields, values, set, errors = {}, plain }: { fields: F[]; values: Values; set: (v: Values) => void; errors?: Record<string, string>; plain?: boolean }) {
   const base = useId();
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -205,9 +206,9 @@ export function Fields({ fields, values, set, errors = {} }: { fields: F[]; valu
         }
         return (
           <div key={f.name} className={clsx(f.wide && "sm:col-span-2")}>
-            <Field label={f.required || f.type === "colour" ? f.label : `${f.label} (optional)`} htmlFor={id} error={error} hint={f.hint}>
+            <Field label={plain ? (f.required ? `${f.label} (required)` : f.label) : f.required || f.type === "colour" ? f.label : `${f.label} (optional)`} htmlFor={id} error={error} hint={f.hint}>
               {f.type === "textarea" ? <textarea rows={3} {...common} />
-                : f.type === "select" ? <select {...common}>{(!f.required || !values[f.name]) && <option value="">{f.required ? "Choose…" : "None"}</option>}{f.options?.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                : f.type === "select" ? <select {...common}>{(!f.required || !values[f.name]) && <option value="">{f.required ? "Choose…" : plain ? "Not recorded" : "None"}</option>}{f.options?.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                 : <input type={f.type === "colour" ? "color" : f.type ?? "text"} min={f.min} max={f.max} step={f.step ?? (f.type === "number" ? "any" : undefined)} {...common} />}
             </Field>
           </div>

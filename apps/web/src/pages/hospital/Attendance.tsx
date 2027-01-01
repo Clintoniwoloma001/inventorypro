@@ -10,6 +10,7 @@ import { distanceText } from "../../lib/geofence";
 import { AttendanceFilters, Downloads, useAttendanceFilter } from "./AttendanceFilters";
 import { AttendanceOverview } from "./AttendanceOverview";
 import { ClockCard, type Today } from "./ClockCard";
+import { Lateness, MyLateness } from "./Lateness";
 import { DateRange, FormDialog, List, Paged, Pick, query, ReasonDialog, Status, useH, useHospitalTime, useSave, type Col } from "./kit";
 
 interface Day {
@@ -30,8 +31,8 @@ export function Attendance() {
   return (
     <>
       <PageHeader title="Attendance" actions={can("hospital.attendance.manage") && <Link to="/hospital/geofence"><Button variant="secondary">Attendance areas</Button></Link>} />
-      <Tabs value={tab} onChange={(t) => setParams((p) => { p.set("tab", t); p.delete("state"); return p; })} tabs={[{ value: "overview", label: "Overview", hidden: !view }, { value: "register", label: "Daily records", hidden: !view }, { value: "me", label: "Mine", hidden: !self }, { value: "corrections", label: "Corrections", hidden: !can("hospital.attendance.approve") }, { value: "attempts", label: "Clock attempts", hidden: !view }]} />
-      {tab === "overview" ? <AttendanceOverview /> : tab === "me" ? <Mine /> : tab === "register" ? <Register /> : tab === "corrections" ? <Corrections /> : <Attempts />}
+      <Tabs value={tab} onChange={(t) => setParams((p) => { p.set("tab", t); p.delete("state"); return p; })} tabs={[{ value: "overview", label: "Overview", hidden: !view }, { value: "register", label: "Daily records", hidden: !view }, { value: "me", label: "Mine", hidden: !self }, { value: "corrections", label: "Corrections", hidden: !can("hospital.attendance.approve") }, { value: "lateness", label: "Lateness penalties", hidden: !view }, { value: "attempts", label: "Clock attempts", hidden: !view }]} />
+      {tab === "overview" ? <AttendanceOverview /> : tab === "me" ? <Mine /> : tab === "register" ? <Register /> : tab === "corrections" ? <Corrections /> : tab === "lateness" ? <Lateness /> : <Attempts />}
     </>
   );
 }
@@ -49,6 +50,7 @@ function Mine() {
   return (
     <div className="flex flex-col gap-6">
       <ClockCard today={now.data} />
+      <MyLateness />
       <Card title="My record" actions={<div className="flex flex-wrap gap-2"><DateRange from={from} to={to} max={today} onChange={(a, b) => { setFrom(a); setTo(b); }} /></div>}>
         <List q={days} rows={days.data} empty="Nothing recorded in these dates." keyOf={(r, i) => `${r.workDate}-${r.assignmentId}-${i}`} cols={dayCols(time, false)} actions={(r) => (["ABSENT", "MISSING_OUT", "LATE", "LEFT_EARLY"].includes(r.day) ? <Button size="sm" variant="secondary" onClick={() => setFix(r)}>Ask to correct</Button> : null)} />
       </Card>

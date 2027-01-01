@@ -102,10 +102,10 @@ public enum RoleTemplate {
             "management.view", "assets.view", "hmo.view"))),
     DOCTOR("Doctor", "Consults, prescribes, orders tests and discharges patients.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "clinical.queue", "clinical.chart", "clinical.consult", "clinical.prescribe", "clinical.theatre", "clinical.reports", "appointments.view", "appointments.manage", "appointments.exceptions", "products.view", "hospital.stock.use",
-            "blood.view", "kitchen.order", "kitchen.view", "immunisation.give"))),
+            "blood.view", "kitchen.order", "kitchen.view", "immunisation.give", "maternity.care", "fertility.care"))),
     NURSE("Nurse", "Cares for patients on the ward: observations, medicines, notes and handover.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.patients.view", "clinical.queue", "clinical.chart", "clinical.nursing", "clinical.theatre", "appointments.view", "products.view", "inventory.view", "hospital.stock.use", "accountability.report",
-            "blood.view", "kitchen.order", "kitchen.view", "immunisation.give"))),
+            "blood.view", "kitchen.order", "kitchen.view", "immunisation.give", "maternity.care", "fertility.care"))),
     LAB_SCIENTIST("Laboratory Scientist", "Receives specimens and enters results.", with(Hospital.STAFF, List.of(
             "dashboard.view", "lab.work", "products.view", "inventory.view", "hospital.stock.use", "accountability.report"))),
     LAB_SUPERVISOR("Laboratory Supervisor", "Verifies and releases results and runs the laboratory.", with(Hospital.STAFF, List.of(
@@ -125,7 +125,10 @@ public enum RoleTemplate {
     BLOOD_BANK_OFFICER("Blood Bank Officer", "Receives, tests, cross-matches and issues blood.", with(Hospital.STAFF, List.of(
             "dashboard.view", "blood.view", "blood.manage", "products.view", "inventory.view", "hospital.stock.use"))),
     HMO_OFFICER("HMO Officer", "Keeps HMO tariffs and cover, and sends and settles claims.", with(Hospital.STAFF, List.of(
-            "dashboard.view", "hospital.patients.view", "hmo.view", "hmo.manage", "patient_billing.view", "patient_billing.create", "patient_billing.payments")));
+            "dashboard.view", "hospital.patients.view", "hmo.view", "hmo.manage", "patient_billing.view", "patient_billing.create", "patient_billing.payments"))),
+    MIDWIFE("Midwife", "Looks after mothers and babies through pregnancy, labour and after the birth.", NURSE.permissions),
+    EMBRYOLOGIST("Embryologist", "Works in the fertility laboratory with eggs, sperm, embryos and the frozen store.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "fertility.lab", "products.view", "inventory.view", "hospital.stock.use", "accountability.report")));
 
     /** What every member of a hospital's staff can do for themselves. */
     private static final class Hospital {

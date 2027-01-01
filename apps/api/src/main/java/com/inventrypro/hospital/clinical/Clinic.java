@@ -106,6 +106,8 @@ public class Clinic {
                   WHEN EXISTS (SELECT 1 FROM encounters x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.clinician_id = :rdE AND x.status <> 'CANCELLED') THEN 'THEIR_PATIENT'
                   WHEN EXISTS (SELECT 1 FROM admissions x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.clinician_id = :rdE) THEN 'THEIR_PATIENT'
                   WHEN EXISTS (SELECT 1 FROM procedures x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.surgeon_id = :rdE AND x.status <> 'CANCELLED') THEN 'THEIR_PATIENT'
+                  WHEN EXISTS (SELECT 1 FROM pregnancies x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.clinician_id = :rdE) THEN 'THEIR_PATIENT'
+                  WHEN EXISTS (SELECT 1 FROM fertility_files x WHERE x.tenant_id = p.tenant_id AND p.id IN (x.patient_id, x.partner_id) AND x.consultant_id = :rdE) THEN 'THEIR_PATIENT'
                   WHEN :rdDoctor AND EXISTS (SELECT 1 FROM clinical_notes x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND x.author_id = :rdU) THEN 'THEIR_PATIENT'
                   WHEN EXISTS (SELECT 1 FROM appointments x JOIN doctor_profiles d ON d.tenant_id = x.tenant_id AND d.id = x.doctor_id WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id AND (d.employee_id = :rdE OR (:rdDoctor AND x.created_by = :rdU)) AND x.status NOT IN ('CANCELLED','NO_SHOW')) THEN 'APPOINTMENT'
                   WHEN :rdDoctor AND p.created_by = :rdU THEN 'REGISTERED'
@@ -165,6 +167,16 @@ public class Clinic {
             if (!Principals.can("clinical.chart") || Principals.current().map(p -> p.type() != AuthPrincipal.Type.USER).orElse(false)) throw ApiException.forbidden("NOT_PERMITTED", "Your role does not open clinical records.");
             throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "CHART_RESTRICTED", "This patient is not under your care. In an emergency you can open the record by giving a reason, which is reviewed afterwards.", map("patientId", patientId));
         }
+        opened(patientId, basis);
+    }
+
+    /** Lists of patients under one kind of care are for people who open charts, and for the fertility laboratory where it is involved. */
+    public void clinician(boolean laboratoryToo) {
+        if (!Principals.can("clinical.chart") && !(laboratoryToo && Principals.can("fertility.lab"))) throw ApiException.forbidden("NOT_PERMITTED", "Your role does not open clinical records.");
+    }
+
+    /** Keeps a permanent record that somebody read this patient's record, and why they could. */
+    public void opened(long patientId, String basis) {
         Long user = Principals.userIdOrNull();
         if (user == null) return;
         Instant now = Clock.now();

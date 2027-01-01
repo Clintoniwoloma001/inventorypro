@@ -11,7 +11,7 @@ InventryPro is a multi-tenant business app for Nigerian traders: stock, sales, p
 |---|---|
 | API: Java 21, Spring Boot 3.5 | `apps/api` |
 | Web: React 19, Vite, Tailwind | `apps/web` |
-| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V23). `database/migrations/postgresql` is an older copy that nothing uses. |
+| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V24). `database/migrations/postgresql` is an older copy that nothing uses. |
 | Deployment scripts | `deploy/scripts` |
 | Hospital OS, the second product: released 23 December 2026 | [HOSPITAL_OS.md](HOSPITAL_OS.md) |
 | How the owner uses stock, audits and greetings | [OWNER_GUIDE_STOCK_AND_GREETINGS.md](OWNER_GUIDE_STOCK_AND_GREETINGS.md) |

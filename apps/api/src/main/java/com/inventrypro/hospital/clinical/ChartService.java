@@ -121,7 +121,7 @@ public class ChartService {
     @Transactional
     public List<Row> timeline(long patientId, String kind, LocalDate from, LocalDate to) {
         clinic.chart(patientId);
-        return db.list("""
+        List<Row> rows = db.list("""
                 \nWITH ps AS (SELECT id FROM patients WHERE tenant_id = :tenantId AND (id = :p OR merged_into_id = :p))
                 SELECT z.* FROM (
                   SELECT 'REGISTRATION' AS kind, p.id AS ref_id, p.created_at AS at, 'Registered as ' || p.patient_no AS title, CAST(NULL AS text) AS detail, CAST(NULL AS text) AS who, 'ACTIVE' AS status FROM patients p WHERE p.tenant_id = :tenantId AND p.id IN (SELECT id FROM ps)
@@ -142,10 +142,13 @@ public class ChartService {
                   UNION ALL SELECT 'CARE_PLAN', c.id, c.created_at, c.problem, c.actions, c.author_name, c.status FROM care_plans c WHERE c.tenant_id = :tenantId AND c.patient_id IN (SELECT id FROM ps)
                   UNION ALL SELECT 'APPOINTMENT', a.id, a.starts_at, 'Appointment ' || a.booking_ref, a.complaint, d.display_name, a.status FROM appointments a JOIN doctor_profiles d ON d.tenant_id = a.tenant_id AND d.id = a.doctor_id WHERE a.tenant_id = :tenantId AND a.patient_id IN (SELECT id FROM ps)
                   UNION ALL SELECT 'DOCUMENT', h.id, h.created_at, h.title, NULL, u.full_name, 'FILED' FROM hospital_documents h LEFT JOIN users u ON u.tenant_id = h.tenant_id AND u.id = h.created_by WHERE h.tenant_id = :tenantId AND h.entity_type = 'PATIENT' AND h.entity_id IN (SELECT id FROM ps) AND h.removed_at IS NULL
+                  UNION ALL SELECT 'SPECIALTY', x.id, x.happened_at, x.kind, (SELECT left(string_agg(v.key || ' ' || v.value, ', '), 600) FROM jsonb_each_text(x.data) v), x.author_name, CASE WHEN x.void_reason IS NULL THEN 'RECORDED' ELSE 'CANCELLED' END FROM specialty_entries x WHERE x.tenant_id = :tenantId AND x.patient_id IN (SELECT id FROM ps)
                   UNION ALL SELECT 'PREVIOUS', r.id, COALESCE(r.happened_at, r.created_at), r.title, 'From ' || r.source || COALESCE('. ' || left(r.details, 400), ''), r.recorded_by, 'RECORDED' FROM previous_records r WHERE r.tenant_id = :tenantId AND r.patient_id IN (SELECT id FROM ps) AND r.kind <> 'DOSE' AND r.source_ref NOT LIKE 'REGISTRATION:%'
                     AND NOT EXISTS (SELECT 1 FROM previous_records n WHERE n.tenant_id = r.tenant_id AND n.source = r.source AND n.kind = r.kind AND n.source_ref = r.source_ref AND n.version_no > r.version_no)
                 ) z WHERE (CAST(:k AS text) IS NULL OR z.kind = :k) AND (CAST(:from AS date) IS NULL OR z.at >= :from) AND (CAST(:to AS date) IS NULL OR z.at < CAST(:to AS date) + 1) ORDER BY z.at DESC, z.ref_id DESC LIMIT 400""",
                 map("p", patientId, "k", Clinic.text(kind), "from", from, "to", to));
+        rows.stream().filter(r -> "SPECIALTY".equals(r.str("kind"))).forEach(com.inventrypro.hospital.specialty.RecordForms::describe);
+        return rows;
     }
 
     // ------------------------------------------------------------------ emergency access

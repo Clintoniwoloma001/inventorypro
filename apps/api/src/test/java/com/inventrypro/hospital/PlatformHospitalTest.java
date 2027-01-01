@@ -120,7 +120,7 @@ class PlatformHospitalTest extends HospitalTest {
         Res made = post("/api/platform/demo-hospital", admin(), Map.of("password", password));
         assertStatus(made, 200);
         long id = made.body().path("tenant").path("id").asLong();
-        assertThat(count("employees", id)).isEqualTo(43);
+        assertThat(count("employees", id)).isEqualTo(46);
         assertThat(made.body().path("clinical").asBoolean()).isTrue();
         assertThat(post("/api/platform/demo-hospital/clinic", admin(), Map.of("password", password)).code()).isEqualTo("ALREADY_ADDED");
         clinicalWeek(id, password);
@@ -148,8 +148,16 @@ class PlatformHospitalTest extends HospitalTest {
                 assertThat(x.raw().getResponse().getContentAsByteArray().length).isGreaterThan(50);
             }
         }
+        // Lateness reaches the payroll waiting for the owner, and maternity and fertility have every stage to show.
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(l.lateness), 0) FROM payroll_lines l JOIN payroll_runs r ON r.id = l.run_id WHERE l.tenant_id = :t AND r.status = 'DRAFT'", Map.of("t", id), java.math.BigDecimal.class)).isPositive();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM lateness_penalties WHERE tenant_id = :t AND method = 'LEAVE' AND leave_type_id IS NOT NULL", Map.of("t", id), Long.class)).isPositive();
+        String midwife = login("midwife@demo-hospital.example", password), embryologist = login("embryologist@demo-hospital.example", password);
+        assertThat(get("/api/hospital/maternity", midwife).body()).hasSize(4);
+        assertThat(get("/api/hospital/maternity?show=LABOUR", midwife).body()).hasSize(1);
+        assertThat(get("/api/hospital/fertility?show=CYCLE", embryologist).body()).hasSize(2);
+        assertThat(get("/api/hospital/fertility/store", embryologist).body()).hasSize(3);
         // Each person sees their own part; nothing fails for want of a permission.
-        for (String who : List.of("admin", "hr", "nursing", "pharmacy", "store", "procurement", "accounts", "auditor", "nurse")) {
+        for (String who : List.of("admin", "hr", "nursing", "pharmacy", "store", "procurement", "accounts", "auditor", "nurse", "midwife", "fertility", "embryologist")) {
             String t = login(who + "@demo-hospital.example", password);
             assertStatus(get("/api/hospital/dashboard", t), 200);
             assertStatus(get("/api/hospital/approvals/inbox", t), 200);

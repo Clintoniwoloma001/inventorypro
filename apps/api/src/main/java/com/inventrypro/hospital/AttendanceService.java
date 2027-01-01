@@ -51,6 +51,7 @@ public class AttendanceService {
 
     private final TenantDb db;
     private final AccountabilityService accountability;
+    private final LatenessService lateness;
     private final Staff staff;
     private final TransactionTemplate tx;
     private final NotificationService notifications;
@@ -232,6 +233,7 @@ public class AttendanceService {
         long id = db.insert("attendance_records", map("employee_id", e, "assignment_id", shift == null ? null : shift.lng("id"), "work_date", shift == null ? today : shift.date("workDate"),
                 "clock_in_at", now, "clock_in_location_id", place.lng("id"), "minutes_late", late, "created_at", now, "updated_at", now));
         event(e, id, f, true, null, place, distance, null);
+        if (late > 0) lateness.count(e, shift.date("workDate"));
         return done(id);
     }
 
@@ -512,6 +514,7 @@ public class AttendanceService {
             }
             db.insert("attendance_events", map("employee_id", e.lng("id"), "record_id", recordId, "event_type", "CORRECTION", "accepted", true, "details", clip("Approved by " + staff.actor() + ": " + c.str("reason")),
                     "user_id", Principals.userIdOrNull(), "created_at", Clock.now()));
+            lateness.count(e.lng("id"), c.date("workDate"));
         }
         db.update("""
                 UPDATE attendance_corrections SET status = :s, record_id = :r, decided_by = :u, decided_at = :now, decision_note = :n, before_values = :b, updated_at = :now

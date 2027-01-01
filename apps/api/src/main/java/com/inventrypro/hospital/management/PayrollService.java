@@ -16,6 +16,7 @@ import com.inventrypro.common.DocType;
 import com.inventrypro.common.Money;
 import com.inventrypro.common.Row;
 import com.inventrypro.common.SqlRows;
+import com.inventrypro.hospital.LatenessService;
 import com.inventrypro.hospital.Staff;
 import com.inventrypro.notification.NotificationEvent;
 import com.inventrypro.notification.NotificationService;
@@ -56,6 +57,7 @@ public class PayrollService {
 
     private final TenantDb db;
     private final Staff staff;
+    private final LatenessService lateness;
     private final Numbers numbers;
     private final PostingService posting;
     private final MoneyAccountService money;
@@ -186,28 +188,32 @@ public class PayrollService {
         List<Map<String, Object>> lines = new ArrayList<>();
         BigDecimal[] sum = new BigDecimal[7];
         java.util.Arrays.fill(sum, Money.ZERO);
+        BigDecimal late = Money.ZERO;
+        List<Long> taken = new ArrayList<>(), givenBack = new ArrayList<>();
         List<Change> changes = f.changes() == null ? List.of() : f.changes();
         for (Change c : changes) if (people.stream().noneMatch(p -> p.lng("employeeId").equals(c.employeeId()))) throw ApiException.rule("NOT_ON_PAYROLL", "Somebody with a change this month has no salary at this branch.");
         for (Row p : people) {
-            Map<String, Object> l = line(p, s, changes.stream().filter(c -> c.employeeId().equals(p.lng("employeeId"))).toList());
+            Map<String, Object> l = line(p, s, changes.stream().filter(c -> c.employeeId().equals(p.lng("employeeId"))).toList(), lateness.due(p.lng("employeeId"), month), taken, givenBack);
+            late = late.add((BigDecimal) l.get("lateness"));
             int i = 0;
             for (String k : List.of("gross", "tax", "pension_employee", "pension_employer", "loan", "other_deductions", "net")) sum[i] = sum[i++].add((BigDecimal) l.get(k));
             lines.add(l);
         }
         String no = numbers.next(DocType.PAYROLL);
         long id = db.insertDoc("payroll_runs", map("run_no", no, "month", month, "branch_id", f.branchId(), "title", month.getMonth().getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK) + " " + month.getYear() + ", " + branch.str("name"), "status", "DRAFT",
-                "gross", sum[0], "tax", sum[1], "pension_employee", sum[2], "pension_employer", sum[3], "loans", sum[4], "other_deductions", sum[5], "net", sum[6], "people", lines.size(), "prepared_by_name", staff.actor()));
+                "gross", sum[0], "tax", sum[1], "pension_employee", sum[2], "pension_employer", sum[3], "loans", sum[4], "other_deductions", sum[5], "net", sum[6], "lateness", late, "people", lines.size(), "prepared_by_name", staff.actor()));
         for (Map<String, Object> l : lines) {
             l.put("run_id", id);
             l.put("created_at", Clock.now());
             db.insert("payroll_lines", l);
         }
+        lateness.used(id, taken, givenBack);
         audit.record("PAYROLL_PREPARED", "PAYROLL", id, staff.actor() + " prepared " + no + " for " + lines.size() + " people", f.branchId(), null);
         notifications.sendToOthers(NotificationEvent.PAYROLL_TO_APPROVE, "INFO", "Payroll is ready to approve", no + ".", "/hospital/payroll?run=" + id, f.branchId());
         return new DocRef(id, no);
     }
 
-    private Map<String, Object> line(Row p, Row s, List<Change> changes) {
+    private Map<String, Object> line(Row p, Row s, List<Change> changes, LatenessService.Due late, List<Long> taken, List<Long> givenBack) {
         List<Map<String, Object>> plus = new ArrayList<>(), less = new ArrayList<>();
         BigDecimal basic = p.dec("basic"), gross = basic, taxable = basic, pensioned = basic, other = Money.ZERO;
         for (JsonNode a : (JsonNode) p.get("allowances")) {
@@ -233,6 +239,12 @@ public class PayrollService {
                 other = other.add(v);
             }
         }
+        // Given back untaxed: the tax was worked out before it was taken.
+        for (Map<String, Object> back : LatenessService.lines(late.giveBack(), "Lateness deduction returned")) {
+            plus.add(back);
+            gross = gross.add((BigDecimal) back.get("amount"));
+        }
+        late.giveBack().forEach(x -> givenBack.add(x.lng("id")));
         BigDecimal mine = Money.ZERO, theirs = Money.ZERO, tax = Money.ZERO;
         if (p.bool("pension")) {
             mine = Money.of(pensioned.multiply(s.dec("pensionEmployeePercent")).divide(HUNDRED, 6, RoundingMode.HALF_UP));
@@ -246,9 +258,18 @@ public class PayrollService {
         BigDecimal left = gross.subtract(tax).subtract(mine).subtract(other);
         if (left.signum() < 0) throw ApiException.rule("MORE_THAN_PAY", "The deductions of " + p.str("fullName") + " are more than their pay.");
         BigDecimal owed = db.decimal("SELECT COALESCE(SUM(LEAST(monthly, balance)), 0) FROM staff_loans WHERE tenant_id = :tenantId AND employee_id = :e AND status = 'ACTIVE'", map("e", p.lng("employeeId")));
-        BigDecimal loan = Money.of(owed.min(left));
+        BigDecimal loan = Money.of(owed.min(left)), room = left.subtract(loan), penalty = Money.ZERO;
+        // Only as much as the pay can bear. What does not fit waits for the next month.
+        List<Row> fits = new ArrayList<>();
+        for (Row x : late.take()) {
+            if (penalty.add(x.dec("amount")).compareTo(room) > 0) break;
+            penalty = penalty.add(x.dec("amount"));
+            fits.add(x);
+            taken.add(x.lng("id"));
+        }
+        less.addAll(LatenessService.lines(fits, "Lateness"));
         return map("employee_id", p.lng("employeeId"), "employee_no", p.str("employeeNo"), "employee_name", p.str("fullName"), "department_name", p.str("departmentName"), "job_title", p.str("jobTitle"), "basic", basic, "allowances", SqlRows.json(plus), "gross", gross, "tax", tax,
-                "pension_employee", mine, "pension_employer", theirs, "loan", loan, "deductions", SqlRows.json(less), "other_deductions", other, "net", left.subtract(loan), "bank_name", p.str("bankName"), "account_no", p.str("accountNo"), "account_name", p.str("accountName"));
+                "pension_employee", mine, "pension_employer", theirs, "loan", loan, "deductions", SqlRows.json(less), "other_deductions", other.add(penalty), "lateness", penalty, "net", room.subtract(penalty), "bank_name", p.str("bankName"), "account_no", p.str("accountNo"), "account_name", p.str("accountName"));
     }
 
     @Transactional
@@ -257,6 +278,7 @@ public class PayrollService {
         if (!"DRAFT".equals(r.str("status"))) throw ApiException.conflict("NOT_DRAFT", "This payroll is not waiting for approval.");
         if (!Principals.require().owner() && Objects.equals(r.lng("createdBy"), Principals.userIdOrNull())) throw ApiException.forbidden("OWN_PAYROLL", "Somebody other than the person who prepared it must approve it.");
         if (settings().get("confirmedAt") == null) throw ApiException.rule("CONFIRM_TAX", "Check the tax and pension figures with your accountant and confirm them under Payroll settings first.");
+        if (lateness.changed(id)) throw ApiException.rule("LATENESS_CHANGED", "A lateness penalty in this payroll has since been waived or corrected. Cancel it and prepare it again.");
         for (Row l : db.list("SELECT employee_id, employee_name, loan FROM payroll_lines WHERE tenant_id = :tenantId AND run_id = :id AND loan > 0 ORDER BY employee_id", map("id", id))) {
             BigDecimal left = l.dec("loan");
             for (Row loan : db.list("SELECT id, monthly, balance FROM staff_loans WHERE tenant_id = :tenantId AND employee_id = :e AND status = 'ACTIVE' ORDER BY id FOR UPDATE", map("e", l.lng("employeeId")))) {
@@ -273,7 +295,9 @@ public class PayrollService {
         Journal j = Journal.of(date, "PAYROLL", id, "APPROVED", no, "Salaries, " + r.str("title"));
         dr(j, SystemAccount.SALARIES, b, r.dec("gross"), "Salaries");
         dr(j, SystemAccount.EMPLOYER_PENSION, b, r.dec("pensionEmployer"), "Employer pension");
-        cr(j, SystemAccount.PAYROLL_DEDUCTIONS, b, r.dec("tax").add(r.dec("otherDeductions")), "PAYE and deductions");
+        cr(j, SystemAccount.PAYROLL_DEDUCTIONS, b, r.dec("tax").add(r.dec("otherDeductions")).subtract(r.dec("lateness")), "PAYE and deductions");
+        // The hospital keeps it, so it is simply less salary.
+        cr(j, SystemAccount.SALARIES, b, r.dec("lateness"), "Lateness penalties");
         cr(j, SystemAccount.PENSION_PAYABLE, b, r.dec("pensionEmployee").add(r.dec("pensionEmployer")), "Pension");
         cr(j, SystemAccount.STAFF_LOANS, b, r.dec("loans"), "Loan repayments");
         cr(j, SystemAccount.SALARIES_PAYABLE, b, r.dec("net"), "Net salaries");
@@ -319,6 +343,9 @@ public class PayrollService {
                 db.insert("staff_loan_entries", map("loan_id", loan.lng("id"), "run_id", id, "kind", "REVERSED", "amount", x.dec("amount"), "balance_after", back, "by_name", staff.actor(), "created_at", Clock.now()));
             }
         }
+        if (db.count("SELECT COUNT(*) FROM lateness_penalties p JOIN payroll_runs x ON x.tenant_id = p.tenant_id AND x.id = p.refund_run_id AND x.status <> 'CANCELLED' WHERE p.tenant_id = :tenantId AND p.run_id = :id AND p.refund_run_id <> :id", map("id", id)) > 0)
+            throw ApiException.rule("RETURNED_LATER", "A later payroll gives back a lateness deduction of this one. Cancel the later one first.");
+        lateness.release(id);
         db.update("UPDATE payroll_runs SET status = 'CANCELLED', cancel_reason = :r, updated_at = :now WHERE tenant_id = :tenantId AND id = :id", map("r", reason.trim(), "now", Clock.now(), "id", id));
         audit.record("PAYROLL_CANCELLED", "PAYROLL", id, staff.actor() + " cancelled " + r.str("runNo") + ": " + reason.trim(), r.lng("branchId"), null);
     }
