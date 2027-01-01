@@ -429,4 +429,50 @@ class BillingAndImportTest extends HospitalTest {
         for (JsonNode w : ok(h.get("owner", "/clinical/wards"))) if (w.path("name").asText().equals("Ward A")) assertThat(w.path("beds").get(2).path("label").asText()).isEqualTo("Bed 10");
         assertThat(ok(h.get("owner", "/dashboard")).path("setup").path("beds").asInt()).isEqualTo(5);
     }
+
+    /** Each gap counts exactly the records it lists, and the two nobody could close before are closed where they are shown. */
+    @Test
+    void gaps_in_the_figures_are_listed_and_can_be_put_right() throws Exception {
+        Hospital h = clinic(), other = clinic();
+        ok(h.post("admin", "/imports/items", m("source", "Old EMR", "warehouseId", h.store, "checkOnly", false, "items", List.of(m("name", "DUPHASTON", "category", "DRUGS", "quantity", 12), m("name", "OLD DRUG", "category", "DRUGS", "quantity", 3, "expiryDate", "2026-02-20")))));
+        long known = patient(h, "Ada Obi");
+        jdbc.update("UPDATE patients SET date_of_birth = '1990-01-01' WHERE id = :p", Map.of("p", known));
+        jdbc.update("UPDATE patients SET phone = '', date_of_birth = NULL WHERE id = :p", Map.of("p", patient(h, "Ben Eze")));
+        Map<String, JsonNode> gaps = gaps(h);
+        for (JsonNode g : gaps.values()) assertThat(ok(h.get("owner", "/clinical/quality/" + g.path("key").asText())).size()).as(g.path("key").asText()).isEqualTo(g.path("count").asInt());
+        assertThat(ok(h.get("owner", "/clinical/quality/IDENTITY")).path(0).path("detail").asText()).isEqualTo("no phone number, no date of birth");
+        assertThat(List.of(gaps.get("IDENTITY").path("count").asInt(), gaps.get("NO_COST").path("count").asInt(), gaps.get("NO_EXPIRY").path("count").asInt(), gaps.get("EXPIRED").path("count").asInt())).containsExactly(1, 2, 1, 1);
+        // Nothing has been prescribed or admitted, which is not the same as nothing missing.
+        assertThat(gaps.get("DOSES").path("checked").asBoolean()).isFalse();
+        assertThat(gaps.get("IDENTITY").path("checked").asBoolean()).isTrue();
+
+        JsonNode undated = ok(h.get("owner", "/clinical/quality/NO_EXPIRY")).path(0);
+        long drug = undated.path("productId").asLong();
+        Map<String, Object> date = m("productId", drug, "batchNo", undated.path("batchNo").asText(), "expiryDate", TODAY.plusYears(1).toString());
+        assertStatus(h.post("doctor", "/stock/batches/expiry", date), 403);
+        assertStatus(other.post("admin", "/stock/batches/expiry", date), 404);
+        assertThat(h.post("admin", "/stock/batches/expiry", date).status()).isLessThan(300);
+        refused(h.post("admin", "/stock/batches/expiry", date), "EXPIRY_SET");
+
+        assertStatus(h.post("doctor", "/stock/items/" + drug + "/cost", m("unitCost", 250)), 403);
+        assertStatus(other.post("admin", "/stock/items/" + drug + "/cost", m("unitCost", 250)), 404);
+        long told = count("SELECT COUNT(*) FROM notifications WHERE tenant_id = :t", h);
+        assertThat(h.post("admin", "/stock/items/" + drug + "/cost", m("unitCost", 250)).status()).isLessThan(300);
+        refused(h.post("admin", "/stock/items/" + drug + "/cost", m("unitCost", 300)), "HAS_COST");
+        assertThat(h.held(drug)).isEqualByComparingTo("12");
+        assertThat(count("SELECT COUNT(*) FROM notifications WHERE tenant_id = :t", h)).isEqualTo(told);
+        BigDecimal value = jdbc.queryForObject("SELECT SUM(total_value) FROM stock_balances WHERE tenant_id = :t", Map.of("t", h.id), BigDecimal.class);
+        assertThat(value).isEqualByComparingTo("3000");
+        assertThat(jdbc.queryForObject("SELECT SUM(l.debit - l.credit) FROM journal_lines l JOIN accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id WHERE l.tenant_id = :t AND a.system_key = 'INVENTORY'", Map.of("t", h.id), BigDecimal.class)).isEqualByComparingTo(value);
+        assertThat(figures(h, TODAY.toString(), TODAY.toString(), "").get("losses").path("value").decimalValue()).isEqualByComparingTo("0");
+        assertThat(figures(h, TODAY.toString(), TODAY.toString(), "").get("surplus").path("value").decimalValue()).isEqualByComparingTo("0");
+        gaps = gaps(h);
+        assertThat(List.of(gaps.get("NO_COST").path("count").asInt(), gaps.get("NO_EXPIRY").path("count").asInt())).containsExactly(1, 0);
+    }
+
+    private Map<String, JsonNode> gaps(Hospital h) throws Exception {
+        Map<String, JsonNode> out = new LinkedHashMap<>();
+        for (JsonNode g : ok(h.get("owner", "/clinical/quality"))) out.put(g.path("key").asText(), g);
+        return out;
+    }
 }

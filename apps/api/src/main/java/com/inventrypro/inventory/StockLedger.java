@@ -96,6 +96,14 @@ public class StockLedger {
         return value;
     }
 
+    /** Gives stock held at no cost its value: the same quantity out at nothing and in again at {@code value}, so the quantity never changes and nobody is told it ran out. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void value(long productId, long warehouseId, BigDecimal quantity, BigDecimal value, LocalDate date, Source out, Source in, String batchNo, String notes) {
+        if (quantity.signum() <= 0 || value.signum() < 0) throw new IllegalArgumentException("Valuing needs a positive quantity and a non-negative value");
+        write("ADJUSTMENT_OUT", balance(productId, warehouseId), quantity.negate(), Money.ZERO, date, out, null, batchNo, notes);
+        write("ADJUSTMENT_IN", balance(productId, warehouseId), quantity, Money.of(value), date, in, null, batchNo, notes);
+    }
+
     private static ApiException insufficient(Row b, BigDecimal available, BigDecimal wanted) {
         return ApiException.rule("INSUFFICIENT_STOCK", "Only " + plain(available) + " " + b.str("unitCode") + " of " + b.str("productName")
                         + " available in " + b.str("warehouseName") + "; " + plain(wanted) + " requested.",

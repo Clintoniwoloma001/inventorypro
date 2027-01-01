@@ -301,6 +301,59 @@ public class StoreService {
         return new DocRef(id, no);
     }
 
+    public record ExpiryForm(@NotNull Long productId, @NotBlank @Size(max = 60) String batchNo, @NotNull LocalDate expiryDate) {}
+
+    /** Fills in an expiry date nobody entered. One already written down is not changed here. */
+    @Transactional
+    public void setExpiry(ExpiryForm f) {
+        Row p = item(f.productId());
+        LocalDate today = settings.today();
+        if (f.expiryDate().isBefore(today.minusYears(20)) || f.expiryDate().isAfter(today.plusYears(30))) throw ApiException.badRequest("EXPIRY", "Check the year of the expiry date.");
+        if (db.count("SELECT COUNT(*) FROM stock_movements WHERE tenant_id = :tenantId AND product_id = :p AND batch_no = :b", map("p", f.productId(), "b", f.batchNo())) == 0) throw ApiException.notFound("Batch");
+        if (db.count("SELECT COUNT(*) FROM product_batches WHERE tenant_id = :tenantId AND product_id = :p AND batch_no = :b AND expiry_date IS NOT NULL", map("p", f.productId(), "b", f.batchNo())) > 0) throw ApiException.rule("EXPIRY_SET", "This batch already has an expiry date.");
+        ledger.registerBatch(f.productId(), f.batchNo(), f.expiryDate());
+        audit.record("BATCH_EXPIRY_SET", "PRODUCT", f.productId(), "Set batch " + f.batchNo() + " of " + p.str("name") + " to expire on " + f.expiryDate());
+    }
+
+    public record CostForm(@NotNull @DecimalMin(value = "0", inclusive = false) BigDecimal unitCost) {}
+
+    /**
+     * Gives stock that came in without a cost its value, as if it had been entered with one: the quantity of every batch stays as it is
+     * and the value goes to opening stock. Stock that has a cost already is left alone.
+     */
+    @Transactional
+    public void setCost(long productId, CostForm f) {
+        Row p = item(productId);
+        LocalDate today = settings.today();
+        List<Row> held = db.list("SELECT b.warehouse_id FROM stock_balances b JOIN warehouses w ON w.tenant_id = b.tenant_id AND w.id = b.warehouse_id WHERE b.tenant_id = :tenantId AND b.product_id = :p" + BranchScope.clause("w.branch_id") + " ORDER BY b.warehouse_id", BranchScope.params(map("p", productId)));
+        ledger.lock(held.stream().map(h -> new StockLedger.Key(productId, h.lng("warehouseId"))).toList());
+        BigDecimal all = Money.ZERO;
+        for (Row h : held) {
+            long store = h.lng("warehouseId");
+            Row now = db.require("Stock", "SELECT quantity, total_value FROM stock_balances WHERE tenant_id = :tenantId AND product_id = :p AND warehouse_id = :w", map("p", productId, "w", store));
+            if (now.dec("quantity").signum() <= 0 || now.dec("totalValue").signum() != 0) continue;
+            Row wh = settings.tradingWarehouse(store);
+            List<Row> parts = db.list("SELECT batch_no, SUM(quantity) AS quantity FROM stock_movements WHERE tenant_id = :tenantId AND product_id = :p AND warehouse_id = :w GROUP BY batch_no HAVING SUM(quantity) > 0 ORDER BY batch_no", map("p", productId, "w", store));
+            String no = numbers.next(DocType.ADJUSTMENT);
+            long id = header(no, wh, "OPENING", "Cost entered for stock that had none");
+            BigDecimal total = Money.ZERO;
+            int n = 1;
+            for (Row b : parts) {
+                BigDecimal qty = b.dec("quantity"), value = Money.times(f.unitCost(), qty);
+                long out = line(id, n++, p, qty.negate(), BigDecimal.ZERO, BigDecimal.ZERO, b.str("batchNo")), in = line(id, n++, p, qty, f.unitCost(), value, b.str("batchNo"));
+                ledger.value(productId, store, qty, value, today, new StockLedger.Source("ADJUSTMENT", id, out, no), new StockLedger.Source("ADJUSTMENT", id, in, no), b.str("batchNo"), "Cost entered");
+                total = total.add(value);
+            }
+            db.update("UPDATE stock_adjustments SET total_value = :v WHERE tenant_id = :tenantId AND id = :id", map("v", total, "id", id));
+            if (total.signum() > 0) posting.post(Journal.of(Journal.Type.OPENING, today, "ADJUSTMENT", id, "POSTED", no, "Cost entered for stock that had none " + no).dr(SystemAccount.INVENTORY, wh.lng("branchId"), total, "Opening stock")
+                    .cr(SystemAccount.OPENING_EQUITY, wh.lng("branchId"), total, "Opening stock"));
+            all = all.add(total);
+        }
+        if (all.signum() == 0) throw ApiException.rule("HAS_COST", "No stock of " + p.str("name") + " is without a cost.");
+        db.update("UPDATE products SET purchase_price = :c, updated_at = :now WHERE tenant_id = :tenantId AND id = :p", map("c", f.unitCost(), "now", Clock.now(), "p", productId));
+        audit.record("STOCK_COST_SET", "PRODUCT", productId, "Entered a cost of " + f.unitCost() + " for " + p.str("name") + "; its stock is now worth " + all);
+    }
+
     @Transactional
     public DocRef adjust(AdjustForm f) {
         if (f.add() != List.of("FOUND").contains(f.reason()) && !"CORRECTION".equals(f.reason())) {
