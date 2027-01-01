@@ -44,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class OperationsController {
     private final StoreService stores;
     private final PatientService patients;
+    private final RestockService restocks;
     private final DispensingService dispensing;
     private final RequisitionService requisitions;
     private final ExpenseRequestService expenses;
@@ -133,6 +134,19 @@ public class OperationsController {
     @RequiresFeature(Feature.HOSPITAL_STORES)
     DocRef opening(@RequestHeader(value = "Idempotency-Key", required = false) String key, @Valid @RequestBody StoreService.OpeningForm f) {
         return idempotency.run("H_OPENING", key, f, DocRef.class, () -> stores.opening(f));
+    }
+
+    @GetMapping("/stock/restock")
+    @Can({"inventory.view", "hospital.stock.manage"})
+    List<Row> restockNeeded(@RequestParam(required = false) Long warehouseId) {
+        return restocks.needed(warehouseId);
+    }
+
+    @PostMapping("/stock/restock")
+    @Can("hospital.stock.manage")
+    @RequiresFeature(Feature.HOSPITAL_STORES)
+    Map<String, Object> restock(@RequestHeader(value = "Idempotency-Key", required = false) String key, @Valid @RequestBody RestockService.Form f) {
+        return idempotency.run("H_RESTOCK", key, f, Map.class, () -> restocks.receive(f));
     }
 
     @PostMapping("/stock/adjustments")

@@ -318,4 +318,40 @@ class BillingAndImportTest extends HospitalTest {
         assertThat(ok(other.get("admin", "/imports/bills")).size()).isZero();
         assertThat(ok(other.get("admin", "/bills?status=IMPORTED")).path("items").size()).isZero();
     }
+
+    @Test
+    void restocking_writes_off_what_expired_and_brings_in_new_batches() throws Exception {
+        Hospital h = clinic(), other = clinic();
+        h.hire("store", "OFFICE", "HOSPITAL_STOREKEEPER");
+        ok(h.post("admin", "/imports/items", m("source", "Old EMR", "warehouseId", h.store, "checkOnly", false, "items", List.of(m("name", "UTEROGESTAN 100MG", "category", "DRUGS", "quantity", 12, "expiryDate", "2026-02-20"), m("name", "TAB ZINC", "category", "DRUGS")))));
+        JsonNode need = ok(h.get("admin", "/stock/restock")).get(0);
+        long drug = need.path("id").asLong();
+        assertThat(need.path("name").asText()).isEqualTo("UTEROGESTAN 100MG");
+        assertThat(need.path("usable").decimalValue()).isEqualByComparingTo("0");
+        assertThat(need.path("suggested").decimalValue()).isEqualByComparingTo("12");
+        String later = TODAY.plusYears(2).toString();
+        java.util.function.BiFunction<Map<String, Object>, Integer, Map<String, Object>> form = (line, n) -> m("warehouseId", h.store, "supplierName", "Good Pharma", "invoiceNo", "GP-" + n, "removeExpired", true, "lines", List.of(line));
+        // Nobody goes round the approval chain, and nothing expired, undated or wrongly dated comes in.
+        refused(h.post("store", "/stock/restock", form.apply(m("productId", drug, "quantity", 30, "unitCost", 100, "batchNo", "N1", "expiryDate", later), 1)), "REQUISITION_REQUIRED");
+        refused(h.post("admin", "/stock/restock", form.apply(m("productId", drug, "quantity", 30, "unitCost", 100, "batchNo", "N1", "expiryDate", TODAY.toString()), 1)), "ALREADY_EXPIRED");
+        refused(h.post("admin", "/stock/restock", form.apply(m("productId", drug, "quantity", 30, "unitCost", 100, "batchNo", "N1"), 1)), "EXPIRY_REQUIRED");
+        refused(h.post("admin", "/stock/restock", form.apply(m("productId", drug, "quantity", 30, "unitCost", 100, "batchNo", "OLD-STOCK", "expiryDate", later), 1)), "BATCH_DIFFERS");
+        assertThat(ok(h.get("admin", "/stock?q=UTEROGESTAN")).path("items").get(0).path("quantity").decimalValue()).isEqualByComparingTo("12");
+
+        JsonNode done = ok(h.post("admin", "/stock/restock", form.apply(m("productId", drug, "quantity", 30, "unitCost", 100, "sellingPrice", 150, "batchNo", "N1", "expiryDate", later), 1)));
+        assertThat(done.path("writtenOff").asText()).isNotBlank();
+        assertThat(done.path("billNo").asText()).isNotBlank();
+        JsonNode now = ok(h.get("admin", "/stock?q=UTEROGESTAN")).path("items").get(0);
+        assertThat(now.path("quantity").decimalValue()).isEqualByComparingTo("30");
+        assertThat(now.path("expiredQuantity").decimalValue()).isEqualByComparingTo("0");
+        assertThat(now.path("sellingPrice").decimalValue()).isEqualByComparingTo("150");
+        BigDecimal payable = jdbc.queryForObject("SELECT SUM(l.credit - l.debit) FROM journal_lines l JOIN accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id WHERE l.tenant_id = :t AND a.system_key = 'ACCOUNTS_PAYABLE'", Map.of("t", h.id), BigDecimal.class);
+        assertThat(payable).isEqualByComparingTo("3000");
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(debit - credit), 0) FROM journal_lines WHERE tenant_id = :t", Map.of("t", h.id), BigDecimal.class)).isEqualByComparingTo("0");
+        // The same supplier is not added twice, and the item is no longer on the list.
+        ok(h.post("owner", "/stock/restock", form.apply(m("productId", drug, "quantity", 5, "unitCost", 110, "batchNo", "N2", "expiryDate", later), 2)));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM suppliers WHERE tenant_id = :t AND name = 'Good Pharma'", Map.of("t", h.id), Long.class)).isEqualTo(1);
+        assertThat(ok(h.get("admin", "/stock/restock")).toString()).doesNotContain("UTEROGESTAN").contains("TAB ZINC");
+        assertStatus(other.post("admin", "/stock/restock", m("warehouseId", other.store, "supplierName", "X", "removeExpired", false, "lines", List.of(m("productId", drug, "quantity", 1, "unitCost", 1, "batchNo", "Z", "expiryDate", later)))), 404);
+    }
 }

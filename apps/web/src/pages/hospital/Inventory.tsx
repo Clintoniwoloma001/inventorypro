@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Barcode, Plus, Trash2, Upload } from "lucide-react";
+import { Barcode, PackagePlus, Plus, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ExpiryDate, SearchBox, ShelfExpiry, Tabs, useCan, useDebounced } from "../../components/kit";
@@ -11,6 +11,7 @@ import { Badge } from "../../components/ui";
 import { FormDialog, ItemPicker, List, nameOf, Paged, Pick, query, SUPPLY_TYPES, useH, useSave, useStockOptions, valuesFrom, type F, type Stock, type StockOptions } from "./kit";
 
 import { Labels } from "./Labels";
+import { Restock, ToRestock } from "./Restock";
 
 type Work = "opening" | "adjust" | "count" | "transfer";
 type Item = Stock;
@@ -25,6 +26,8 @@ export function HospitalInventory() {
   const o = useStockOptions();
   const manage = can("hospital.stock.manage");
   const [labels, setLabels] = useState<Stock | "all" | null>(null);
+  const [restock, setRestock] = useState<Item[] | null>(null);
+  const direct = manage && can("purchases.approve", "org.manage");
   return (
     <>
       <PageHeader title="Inventory" actions={<>
@@ -32,10 +35,12 @@ export function HospitalInventory() {
         {can("hospital.stock.issue") && <Link to="/hospital/dispensing/department"><Button variant="secondary">Issue to a department</Button></Link>}
         <Button variant="secondary" onClick={() => setLabels("all")}><Barcode className="size-4" aria-hidden />Barcode labels</Button>
         {can("products.manage") && <Link to="/hospital/inventory/import"><Button variant="secondary"><Upload className="size-4" aria-hidden />Import a list</Button></Link>}
-        {can("products.manage") && <Button onClick={() => setItem("new")}><Plus className="size-4" aria-hidden />Add item</Button>}
+        {direct && <Button onClick={() => setRestock([])}><PackagePlus className="size-4" aria-hidden />Restock</Button>}
+        {can("products.manage") && <Button variant={direct ? "secondary" : "primary"} onClick={() => setItem("new")}><Plus className="size-4" aria-hidden />Add item</Button>}
       </>} />
-      <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "stock", label: "Items" }, { value: "expiry", label: "Batches and expiry" }, { value: "stores", label: "Stores", hidden: !manage && !can("clinical.settings") }, { value: "categories", label: "Categories", hidden: !can("products.manage") }]} />
-      {tab === "expiry" ? <Expiry o={o.data} /> : tab === "stores" ? <Stores o={o.data} /> : tab === "categories" ? <Categories o={o.data} /> : <Items o={o.data} start={params.get("filter") ?? ""} onOpen={can("products.manage") ? setItem : undefined} onLabel={setLabels} />}
+      <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "stock", label: "Items" }, { value: "restock", label: "To restock" }, { value: "expiry", label: "Batches and expiry" }, { value: "stores", label: "Stores", hidden: !manage && !can("clinical.settings") }, { value: "categories", label: "Categories", hidden: !can("products.manage") }]} />
+      {tab === "restock" ? <ToRestock o={o.data} /> : tab === "expiry" ? <Expiry o={o.data} /> : tab === "stores" ? <Stores o={o.data} /> : tab === "categories" ? <Categories o={o.data} /> : <Items o={o.data} start={params.get("filter") ?? ""} onOpen={can("products.manage") ? setItem : undefined} onLabel={setLabels} onRestock={direct ? (i) => setRestock([i]) : undefined} />}
+      {restock && o.data && <Restock o={o.data} start={restock} onClose={() => setRestock(null)} />}
       {work && o.data && <StockWork key={work} kind={work} o={o.data} onClose={() => setWork(null)} />}
       {item && o.data && <ItemForm item={item === "new" ? null : item} o={o.data} onClose={() => setItem(null)} />}
       {labels && o.data && <Labels o={o.data} only={labels === "all" ? undefined : labels} onClose={() => setLabels(null)} />}
@@ -43,7 +48,7 @@ export function HospitalInventory() {
   );
 }
 
-function Items({ o, start, onOpen, onLabel }: { o?: StockOptions; start: string; onOpen?: (i: Item) => void; onLabel: (i: Item) => void }) {
+function Items({ o, start, onOpen, onLabel, onRestock }: { o?: StockOptions; start: string; onRestock?: (i: Item) => void; onOpen?: (i: Item) => void; onLabel: (i: Item) => void }) {
   const [q, setQ] = useState("");
   const [store, setStore] = useState("");
   const [type, setType] = useState("");
@@ -59,9 +64,9 @@ function Items({ o, start, onOpen, onLabel }: { o?: StockOptions; start: string;
         <Pick label="Kind of supply" value={type} onChange={to(setType)} all="All supplies" options={SUPPLY_TYPES} /><Pick label="Level" value={filter} onChange={to(setFilter)} all="Any level" options={[["low", "Running low"], ["out", "Out of stock"], ["in", "In stock"]]} /></div>
       <Paged q={list} page={page} onPage={setPage} onOpen={onOpen} empty={term || filter || type ? "No items match." : "No items yet."} cols={[
         { head: "Item", main: true, cell: (i) => <>{i.name}<span className="block text-xs font-normal text-slate">{i.sku}{i.importedFrom && ` · imported from ${i.importedFrom}`}</span></> }, { head: "Category", cell: (i) => i.categoryName ?? "—" },
-        { head: "In stock", right: true, cell: (i) => { const n = Number(i.quantity); return <span className={clsx("font-semibold", n <= 0 ? "text-danger" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "text-[#9a6b00]" : "text-navy")}>{n} {i.unitCode}<span className="block text-xs font-normal">{n <= 0 ? "Out of stock" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "Running low" : ""}</span></span>; } },
-        { head: "Reorder at", right: true, cell: (i) => (i.reorderLevel ? Number(i.reorderLevel) : "—") }, { head: "Expiry", cell: (i) => <div className="md:min-w-40"><ShelfExpiry item={i} unit={i.unitCode} blank="—" /></div> }, { head: "Value", right: true, hidden: !cost, cell: (i) => money(i.value) },
-        { head: "Price", right: true, cell: (i) => (Number(i.sellingPrice) > 0 ? money(i.sellingPrice) : "Not set") }, { head: "", right: true, cell: (i) => <Button size="sm" variant="ghost" aria-label={`Print a barcode label for ${i.name}`} onClick={(e) => { e.stopPropagation(); onLabel(i); }}><Barcode className="size-4" aria-hidden />Label</Button> },
+        { head: "In stock", right: true, cell: (i) => { const n = Number(i.quantity); return <span className={clsx("font-semibold", n <= 0 ? "text-danger" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "text-[#9a6b00]" : "text-navy")}>{n} {i.unitCode}<span className="block text-xs font-normal">{n <= 0 ? "Out of stock" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "Running low" : ""}</span>{Number(i.reorderLevel) > 0 && <span className="block text-xs font-normal text-slate">Reorder at {Number(i.reorderLevel)}</span>}</span>; } },
+        { head: "Expiry", cell: (i) => <div className="md:min-w-32"><ShelfExpiry item={i} unit={i.unitCode} blank="—" /></div> }, { head: "Value", right: true, hidden: !cost, cell: (i) => money(i.value) },
+        { head: "Price", right: true, cell: (i) => (Number(i.sellingPrice) > 0 ? money(i.sellingPrice) : "Not set") }, { head: "", right: true, cell: (i) => <div className="flex flex-col items-end gap-1">{onRestock && <Button size="sm" variant="secondary" aria-label={`Restock ${i.name}`} onClick={(e) => { e.stopPropagation(); onRestock(i); }}><PackagePlus className="size-4" aria-hidden />Restock</Button>}<Button size="sm" variant="ghost" aria-label={`Print a barcode label for ${i.name}`} onClick={(e) => { e.stopPropagation(); onLabel(i); }}><Barcode className="size-4" aria-hidden />Label</Button></div> },
       ]} />
     </Card>
   );

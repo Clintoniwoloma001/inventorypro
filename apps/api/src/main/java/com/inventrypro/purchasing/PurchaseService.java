@@ -100,6 +100,12 @@ public class PurchaseService {
         return write(r, true, requisitionId);
     }
 
+    /** The record of goods a hospital already has. Whoever calls this has checked that the person may take in goods nobody was asked to approve. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public DocRef receivedWithoutRequisition(OrderRequest r) {
+        return write(r, true, null);
+    }
+
     /** Hospitals buy through requisitions, so that nobody can go round the hospital's approval chain. */
     private void refuseInHospital() {
         if (settings.hospital()) {
