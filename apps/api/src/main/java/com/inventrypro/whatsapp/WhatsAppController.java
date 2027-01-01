@@ -3,6 +3,7 @@ package com.inventrypro.whatsapp;
 import com.inventrypro.common.PageResult;
 import com.inventrypro.common.Row;
 import com.inventrypro.security.Can;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /** WhatsApp messages to customers: settings, single messages, and bulk messages. */
 @RestController
@@ -21,6 +23,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class WhatsAppController {
     private final WhatsAppService service;
+    private final GreetingService greetings;
 
     record AudienceQuery(String audience, List<Long> customerIds) {}
 
@@ -40,6 +43,18 @@ public class WhatsAppController {
     @Can("org.manage")
     Row test() {
         return service.test();
+    }
+
+    @GetMapping("/greetings")
+    @Can("whatsapp.bulk")
+    Map<String, Object> greetings() {
+        return greetings.view();
+    }
+
+    @PutMapping("/greetings")
+    @Can("whatsapp.bulk")
+    Map<String, Object> saveGreetings(@Valid @RequestBody GreetingService.Form f) {
+        return greetings.save(f);
     }
 
     @PostMapping("/messages")

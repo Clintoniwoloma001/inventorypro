@@ -150,7 +150,8 @@ public class InventoryService {
                 (SELECT COUNT(*) FROM stock_adjustment_lines l WHERE l.tenant_id = a.tenant_id AND l.adjustment_id = a.id) AS line_count""", """
                 FROM stock_adjustments a JOIN warehouses w ON w.tenant_id = a.tenant_id AND w.id = a.warehouse_id
                   LEFT JOIN users u ON u.tenant_id = a.tenant_id AND u.id = a.created_by
-                 WHERE a.tenant_id = :tenantId""", "a.id DESC", map(), page, size);
+                 WHERE a.tenant_id = :tenantId""" + com.inventrypro.common.BranchScope.clause("a.branch_id") + Locations.visible("w"),
+                "a.id DESC", com.inventrypro.common.BranchScope.params(map()), page, size);
     }
 
     /**
@@ -283,7 +284,8 @@ public class InventoryService {
                 .dr(SystemAccount.INVENTORY, branch, added, "Stock added").cr(SystemAccount.STOCK_GAIN, branch, added, "Stock found or corrected")
                 .dr(lossAccount, branch, removed, "Stock removed").cr(SystemAccount.INVENTORY, branch, removed, "Stock removed");
         if (!j.isEmpty()) posting.post(j);
-        notifications.sendToOthers(NotificationEvent.STOCK_ADJUSTED, removed.signum() > 0 ? "WARNING" : "INFO", "Stock adjusted: " + no,
+        // The warehouse is the owner's alone, so staff are not told what it holds.
+        if (!Locations.WAREHOUSE.equals(wh.str("kind"))) notifications.sendToOthers(NotificationEvent.STOCK_ADJUSTED, removed.signum() > 0 ? "WARNING" : "INFO", "Stock adjusted: " + no,
                 r.reason().toLowerCase().replace('_', ' ') + " in " + wh.str("name") + ": " + summary, "/app/stock?tab=adjustments", branch);
         audit.record("STOCK_ADJUSTED", "ADJUSTMENT", id, "Posted stock adjustment " + no + " (" + r.reason().toLowerCase().replace('_', ' ') + "): " + summary, branch,
                 map("reason", r.reason(), "removedValue", removed, "addedValue", added, "warehouse", wh.str("name")));

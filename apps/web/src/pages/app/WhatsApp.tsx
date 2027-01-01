@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, S
 import { errorMessage, get, post, put } from "../../lib/api";
 import { dateTime, money, titleCase } from "../../lib/format";
 import type { Customer, Page, Product } from "../../lib/types";
+import { Greetings } from "./Greetings";
 import { usePaymentAccount } from "./OnlineOrders";
 
 export type WhatsAppProvider = "CLICK_TO_CHAT" | "WAHA" | "EVOLUTION";
@@ -109,7 +110,7 @@ function openLink(link: string) {
   window.open(link, "_blank", "noopener,noreferrer");
 }
 
-type Tab = "bulk" | "history" | "setup";
+type Tab = "bulk" | "greetings" | "history" | "setup";
 
 export function WhatsApp() {
   const can = useCan();
@@ -135,12 +136,14 @@ export function WhatsApp() {
       )}
       <Tabs<Tab> value={tab} onChange={setTab} tabs={[
         { value: "bulk", label: "Bulk messages", hidden: !bulk },
+        { value: "greetings", label: "Birthdays & greetings", hidden: !bulk },
         { value: "history", label: "Single messages" },
         { value: "setup", label: "Setup", hidden: !can("org.manage") },
       ]} />
       {settings.isLoading ? <Spinner /> : settings.error ? <Alert tone="error">{errorMessage(settings.error)}</Alert> : s && (
         <>
           {tab === "bulk" && bulk && <Bulk settings={s} onOpen={(id) => setParams({ campaign: String(id) })} />}
+          {tab === "greetings" && bulk && <Greetings gateway={s.provider !== "CLICK_TO_CHAT"} onSetup={can("org.manage") ? () => setTab("setup") : undefined} />}
           {tab === "history" && <History />}
           {tab === "setup" && can("org.manage") && <Setup settings={s} />}
         </>

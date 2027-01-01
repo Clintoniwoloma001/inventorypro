@@ -225,6 +225,9 @@ export interface Customer {
   balance: number;
   overdue?: number;
   lastSale?: string | null;
+  birthMonth: number | null;
+  birthDay: number | null;
+  greetingsOptOut: boolean;
 }
 
 export interface Supplier {

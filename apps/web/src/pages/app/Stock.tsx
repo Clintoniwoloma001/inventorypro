@@ -9,12 +9,13 @@ import { api, errorMessage, get } from "../../lib/api";
 import { date, dateTime, money, newKey, titleCase } from "../../lib/format";
 import type { DocRef, Page, Product, ReorderRow, StockRow, Supplier } from "../../lib/types";
 import { useUserSession } from "../../lib/session";
+import { StockCounts } from "./StockCounts";
 import { RefillFromWarehouseDialog, TransfersPanel } from "./Transfers";
 import { PdfButtons } from "../../components/PdfButtons";
 import { reportPdf } from "../../lib/pdf";
 import { Building2, Store, Warehouse as WarehouseIcon } from "lucide-react";
 
-type Tab = "levels" | "adjustments" | "movements" | "transfers";
+type Tab = "levels" | "counts" | "adjustments" | "movements" | "transfers";
 type ReorderWay = "warehouse" | "supplier" | "supplier-warehouse";
 type Filter = "" | "low" | "out" | "attention";
 
@@ -83,6 +84,7 @@ export function Stock() {
               lines: all.items.map((r) => ({ cells: [`${r.name}\n${r.sku}`, `${Number(r.quantity)} ${r.unitCode}`, String(Number(r.available)), Number(r.reorderLevel) ? String(Number(r.reorderLevel)) : "—",
                 ...(costs ? [money(r.value ?? 0)] : []), r.stockStatus === "OK" ? "In stock" : r.stockStatus === "LOW" ? "Low" : "Out"], style: r.stockStatus === "OUT" ? "BOLD" as const : undefined })) }] });
           }} />
+          {can("inventory.adjust", "products.manage") && <Link to="/app/stock/sheet"><Button variant="secondary"><ClipboardList className="size-4" />Set stock &amp; levels</Button></Link>}
           {can("inventory.adjust", "inventory.import") && <Button variant="secondary" onClick={() => setOpening(true)}><PackagePlus className="size-4" />Opening stock</Button>}
           {can("inventory.adjust") && <Button onClick={() => setAdjust("new")}><SlidersHorizontal className="size-4" />Adjust stock</Button>}
         </>} />
@@ -96,6 +98,7 @@ export function Stock() {
 
       <Tabs value={tab} onChange={(t) => { setTab(t); setPage(0); }} tabs={[
         { value: "levels", label: "Stock levels" },
+        { value: "counts", label: "Stock counts (audit)", hidden: !can("inventory.stocktake", "inventory.stocktake_approve") },
         { value: "adjustments", label: "Adjustments", hidden: !can("inventory.adjust", "inventory.movements") },
         { value: "movements", label: "Movements", hidden: !can("inventory.movements") },
         { value: "transfers", label: "From the warehouse", hidden: !me?.hasWarehouse || !can("inventory.transfer", "inventory.view") },
@@ -129,6 +132,7 @@ export function Stock() {
           {levels.data && <Pager page={page} size={30} total={levels.data.total} onChange={setPage} />}
         </Card>
       )}
+      {tab === "counts" && <StockCounts key={warehouse.id} warehouseId={warehouse.id} warehouseName={warehouse.name} />}
       {tab === "adjustments" && <AdjustmentList />}
       {tab === "movements" && <MovementList warehouseId={warehouse.id} />}
       {tab === "transfers" && <TransfersPanel />}
@@ -176,7 +180,7 @@ function sourceLink(m: Movement) {
   return null;
 }
 
-function MovementList({ warehouseId }: { warehouseId: number }) {
+export function MovementList({ warehouseId }: { warehouseId: number }) {
   const [page, setPage] = useState(0);
   const [type, setType] = useState("");
   const list = useQuery({ queryKey: ["movements", warehouseId, type, page], queryFn: () => get<Page<Movement>>(`/api/inventory/movements?warehouseId=${warehouseId}&type=${type}&page=${page}&size=40`) });
@@ -185,7 +189,7 @@ function MovementList({ warehouseId }: { warehouseId: number }) {
       <div className="mb-4">
         <select className="input w-auto" value={type} onChange={(e) => { setType(e.target.value); setPage(0); }} aria-label="Movement type">
           <option value="">All movements</option>
-          {["OPENING", "PURCHASE_RECEIPT", "SALE", "SALE_CANCEL", "TRANSFER_IN", "ADJUSTMENT_IN", "ADJUSTMENT_OUT", "DAMAGE"].map((t) => <option key={t} value={t}>{titleCase(t)}</option>)}
+          {["OPENING", "PURCHASE_RECEIPT", "SALE", "SALE_CANCEL", "TRANSFER_IN", "TRANSFER_OUT", "ADJUSTMENT_IN", "ADJUSTMENT_OUT", "DAMAGE"].map((t) => <option key={t} value={t}>{titleCase(t)}</option>)}
         </select>
       </div>
       {list.isLoading ? <Spinner /> : (

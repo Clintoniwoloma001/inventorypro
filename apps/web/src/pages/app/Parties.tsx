@@ -11,6 +11,8 @@ import type { Customer, DocRef, OpenItem, Page, Supplier } from "../../lib/types
 import { PaymentDialog, useMoneyAccounts } from "./Sales";
 import { WhatsAppCustomerDialog } from "./WhatsApp";
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 interface CustomerDetail extends Customer {
   openItems?: (OpenItem & { overdue: number })[];
   payments?: { id: number; paymentNo: string; kind: string; method: string; amount: number; paymentDate: string; reference: string | null; status: string }[];
@@ -141,12 +143,13 @@ function CustomerForm({ customer, onClose }: { customer: Customer | null; onClos
     name: customer?.name ?? "", categoryId: customer?.categoryId ? String(customer.categoryId) : "", contactPerson: customer?.contactPerson ?? "",
     email: customer?.email ?? "", phone: customer?.phone ?? "", addressLine: customer?.addressLine ?? "", city: customer?.city ?? "", state: customer?.state ?? "",
     taxIdentificationNumber: customer?.taxIdentificationNumber ?? "", creditLimit: customer ? String(Number(customer.creditLimit)) : "", paymentTermsDays: customer?.paymentTermsDays != null ? String(customer.paymentTermsDays) : "",
-    status: customer?.status ?? "ACTIVE", notes: customer?.notes ?? "",
+    status: customer?.status ?? "ACTIVE", notes: customer?.notes ?? "", birthDay: String(customer?.birthDay ?? 0), birthMonth: String(customer?.birthMonth ?? 0),
   });
+  const [quiet, setQuiet] = useState(customer?.greetingsOptOut ?? false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((s) => ({ ...s, [k]: e.target.value }));
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...f, categoryId: f.categoryId ? Number(f.categoryId) : undefined, creditLimit: f.creditLimit ? Number(f.creditLimit) : undefined, paymentTermsDays: f.paymentTermsDays ? Number(f.paymentTermsDays) : undefined, email: f.email || undefined };
+      const body = { ...f, birthDay: Number(f.birthDay), birthMonth: Number(f.birthMonth), greetingsOptOut: quiet, categoryId: f.categoryId ? Number(f.categoryId) : undefined, creditLimit: f.creditLimit ? Number(f.creditLimit) : undefined, paymentTermsDays: f.paymentTermsDays ? Number(f.paymentTermsDays) : undefined, email: f.email || undefined };
       return customer ? put<Customer>(`/api/customers/${customer.id}`, body) : post<Customer>("/api/customers", body);
     },
     onSuccess: (c) => { qc.invalidateQueries({ queryKey: ["customers"] }); qc.invalidateQueries({ queryKey: ["customer"] }); toast({ tone: "success", title: customer ? "Customer updated" : `Customer ${c.code} added` }); onClose(); },
@@ -173,6 +176,13 @@ function CustomerForm({ customer, onClose }: { customer: Customer | null; onClos
           <Input label="Credit limit (₦)" type="number" min="0" value={f.creditLimit} onChange={set("creditLimit")} hint="0 or blank means no limit" />
           <Input label="Payment terms (days)" type="number" min="0" max="365" value={f.paymentTermsDays} onChange={set("paymentTermsDays")} />
         </>}
+        <Select label="Birthday: day" value={f.birthDay} onChange={set("birthDay")} hint="For birthday wishes on WhatsApp">
+          <option value="0">Not set</option>{Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
+        </Select>
+        <Select label="Birthday: month" value={f.birthMonth} onChange={set("birthMonth")}>
+          <option value="0">Not set</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+        </Select>
+        <div className="sm:col-span-2"><Toggle checked={!quiet} onChange={(v) => setQuiet(!v)} label="Send birthday and seasonal greetings" description="Turn off for a customer who does not want them." /></div>
         <div className="sm:col-span-2"><Field label="Notes" htmlFor="cnotes"><textarea id="cnotes" className="input min-h-16" value={f.notes} onChange={set("notes")} /></Field></div>
       </div>
     </Dialog>

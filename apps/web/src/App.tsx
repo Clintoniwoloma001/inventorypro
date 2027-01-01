@@ -32,6 +32,7 @@ import { Pos } from "./pages/app/Pos";
 import { PurchaseOrderDetail, Purchasing } from "./pages/app/Purchasing";
 import { SaleDetail, Sales } from "./pages/app/Sales";
 import { Stock } from "./pages/app/Stock";
+import { StockSheet } from "./pages/app/StockSheet";
 import { DailyReport } from "./pages/app/DailyReport";
 import { Activity } from "./pages/app/Activity";
 import { Reports } from "./pages/app/Reports";
@@ -96,6 +97,7 @@ export function AppRoutes() {
         <Route path="orders" element={<OnlineOrders />} />
         <Route path="inventory" element={<Inventory />} />
         <Route path="stock" element={<Stock />} />
+        <Route path="stock/sheet" element={<StockSheet />} />
         <Route path="warehouse" element={<Warehouse />} />
         <Route path="settings" element={<SettingsHome />} />
         <Route path="settings/documents" element={<Settings />} />

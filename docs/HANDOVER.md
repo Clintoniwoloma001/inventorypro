@@ -1,6 +1,6 @@
 # Handover: start here
 
-For whoever picks this project up next, person or coding agent. Last updated 23 December 2026.
+For whoever picks this project up next, person or coding agent. Last updated 1 January 2027.
 No passwords or keys belong in this file or anywhere in the repository: **the GitHub repository is public.**
 
 ## What this is
@@ -11,9 +11,10 @@ InventryPro is a multi-tenant business app for Nigerian traders: stock, sales, p
 |---|---|
 | API: Java 21, Spring Boot 3.5 | `apps/api` |
 | Web: React 19, Vite, Tailwind | `apps/web` |
-| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V19, all live). `database/migrations/postgresql` is an older copy that nothing uses. |
+| Database migrations (Flyway, PostgreSQL) | `database/migrations` (V1 to V19 and V21 are live; V20 belongs to Hospital OS on `feature/hospital-emr`). `database/migrations/postgresql` is an older copy that nothing uses. |
 | Deployment scripts | `deploy/scripts` |
 | Hospital OS, the second product: released 23 December 2026 | [HOSPITAL_OS.md](HOSPITAL_OS.md) |
+| How the owner uses stock, audits and greetings | [OWNER_GUIDE_STOCK_AND_GREETINGS.md](OWNER_GUIDE_STOCK_AND_GREETINGS.md) |
 | Older, detailed notes | [BUILD_STATUS.md](BUILD_STATUS.md) (12 December; it still says MySQL, but the project now uses PostgreSQL), [PAYMENTS_AND_PLANS.md](PAYMENTS_AND_PLANS.md) |
 
 ## What is live
@@ -63,6 +64,9 @@ To see what is set: `vercel env ls production --scope imaginr --project inventor
 | Admin: all records and audit trail of a business | `platform/TenantDataService`, `pages/admin/TenantRecords.tsx` |
 | Admin: delete a business for good | `platform/TenantEraser`, V16 |
 | Admin: a business's letterhead and stock upload | `platform/TenantBrandingController`, `imports/ProductImportController`, buttons in `pages/admin/Tenants.tsx` |
+| Stock sheet: quantities and re-order levels for shop and warehouse together (January 2027) | `inventory/StockSetupService`, `pages/app/StockSheet.tsx` |
+| Stock counts (audits) of a shop or warehouse (January 2027) | `inventory/StocktakeService`, `pages/app/StockCounts.tsx`, tables `stocktakes` from V4, V21 |
+| Birthday and seasonal WhatsApp greetings (January 2027) | `whatsapp/Greeting`, `GreetingService`, `pages/app/Greetings.tsx`, V21 |
 | Letterhead fitting | `documents/LetterheadImages.clearSpace`, `DocumentService.fit` |
 
 **How an online order works:** staff add products to a message; the customer opens `/shop/{token}`, orders, sees the owner's bank account, pays and uploads a screenshot (`AWAITING_PAYMENT` → `PAYMENT_SENT`); the owner and shop are notified; staff check the bank and confirm (`CONFIRMED`, which records the sale and takes the stock) and then mark it `DELIVERED`. A screenshot is not proof of payment, so nothing reaches stock or the books before staff confirm.
@@ -74,6 +78,12 @@ To see what is set: `vercel env ls production --scope imaginr --project inventor
 **Prices added later:** `SoldCost` is the one rule for profit in every report. The cost and selling price recorded at the sale win; where none was recorded, the product's price today is used, so older sales show their real profit or loss. Nothing is written back, so the accounts (profit and loss, ledger) keep the cost recorded on the day. Reports > "Sold for, against cost and selling price" compares the three (`PricingReport`), for people who may see costs only.
 
 **Warehouse list:** every active stock product is listed in every warehouse, read straight from the product list, so new products appear there by themselves. One the warehouse has never held shows as "Not stocked yet" and raises no alert until it has stock or a re-order level.
+
+**How stock corrections post:** `StockCorrections` is used by the stock sheet and by counts. The first stock a store holds of a product is opening stock at its cost price (against opening balance equity); later differences are `CORRECTION` adjustments (stock gain or loss). The sheet sends the quantity the person saw, and the server refuses it if stock has moved since. A count stores the record at the moment each product was counted and posts only the difference.
+
+**How greetings go out:** a job looks every 5 minutes for businesses with a greeting turned on. From the chosen hour (07:00, 13:00 or 18:00, when `vercel.json` wakes the server) until 21:00 local time, each greeting creates one bulk message (`whatsapp_greeting_runs` stops a second). Gateways send it; click to chat waits for staff, who are notified. While a gateway message is being sent, `KeepAwake` visits the public address every minute so the server is not stopped halfway.
+
+**Migration order:** `flyway.out-of-order` is on because V21 went live before Hospital OS's V20.
 
 ## Rules to keep
 
