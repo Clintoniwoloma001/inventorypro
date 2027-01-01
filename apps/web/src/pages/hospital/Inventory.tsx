@@ -39,7 +39,7 @@ export function HospitalInventory() {
         {can("products.manage") && <Button variant={direct ? "secondary" : "primary"} onClick={() => setItem("new")}><Plus className="size-4" aria-hidden />Add item</Button>}
       </>} />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "stock", label: "Items" }, { value: "restock", label: "To restock" }, { value: "expiry", label: "Batches and expiry" }, { value: "stores", label: "Stores", hidden: !manage && !can("clinical.settings") }, { value: "categories", label: "Categories", hidden: !can("products.manage") }]} />
-      {tab === "restock" ? <ToRestock o={o.data} /> : tab === "expiry" ? <Expiry o={o.data} /> : tab === "stores" ? <Stores o={o.data} /> : tab === "categories" ? <Categories o={o.data} /> : <Items o={o.data} start={params.get("filter") ?? ""} onOpen={can("products.manage") ? setItem : undefined} onLabel={setLabels} onRestock={direct ? (i) => setRestock([i]) : undefined} />}
+      {tab === "restock" ? <ToRestock o={o.data} /> : tab === "expiry" ? <Expiry o={o.data} start={params.get("days") ?? "90"} /> : tab === "stores" ? <Stores o={o.data} /> : tab === "categories" ? <Categories o={o.data} /> : <Items o={o.data} start={params.get("filter") ?? ""} onOpen={can("products.manage") ? setItem : undefined} onLabel={setLabels} onRestock={direct ? (i) => setRestock([i]) : undefined} />}
       {restock && o.data && <Restock o={o.data} start={restock} onClose={() => setRestock(null)} />}
       {work && o.data && <StockWork key={work} kind={work} o={o.data} onClose={() => setWork(null)} />}
       {item && o.data && <ItemForm item={item === "new" ? null : item} o={o.data} onClose={() => setItem(null)} />}
@@ -72,9 +72,9 @@ function Items({ o, start, onOpen, onLabel, onRestock }: { o?: StockOptions; sta
   );
 }
 
-function Expiry({ o }: { o?: StockOptions }) {
+function Expiry({ o, start }: { o?: StockOptions; start: string }) {
   const [store, setStore] = useState("");
-  const [days, setDays] = useState("90");
+  const [days, setDays] = useState(start);
   const q = useH<Batch[]>(`/stock/batches${query({ warehouseId: store, withinDays: days })}`);
   return (
     <Card>

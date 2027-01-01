@@ -176,34 +176,65 @@ public class InsightService {
 
     // ------------------------------------------------------------------ can the figures be trusted
 
-    private record Check(String key, String title, String why, String link, String sql) {}
+    /** {@code name}, {@code detail} and {@code to} are columns of each record found; {@code basis} says whether there is anything to check at all. */
+    private record Check(String key, String title, String why, String todo, String basis, String from, String name, String detail, String to, String more) {}
 
-    /** Gaps in what people record, each with what it does to the figures and where to put it right. */
+    private static final String NOTHING = "CAST(NULL AS text)", PRODUCT = "i.id AS product_id", WARD = "'/hospital/clinical/ward'", VISIT = "'/hospital/clinical/visit/' || x.id", PATIENT = "'/hospital/patients/' || x.id";
+
+    private static String when(String c) {
+        return "to_char((" + c + " AT TIME ZONE 'UTC') AT TIME ZONE :zone, 'DD Mon YYYY, HH24:MI')";
+    }
+
+    private static final String BATCHES = "(SELECT m.tenant_id, m.product_id, m.batch_no FROM stock_movements m WHERE m.tenant_id = :tenantId AND m.batch_no IS NOT NULL GROUP BY m.tenant_id, m.product_id, m.batch_no HAVING SUM(m.quantity) > 0) x JOIN products i ON i.tenant_id = x.tenant_id AND i.id = x.product_id LEFT JOIN product_batches b ON b.tenant_id = x.tenant_id AND b.product_id = x.product_id AND b.batch_no = x.batch_no WHERE x.tenant_id = :tenantId";
+    private static final List<Check> CHECKS = List.of(
+            new Check("IDENTITY", "Patients without a phone number or date of birth", "They are harder to tell apart, so the same person may be registered twice.", "Front desk: ask at the patient's next visit and add it to their record.",
+                    "patients x WHERE x.tenant_id = :tenantId", "patients x WHERE x.tenant_id = :tenantId AND x.status = 'ACTIVE' AND (COALESCE(TRIM(x.phone), '') = '' OR x.date_of_birth IS NULL)", "x.patient_no",
+                    "CONCAT_WS(', ', CASE WHEN COALESCE(TRIM(x.phone), '') = '' THEN 'no phone number' END, CASE WHEN x.date_of_birth IS NULL THEN 'no date of birth' END)", PATIENT, null),
+            new Check("DUPLICATES", "Possible duplicate patients not yet decided", "A medicine collected twice under two records gives no warning.", "Administrator: compare the two records, then join them or say they are different people.",
+                    "patients x WHERE x.tenant_id = :tenantId", "patient_duplicates x JOIN patients q ON q.tenant_id = x.tenant_id AND q.id = x.patient_id WHERE x.tenant_id = :tenantId AND x.status = 'OPEN'", "q.patient_no", NOTHING, "'/hospital/patients/duplicates'", null),
+            new Check("OPEN_VISITS", "Visits still open after a day", "The number of patients waiting looks higher than it is.", "The doctor seen, or front desk: finish the visit, or cancel it if the patient left.",
+                    "encounters x WHERE x.tenant_id = :tenantId", "encounters x WHERE x.tenant_id = :tenantId AND x.status NOT IN ('COMPLETED','CANCELLED','SCHEDULED') AND x.arrived_at < :day AND NOT EXISTS (SELECT 1 FROM admissions a WHERE a.tenant_id = x.tenant_id AND a.patient_id = x.patient_id AND a.status = 'ADMITTED')", "x.encounter_no", "'arrived ' || " + when("x.arrived_at"), VISIT, null),
+            new Check("NO_DIAGNOSIS", "Visits finished by a doctor with no diagnosis, last 30 days", "They are missing from every report on conditions treated.", "The doctor seen: open the visit and add the diagnosis.",
+                    "encounters x WHERE x.tenant_id = :tenantId AND x.status = 'COMPLETED' AND x.started_at IS NOT NULL AND x.clinician_id IS NOT NULL AND x.completed_at >= :month", "encounters x LEFT JOIN employees e ON e.tenant_id = x.tenant_id AND e.id = x.clinician_id WHERE x.tenant_id = :tenantId AND x.status = 'COMPLETED' AND x.started_at IS NOT NULL AND x.clinician_id IS NOT NULL AND x.completed_at >= :month AND NOT EXISTS (SELECT 1 FROM diagnoses g WHERE g.tenant_id = x.tenant_id AND g.encounter_id = x.id)", "x.encounter_no", "e.full_name", VISIT, null),
+            new Check("NO_VITALS", "Inpatients with no observations in a day", "A change in the patient could go unseen.", "Ward nurse: take and record observations now.",
+                    "admissions x WHERE x.tenant_id = :tenantId AND x.status = 'ADMITTED'", "admissions x JOIN wards w ON w.tenant_id = x.tenant_id AND w.id = x.ward_id WHERE x.tenant_id = :tenantId AND x.status = 'ADMITTED' AND x.admitted_at < :day AND NOT EXISTS (SELECT 1 FROM observations o WHERE o.tenant_id = x.tenant_id AND o.patient_id = x.patient_id AND o.taken_at >= :day)", "x.admission_no", "w.name", WARD, null),
+            new Check("DOSES", "Doses past their time with nothing recorded", "Nobody can say whether the medicine was given.", "Ward nurse: record each dose as given, or missed with the reason.",
+                    "medication_doses x WHERE x.tenant_id = :tenantId", "medication_doses x JOIN patients q ON q.tenant_id = x.tenant_id AND q.id = x.patient_id WHERE x.tenant_id = :tenantId AND x.status = 'DUE' AND x.due_at < :now - (SELECT h.missed_dose_minutes * INTERVAL '1 minute' FROM hospital_profiles h WHERE h.tenant_id = :tenantId)", "q.patient_no", "'due ' || " + when("x.due_at"), WARD, null),
+            new Check("TYPED", "Typed medicines not matched to a stock item", "They cannot be checked against stock or dispensed.", "Pharmacist: match each one to an item, or say it is not available.",
+                    "medication_lines x WHERE x.tenant_id = :tenantId", "medication_lines x WHERE x.tenant_id = :tenantId AND x.product_id IS NULL AND x.matched_product_id IS NULL AND x.status IN ('PENDING','ACCEPTED')", "x.medicine_name", NOTHING, "'/hospital/pharmacy'", null),
+            new Check("NOT_FOR_WHOM", "Ward and theatre items used without naming a patient, last 7 days", "You can see how much gauze went, but not on whom.", "Ward and theatre staff: name the patient when recording use. Past records stay as they are, so ask about any that look large.",
+                    "stock_usages x WHERE x.tenant_id = :tenantId AND x.ward_id IS NOT NULL AND x.created_at >= :week", "stock_usages x JOIN wards w ON w.tenant_id = x.tenant_id AND w.id = x.ward_id WHERE x.tenant_id = :tenantId AND x.purpose = 'DEPARTMENT' AND x.created_at >= :week", "x.usage_no", "w.name || ', ' || x.used_by_name", "'/hospital/usage?tab=list'", null),
+            new Check("NO_COST", "Items in stock with no cost", "Use, waste and losses of these items show as nothing, so surplus looks higher than it is.", "Store keeper or administrator: enter what one costs, from the invoice.",
+                    "stock_balances x WHERE x.tenant_id = :tenantId AND x.quantity > 0", "products i WHERE i.tenant_id = :tenantId AND i.deleted_at IS NULL AND EXISTS (SELECT 1 FROM stock_balances x WHERE x.tenant_id = i.tenant_id AND x.product_id = i.id AND x.quantity > 0 AND x.total_value = 0)", "i.name", "(SELECT CONCAT(TRIM_SCALE(SUM(x.quantity)), ' in stock') FROM stock_balances x WHERE x.tenant_id = i.tenant_id AND x.product_id = i.id)", "'/hospital/inventory'", PRODUCT),
+            new Check("NO_EXPIRY", "Batches in stock with no expiry date", "They never appear in expiry warnings, and nothing stops them being given after they expire.", "Store keeper or pharmacist: read the date on the pack and enter it.",
+                    BATCHES, BATCHES + " AND b.expiry_date IS NULL", "i.name", "'batch ' || x.batch_no", "'/hospital/inventory?tab=expiry&days='", PRODUCT + ", x.batch_no"),
+            new Check("EXPIRED", "Expired batches still in stock", "They cannot be given to anybody, but their cost still counts in the value of stock.", "Store keeper: take them off the shelf and write them off as expired, or restock the item, which does both.",
+                    BATCHES, BATCHES + " AND b.expiry_date < :today", "i.name", "'batch ' || x.batch_no || ', expired ' || to_char(b.expiry_date, 'DD Mon YYYY')", "'/hospital/inventory?tab=restock'", null),
+            new Check("LATE_RESULTS", "Results waiting over a day to be verified", "The doctor cannot see them yet.", "Laboratory supervisor: check and release them.",
+                    "lab_items x WHERE x.tenant_id = :tenantId", "lab_items x WHERE x.tenant_id = :tenantId AND x.status = 'AWAITING_VERIFICATION' AND x.updated_at < :day", "x.test_name", "'since ' || " + when("x.updated_at"), "'/hospital/lab?view=VERIFY'", null),
+            new Check("ALLERGIES", "Patients seen in the last 30 days with no allergy answer", "The allergy warning can only speak for what was written down, even if the answer is none.", "Doctor or nurse: ask, and write the allergy or None.",
+                    "encounters x WHERE x.tenant_id = :tenantId AND x.arrived_at >= :month", "patients x WHERE x.tenant_id = :tenantId AND x.status = 'ACTIVE' AND COALESCE(TRIM(x.allergies), '') = '' AND NOT EXISTS (SELECT 1 FROM patient_allergies y WHERE y.tenant_id = x.tenant_id AND y.patient_id = x.id) AND EXISTS (SELECT 1 FROM encounters e WHERE e.tenant_id = x.tenant_id AND e.patient_id = x.id AND e.status <> 'CANCELLED' AND e.arrived_at >= :month)", "x.patient_no", NOTHING, PATIENT, null));
+
+    private Map<String, Object> moments() {
+        return map("now", Clock.now(), "day", Clock.now().minus(1, ChronoUnit.DAYS), "week", Clock.now().minus(7, ChronoUnit.DAYS), "month", Clock.now().minus(30, ChronoUnit.DAYS), "today", staff.today(), "zone", staff.zone().getId());
+    }
+
+    /** Gaps in what people record as they stand now, each with what it does to the figures and who can close it. */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> quality() {
-        Map<String, Object> p = map("now", Clock.now(), "day", Clock.now().minus(1, ChronoUnit.DAYS), "week", Clock.now().minus(7, ChronoUnit.DAYS), "month", Clock.now().minus(30, ChronoUnit.DAYS), "today", staff.today());
-        List<Check> checks = List.of(
-                new Check("IDENTITY", "Patients without a phone number or date of birth", "They are harder to tell apart, so the same person may be registered twice.", "/hospital/patients", "FROM patients x WHERE x.tenant_id = :tenantId AND x.status = 'ACTIVE' AND (x.phone IS NULL OR x.date_of_birth IS NULL)|x.patient_no"),
-                new Check("DUPLICATES", "Possible duplicate patients not yet decided", "A medicine collected twice under two records gives no warning.", "/hospital/patients/duplicates", "FROM patient_duplicates x JOIN patients q ON q.tenant_id = x.tenant_id AND q.id = x.patient_id WHERE x.tenant_id = :tenantId AND x.status = 'OPEN'|q.patient_no"),
-                new Check("OPEN_VISITS", "Visits still open after a day", "Waiting times and the number of patients here look higher than they are.", "/hospital/front-desk", "FROM encounters x WHERE x.tenant_id = :tenantId AND x.status NOT IN ('COMPLETED','CANCELLED','SCHEDULED') AND x.arrived_at < :day AND NOT EXISTS (SELECT 1 FROM admissions a WHERE a.tenant_id = x.tenant_id AND a.patient_id = x.patient_id AND a.status = 'ADMITTED')|x.encounter_no"),
-                new Check("NO_DIAGNOSIS", "Finished visits with no diagnosis, last 30 days", "They are missing from every report on conditions treated.", "/hospital/analytics", "FROM encounters x WHERE x.tenant_id = :tenantId AND x.status = 'COMPLETED' AND x.completed_at >= :month AND NOT EXISTS (SELECT 1 FROM diagnoses g WHERE g.tenant_id = x.tenant_id AND g.encounter_id = x.id)|x.encounter_no"),
-                new Check("NO_VITALS", "Inpatients with no observations in a day", "A change in the patient could go unseen.", "/hospital/ward", "FROM admissions x WHERE x.tenant_id = :tenantId AND x.status = 'ADMITTED' AND x.admitted_at < :day AND NOT EXISTS (SELECT 1 FROM observations o WHERE o.tenant_id = x.tenant_id AND o.patient_id = x.patient_id AND o.taken_at >= :day)|x.admission_no"),
-                new Check("DOSES", "Doses past their time with nothing recorded", "Nobody can say whether the medicine was given.", "/hospital/ward", "FROM medication_doses x JOIN patients q ON q.tenant_id = x.tenant_id AND q.id = x.patient_id WHERE x.tenant_id = :tenantId AND x.status = 'DUE' AND x.due_at < :now - (SELECT h.missed_dose_minutes * INTERVAL '1 minute' FROM hospital_profiles h WHERE h.tenant_id = :tenantId)|q.patient_no"),
-                new Check("TYPED", "Typed medicines not matched to a stock item", "They cannot be checked against stock or dispensed.", "/hospital/pharmacy", "FROM medication_lines x WHERE x.tenant_id = :tenantId AND x.product_id IS NULL AND x.matched_product_id IS NULL AND x.status IN ('PENDING','ACCEPTED')|x.medicine_name"),
-                new Check("NOT_FOR_WHOM", "Ward and theatre items used without naming a patient, last 7 days", "You can see how much gauze went, but not on whom.", "/hospital/usage", "FROM stock_usages x JOIN wards w ON w.tenant_id = x.tenant_id AND w.id = x.ward_id WHERE x.tenant_id = :tenantId AND x.purpose = 'DEPARTMENT' AND x.created_at >= :week|x.usage_no"),
-                new Check("NO_COST", "Items in stock with no cost", "Use, waste and losses of these items show as nothing.", "/hospital/inventory", "FROM stock_balances x JOIN products i ON i.tenant_id = x.tenant_id AND i.id = x.product_id WHERE x.tenant_id = :tenantId AND x.quantity > 0 AND x.total_value = 0|i.name"),
-                new Check("NO_EXPIRY", "Batches in stock with no expiry date", "They never appear in expiry warnings.", "/hospital/stores", BATCHES + " AND b.expiry_date IS NULL|i.name || ' ' || x.batch_no"),
-                new Check("EXPIRED", "Expired batches still in stock", "They count as usable stock but cannot be given.", "/hospital/stores", BATCHES + " AND b.expiry_date < :today|i.name || ' ' || x.batch_no"),
-                new Check("LATE_RESULTS", "Results waiting over a day to be verified", "The doctor cannot see them yet.", "/hospital/laboratory", "FROM lab_items x WHERE x.tenant_id = :tenantId AND x.status = 'AWAITING_VERIFICATION' AND x.updated_at < :day|x.test_name"),
-                new Check("ALLERGIES", "Patients seen in the last 30 days with no allergy answer", "The allergy warning can only speak for what was written down, even if the answer is none.", "/hospital/patients", "FROM patients x WHERE x.tenant_id = :tenantId AND x.status = 'ACTIVE' AND COALESCE(TRIM(x.allergies), '') = '' AND NOT EXISTS (SELECT 1 FROM patient_allergies y WHERE y.tenant_id = x.tenant_id AND y.patient_id = x.id) AND EXISTS (SELECT 1 FROM encounters e WHERE e.tenant_id = x.tenant_id AND e.patient_id = x.id AND e.arrived_at >= :month)|x.patient_no"));
+        Map<String, Object> p = moments();
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Check c : checks) {
-            int bar = c.sql().indexOf('|');
-            List<Row> found = db.list("SELECT " + c.sql().substring(bar + 1) + " AS name, COUNT(*) OVER () AS n " + c.sql().substring(0, bar) + " ORDER BY 1 LIMIT 8", p);
-            out.add(map("key", c.key(), "title", c.title(), "why", c.why(), "link", c.link(), "count", found.isEmpty() ? 0 : found.getFirst().lng("n"), "examples", found.stream().map(r -> r.str("name")).distinct().toList()));
+        for (Check c : CHECKS) {
+            long n = db.count("SELECT COUNT(*) FROM " + c.from(), p);
+            out.add(map("key", c.key(), "title", c.title(), "why", c.why(), "todo", c.todo(), "count", n, "checked", n > 0 || db.count("SELECT COUNT(*) FROM " + c.basis(), p) > 0));
         }
         return out;
     }
 
-    private static final String BATCHES = "FROM (SELECT m.tenant_id, m.product_id, m.batch_no FROM stock_movements m WHERE m.tenant_id = :tenantId AND m.batch_no IS NOT NULL GROUP BY m.tenant_id, m.product_id, m.batch_no HAVING SUM(m.quantity) > 0) x JOIN products i ON i.tenant_id = x.tenant_id AND i.id = x.product_id LEFT JOIN product_batches b ON b.tenant_id = x.tenant_id AND b.product_id = x.product_id AND b.batch_no = x.batch_no WHERE x.tenant_id = :tenantId";
+    /** Every record behind one gap, up to a thousand, each with where to open it. */
+    @Transactional(readOnly = true)
+    public List<Row> quality(String key) {
+        Check c = CHECKS.stream().filter(x -> x.key().equals(key)).findFirst().orElseThrow(() -> ApiException.notFound("Check"));
+        return db.list("SELECT " + c.name() + " AS name, " + c.detail() + " AS detail, " + c.to() + " AS to_path" + (c.more() == null ? "" : ", " + c.more()) + " FROM " + c.from() + " ORDER BY 1, 2 LIMIT 1000", moments());
+    }
 }

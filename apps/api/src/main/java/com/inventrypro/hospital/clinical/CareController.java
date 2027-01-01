@@ -73,6 +73,12 @@ public class CareController {
         return insights.quality();
     }
 
+    @GetMapping("/quality/{key}")
+    @Can("clinical.analytics")
+    List<Row> quality(@PathVariable String key) {
+        return insights.quality(key);
+    }
+
     @GetMapping("/handovers")
     @Can("clinical.nursing")
     List<Row> handovers(@RequestParam(required = false) Long wardId) {

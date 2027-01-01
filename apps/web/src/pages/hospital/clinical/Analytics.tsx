@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { addDays, ExpiryDate, type Shelf, ShelfExpiry, Tabs } from "../../../components/kit";
-import { Alert, Badge, Button, Card, Empty, PageHeader, Spinner } from "../../../components/ui";
+import { addDays, ExpiryDate, type Shelf, ShelfExpiry, Tabs, useCan } from "../../../components/kit";
+import { Alert, Badge, Button, Card, Dialog, Empty, PageHeader, Spinner } from "../../../components/ui";
 import { errorMessage } from "../../../lib/api";
 import { date, money } from "../../../lib/format";
-import { DateRange, List, Pick, query, useH, useHospitalTime } from "../kit";
+import { DateRange, FormDialog, List, Pick, query, useH, useHospitalTime } from "../kit";
 import { Bars, Columns } from "./charts";
 import { Chips } from "./shared";
 
@@ -74,15 +74,40 @@ function MedicineExpiry({ rows }: { rows: Batch[] }) {
   );
 }
 
+interface Gap { key: string; title: string; why: string; todo: string; count: number; checked: boolean }
 function Quality() {
-  const q = useH<{ key: string; title: string; why: string; link: string; count: number; examples: string[] }[]>("/clinical/quality");
+  const q = useH<Gap[]>("/clinical/quality");
+  const [open, setOpen] = useState<Gap | null>(null);
   if (q.isLoading) return <Spinner />;
   if (!q.data) return <Alert tone="error">{errorMessage(q.error)}</Alert>;
-  const bad = q.data.filter((c) => Number(c.count) > 0), good = q.data.filter((c) => !Number(c.count));
+  const bad = q.data.filter((c) => Number(c.count) > 0), good = q.data.filter((c) => !Number(c.count) && c.checked), none = q.data.filter((c) => !Number(c.count) && !c.checked);
   return (
     <div className="flex flex-col gap-6">
-      <Card title="To put right">{bad.length ? <ul className="divide-y divide-line">{bad.map((c) => <li key={c.key} className="flex flex-wrap items-start gap-4 py-4 first:pt-0"><b className="num w-14 font-display text-2xl text-danger">{c.count}</b><div className="min-w-56 flex-1"><p className="font-bold text-navy">{c.title}</p><p className="text-sm text-slate">{c.why}</p>{c.examples.length > 0 && <p className="num mt-1 text-xs text-slate">{c.examples.join(", ")}</p>}</div><Link to={c.link}><Button size="sm" variant="secondary">Put right</Button></Link></li>)}</ul> : <Empty title="No gaps found" />}</Card>
-      {good.length > 0 && <Card title="Nothing missing"><ul className="flex flex-wrap gap-2">{good.map((c) => <li key={c.key}><Badge tone="green">{c.title}</Badge></li>)}</ul></Card>}
+      <Alert tone="info" title="What this is for">Every figure here comes from what staff record. This page lists what is missing or left open right now, whatever dates are chosen on the other tabs. Work each number down to 0. Once a week is enough for most, but ward doses and observations need looking at every shift.</Alert>
+      <Card title="To put right">{bad.length ? <ul className="divide-y divide-line">{bad.map((c) => <li key={c.key} className="flex flex-wrap items-start gap-4 py-4 first:pt-0"><b className="num w-14 font-display text-2xl text-danger">{plain(Number(c.count))}</b><div className="min-w-56 flex-1"><p className="font-bold text-navy">{c.title}</p><p className="text-sm text-slate">{c.why}</p><p className="mt-1 text-sm text-navy">{c.todo}</p></div><Button size="sm" variant="secondary" aria-label={`Show: ${c.title}`} onClick={() => setOpen(c)}>Show {Number(c.count) === 1 ? "it" : "them"}</Button></li>)}</ul> : <Empty title="No gaps found" />}</Card>
+      {good.length > 0 && <Card title="Checked, nothing missing"><ul className="flex flex-wrap gap-2">{good.map((c) => <li key={c.key}><Badge tone="green">{c.title}</Badge></li>)}</ul></Card>}
+      {none.length > 0 && <Card title="Nothing recorded to check yet" description="These start counting once staff use that part of Hospital OS."><ul className="flex flex-wrap gap-2">{none.map((c) => <li key={c.key}><Badge tone="slate">{c.title}</Badge></li>)}</ul></Card>}
+      {open && <GapRecords gap={open} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+interface GapRecord { name: string; detail: string | null; toPath: string; productId?: number; batchNo?: string }
+/** The records behind one gap. A missing cost or expiry date is filled in here; anything else opens where it is kept. */
+function GapRecords({ gap, onClose }: { gap: Gap; onClose: () => void }) {
+  const can = useCan();
+  const q = useH<GapRecord[]>(`/clinical/quality/${gap.key}`);
+  const [fix, setFix] = useState<GapRecord | null>(null);
+  const cost = gap.key === "NO_COST" && can("products.manage"), expiry = gap.key === "NO_EXPIRY" && can("hospital.stock.manage");
+  const rows = q.data ?? [];
+  if (fix) return cost
+    ? <FormDialog title={`Cost of ${fix.name}`} fields={[{ name: "unitCost", label: "Cost of one (₦)", type: "number", min: 0, required: true, hint: "What you paid for one. The stock you hold is valued at this from now on; what was used before stays as it was." }]} initial={{ unitCost: "" }} say="Cost saved" onClose={() => setFix(null)} send={(b) => ({ path: `/stock/items/${fix.productId}/cost`, body: b })} />
+    : <FormDialog title={`Expiry of ${fix.name}, batch ${fix.batchNo}`} fields={[{ name: "expiryDate", label: "Expiry date on the pack", type: "date", required: true, hint: "Check it first: it cannot be changed here afterwards. If it has passed, the batch can no longer be given out." }]} initial={{ expiryDate: "" }} say="Expiry date saved" onClose={() => setFix(null)} send={(b) => ({ path: "/stock/batches/expiry", body: { productId: fix.productId, batchNo: fix.batchNo, expiryDate: b.expiryDate } })} />;
+  return (
+    <Dialog open onClose={onClose} size="lg" title={gap.title}>
+      <p className="mb-4 text-sm text-slate">{gap.todo}{rows.length < Number(gap.count) && rows.length > 0 && ` The first ${plain(rows.length)} are listed.`}</p>
+      <List q={q} rows={q.data} empty="All put right." keyOf={(r) => `${r.name}${r.detail}${r.toPath}${r.batchNo}`} cols={[{ head: "Record", main: true, cell: (r) => r.name }, { head: "", cell: (r) => r.detail ?? "" }]}
+        actions={(r) => (cost || expiry ? <Button size="sm" variant="secondary" onClick={() => setFix(r)}>{cost ? "Enter the cost" : "Enter the date"}</Button> : <Link to={r.toPath}><Button size="sm" variant="secondary">Open</Button></Link>)} />
+    </Dialog>
   );
 }

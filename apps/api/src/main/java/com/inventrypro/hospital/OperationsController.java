@@ -129,6 +129,20 @@ public class OperationsController {
         return stores.saveStore(id, f);
     }
 
+    @PostMapping("/stock/batches/expiry")
+    @Can("hospital.stock.manage")
+    @RequiresFeature(Feature.HOSPITAL_STORES)
+    void setExpiry(@Valid @RequestBody StoreService.ExpiryForm f) {
+        stores.setExpiry(f);
+    }
+
+    @PostMapping("/stock/items/{id}/cost")
+    @Can("products.manage")
+    @RequiresFeature(Feature.HOSPITAL_STORES)
+    void setCost(@PathVariable long id, @Valid @RequestBody StoreService.CostForm f) {
+        stores.setCost(id, f);
+    }
+
     @PostMapping("/stock/opening")
     @Can("hospital.stock.manage")
     @RequiresFeature(Feature.HOSPITAL_STORES)
