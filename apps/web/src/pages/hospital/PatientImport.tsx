@@ -252,14 +252,26 @@ export function PreviousRecords({ id }: { id: number }) {
   );
 }
 
-/** So that nobody takes "no medicines here" for "no medicines": what was last prescribed before the change of system. */
-export function EarlierMedicines({ id, onMore }: { id: number; onMore?: () => void }) {
-  const q = useH<{ items: Before[]; total: number }>(`/imports/patients/${id}?kind=PRESCRIPTION&page=0&size=4`);
-  if (!q.data?.items.length) return null;
+interface Earlier { visit: Before | null; plan: Before | null; note: Before | null; medicines: Before[]; doses: Before[] }
+const when = (r: Before) => [r.happenedAt && date(r.happenedAt), r.recordedBy].filter(Boolean).join(" · ");
+
+/** So that nobody takes "nothing here" for "nothing before": the last visit, plan, medicines and doses from before the change of system. */
+export function EarlierCare({ id, onMore }: { id: number; onMore?: () => void }) {
+  const q = useH<Earlier>(`/imports/patients/${id}/summary`);
+  const e = q.data, any = e && (e.visit ?? e.plan ?? e.note ?? e.medicines[0] ?? e.doses[0]);
+  if (!e || !any) return null;
+  const note = (title: string, r: Before | null) => r && <section><h3 className="text-sm font-bold text-navy">{title}</h3><p className="num text-xs text-slate">{when(r)}</p>{r.details && <p className="mt-1 line-clamp-[10] whitespace-pre-wrap text-sm">{r.details}</p>}</section>;
+  const list = (title: string, rows: Before[]) => rows.length > 0 && <section><h3 className="mb-1 text-sm font-bold text-navy">{title}</h3><ul className="flex flex-col gap-2 text-sm">{rows.map((r) => <li key={r.id}><span className="font-semibold text-navy">{r.title}</span><span className="num block text-xs text-slate">{when(r)}</span>{r.details && <span className="block text-slate">{r.details.split("\n").slice(0, 4).join(" · ")}</span>}</li>)}</ul></section>;
   return (
-    <Card title={`Prescribed before, in ${q.data.items[0].source}`} actions={onMore && <Button size="sm" variant="secondary" onClick={onMore}>All earlier records</Button>}>
-      <ul className="flex flex-col divide-y divide-line text-sm">{q.data.items.map((r) => <li key={r.id} className="py-2.5 first:pt-0 last:pb-0"><p className="font-semibold text-navy">{r.title}</p><p className="num text-xs text-slate">{[r.happenedAt && date(r.happenedAt), r.recordedBy, r.state && sentence(r.state)].filter(Boolean).join(" · ")}</p>{r.details && <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap">{r.details}</p>}</li>)}</ul>
-      <p className="mt-3 text-xs text-slate">Ask the patient what they still take.</p>
+    <Card title={`Care before, in ${any.source}`} actions={onMore && <Button size="sm" variant="secondary" onClick={onMore}>All earlier records</Button>}>
+      <div className="flex flex-col gap-5">
+        {e.visit && <section><h3 className="text-sm font-bold text-navy">Last visit</h3><p className="num text-sm">{when(e.visit)}</p>{e.visit.details && <p className="text-sm text-slate">{e.visit.details.split("\n")[0]}</p>}</section>}
+        {note("Latest treatment plan", e.plan)}
+        {note("Latest note", e.note)}
+        {list("Last prescribed", e.medicines)}
+        {list("Last doses given", e.doses)}
+      </div>
+      {e.medicines.length > 0 && <p className="mt-4 text-xs text-slate">Ask the patient what they still take.</p>}
     </Card>
   );
 }

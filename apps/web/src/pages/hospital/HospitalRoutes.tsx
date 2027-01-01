@@ -40,6 +40,8 @@ import { Leave } from "./Leave";
 import { Duplicates, PatientDetail, Patients } from "./Patients";
 import { Procurement, RequisitionDetail, RequisitionForm } from "./Procurement";
 import { PatientImport } from "./PatientImport";
+import { StaffAccounts } from "./StaffAccounts";
+import { StaffImport } from "./StaffImport";
 import { Receipts } from "./Receipts";
 import { Shifts } from "./Shifts";
 import { Staff, StaffDetail } from "./StaffPages";
@@ -54,6 +56,7 @@ import { MyPay, Payroll } from "./management/Payroll";
 import { Tasks } from "./management/Tasks";
 import { Fertility, FertilityPage } from "./specialty/Fertility";
 import { Maternity, PregnancyPage } from "./specialty/Maternity";
+import { Recruitment } from "./recruitment/Recruitment";
 import { Papers } from "./Papers";
 
 /** Everything under /hospital. Loaded only when somebody goes there, so Business OS stays as light as it was. */
@@ -70,6 +73,9 @@ export default function HospitalRoutes() {
         <Route path="shifts" element={<Shifts />} />
         <Route path="leave" element={<Leave />} />
         <Route path="staff" element={<Staff />} />
+        <Route path="staff/import" element={<StaffImport />} />
+        <Route path="staff/accounts" element={<StaffAccounts />} />
+        <Route path="recruitment" element={<Recruitment />} />
         <Route path="staff/:id" element={<StaffDetail />} />
         <Route path="patients" element={<Patients />} />
         <Route path="patients/duplicates" element={<Duplicates />} />

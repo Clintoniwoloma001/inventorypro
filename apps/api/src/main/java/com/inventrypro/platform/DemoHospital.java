@@ -75,6 +75,7 @@ public class DemoHospital {
     private final DemoClinic clinic;
     private final DemoOffice office;
     private final DemoSpecialty specialty;
+    private final DemoRecruitment recruitment;
 
     private Row current() {
         return jdbc.query("SELECT id, name, created_at FROM tenants WHERE is_demo AND product = 'HOSPITAL' ORDER BY id LIMIT 1", Map.of(), SqlRows.MAPPER).stream().findFirst().orElse(null);
@@ -83,7 +84,7 @@ public class DemoHospital {
     public Map<String, Object> view() {
         Row t = current();
         if (t == null) return map("exists", false);
-        return map("exists", true, "clinical", TenantContext.callAs(t.lng("id"), () -> clinic.exists() && office.exists() && specialty.exists()), "tenant", t, "accounts", jdbc.query("""
+        return map("exists", true, "clinical", TenantContext.callAs(t.lng("id"), () -> clinic.exists() && office.exists() && specialty.exists() && recruitment.exists()), "tenant", t, "accounts", jdbc.query("""
                 SELECT u.full_name, u.email, (SELECT string_agg(r.name, ', ') FROM user_roles ur JOIN roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id WHERE ur.tenant_id = u.tenant_id AND ur.user_id = u.id) AS roles
                   FROM users u WHERE u.tenant_id = :t ORDER BY u.is_owner DESC, u.id""", Map.of("t", t.lng("id")), SqlRows.MAPPER));
     }
@@ -110,6 +111,7 @@ public class DemoHospital {
                 clinic.fill(p.tenantId(), password);
                 office.fill(p.tenantId(), password);
                 specialty.fill(p.tenantId(), password);
+                recruitment.fill(p.tenantId());
             }
         } catch (RuntimeException e) {
             // Half a demo is worse than none.
@@ -127,9 +129,11 @@ public class DemoHospital {
         if (t == null) throw ApiException.notFound("Demo hospital");
         long id = t.lng("id");
         boolean clinical = TenantContext.callAs(id, clinic::exists), run = clinical && TenantContext.callAs(id, office::exists);
-        if (run && TenantContext.callAs(id, specialty::exists)) throw ApiException.conflict("ALREADY_ADDED", "The demo hospital already has its clinical records. Reset the demo to start them again.");
-        // One part for each request, so that neither is cut off on a slow line. The screen asks again until all three are there.
-        if (run) specialty.fill(id, password);
+        boolean special = run && TenantContext.callAs(id, specialty::exists);
+        if (special && TenantContext.callAs(id, recruitment::exists)) throw ApiException.conflict("ALREADY_ADDED", "The demo hospital already has its clinical records. Reset the demo to start them again.");
+        // One part for each request, so that neither is cut off on a slow line. The screen asks again until every part is there.
+        if (special) recruitment.fill(id);
+        else if (run) specialty.fill(id, password);
         else if (clinical) office.fill(id, password);
         else clinic.fill(id, password);
         audit.platform("DEMO_HOSPITAL_CLINIC", id, "TENANT", id, "Added clinical records to the demo hospital", null);

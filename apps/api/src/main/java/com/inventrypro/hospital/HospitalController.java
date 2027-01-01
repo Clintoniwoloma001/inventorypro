@@ -116,9 +116,9 @@ public class HospitalController {
 
     @GetMapping("/staff")
     @Can({"hospital.staff.view", "hospital.shifts.manage", "hospital.stock.issue"})
-    PageResult staff(@RequestParam(required = false) String q, @RequestParam(required = false) Long branchId, @RequestParam(required = false) Long departmentId, @RequestParam(required = false) String status, @RequestParam(defaultValue = "0") int page,
-                     @RequestParam(defaultValue = "30") int size) {
-        return staff.list(q, branchId, departmentId, status, page, size);
+    PageResult staff(@RequestParam(required = false) String q, @RequestParam(required = false) Long branchId, @RequestParam(required = false) Long departmentId, @RequestParam(required = false) String status, @RequestParam(defaultValue = "false") boolean withoutAccount,
+                     @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "30") int size) {
+        return staff.list(q, branchId, departmentId, status, withoutAccount, page, size);
     }
 
     @GetMapping("/staff/{id}")
@@ -139,6 +139,12 @@ public class HospitalController {
     @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     Id account(@Valid @RequestBody StaffService.NewAccount f) {
         return new Id(staff.account(f));
+    }
+
+    @PostMapping("/staff/{id}/account")
+    @Can("users.manage")
+    Map<String, Object> giveAccount(@PathVariable long id, @Valid @RequestBody StaffService.StaffAccount f) {
+        return staff.giveAccount(id, f);
     }
 
     @PostMapping("/staff/self")

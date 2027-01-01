@@ -12,7 +12,7 @@ import { Tile, Tiles } from "../clinical/FrontDesk";
 import { ageOf, type EventRow, PatientPicker, PersonPicker, Trail } from "../clinical/shared";
 import { DateRange, type F, Facts, FormDialog, List, Pick, query, ReasonDialog, useH, useHospitalTime, valuesFrom, type Values } from "../kit";
 import { BookPregnancy } from "./Maternity";
-import { Entries, type Entry, EntryDialog, NextOn, useDoctors, useForms } from "./shared";
+import { ClinicalOnly, Entries, type Entry, EntryDialog, NextOn, useDoctors, useForms } from "./shared";
 
 export interface FileRow { id: number; fileNo: string; patientId: number; patientName: string; patientNo: string; partnerName: string | null; status: string; openedOn: string; consultantName: string | null; cycleId: number | null; cycleNo: number | null; cycleKind: string | null; stage: string | null; outcome: string | null; nextOn: string | null; frozen: number }
 interface Spouse { id: number; patientNo: string; fullName: string; sex: string | null; dateOfBirth: string | null; phone: string | null; bloodGroup: string | null }
@@ -42,6 +42,7 @@ export function Fertility() {
     <>
       <PageHeader title="Fertility and IVF" />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "couples", label: "Couples", hidden: !works }, { value: "store", label: "Frozen store", hidden: !works }, { value: "figures", label: "Figures" }]} />
+      {!works && <ClinicalOnly what="Couples' files and the frozen store" who="Doctors, nurses, midwives, embryologists" />}
       {tab === "couples" ? <Couples /> : tab === "store" ? <Store /> : <Figures />}
     </>
   );

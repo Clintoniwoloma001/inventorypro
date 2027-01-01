@@ -105,11 +105,11 @@ public class StaffService {
              WHERE e.tenant_id = :tenantId""";
 
     @Transactional(readOnly = true)
-    public PageResult list(String q, Long branchId, Long departmentId, String status, int page, int size) {
+    public PageResult list(String q, Long branchId, Long departmentId, String status, boolean withoutAccount, int page, int size) {
         String like = q == null || q.isBlank() ? null : "%" + q.trim() + "%";
         return db.page(LIST, FROM + """
                  \nAND (CAST(:like AS text) IS NULL OR e.full_name ILIKE :like OR e.employee_no ILIKE :like OR e.job_title ILIKE :like OR e.phone ILIKE :like)
-                 AND (CAST(:b AS bigint) IS NULL OR e.branch_id = :b) AND (CAST(:d AS bigint) IS NULL OR e.department_id = :d) AND (CAST(:s AS text) IS NULL OR e.status = :s)""" + staff.clause("e"), "e.full_name, e.id",
+                 AND (CAST(:b AS bigint) IS NULL OR e.branch_id = :b) AND (CAST(:d AS bigint) IS NULL OR e.department_id = :d) AND (CAST(:s AS text) IS NULL OR e.status = :s)""" + (withoutAccount ? " AND e.user_id IS NULL" : "") + staff.clause("e"), "e.full_name, e.id",
                 staff.scope(map("like", like, "b", branchId, "d", departmentId, "s", status == null || status.isBlank() ? null : status)), page, size);
     }
 
@@ -170,6 +170,39 @@ public class StaffService {
             audit.record("STAFF_UPDATED", "EMPLOYEE", known.lng("id"), "Gave " + f.fullName().trim() + " a sign-in account", branch, null);
         } else record(f.fullName(), f.email(), f.phone(), f.jobTitle(), f.departmentId(), branch, user);
         return user;
+    }
+
+    /** Without an address, the one on the staff record is used. Without a temporary password they are invited by email. */
+    public record StaffAccount(@Email @Size(max = 190) String email, @jakarta.validation.constraints.NotEmpty Set<Long> roleIds, @Size(max = 200) String temporaryPassword) {}
+
+    /** An account for somebody who is on the staff register without one. Someone who already signs in here is joined to their record and keeps their roles. */
+    @Transactional
+    public Map<String, Object> giveAccount(long id, StaffAccount f) {
+        staff.visible(id);
+        Row e = db.require("Staff member", "SELECT full_name, email, phone, branch_id, user_id, status FROM employees WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", id));
+        if (!"ACTIVE".equals(e.str("status"))) throw ApiException.rule("STAFF_INACTIVE", e.str("fullName") + " is not an active member of staff.");
+        if (e.lng("userId") != null) throw ApiException.conflict("HAS_ACCOUNT", e.str("fullName") + " already has an account.");
+        String email = f.email() == null || f.email().isBlank() ? e.str("email") : f.email().trim();
+        if (email == null || email.isBlank()) throw ApiException.rule("EMAIL_REQUIRED", "Enter an email address. They sign in with it.");
+        Row user = db.one("""
+                SELECT u.id, (SELECT x.full_name FROM employees x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id ORDER BY x.id LIMIT 1) AS taken_by
+                  FROM users u WHERE u.tenant_id = :tenantId AND lower(u.email) = lower(:e)""", map("e", email)).orElse(null);
+        if (user != null && user.str("takenBy") != null) throw ApiException.conflict("ACCOUNT_LINKED", user.str("takenBy") + " already signs in with " + email + ". Each person needs their own address.");
+        long account = user != null ? user.lng("id") : users.createForStaff(new UserService.NewUser(e.str("fullName"), email, e.str("phone"), f.roleIds(), false, Set.of(e.lng("branchId")), f.temporaryPassword()));
+        db.update("UPDATE employees SET user_id = :u, email = :e, updated_at = :now WHERE tenant_id = :tenantId AND id = :id", map("u", account, "e", email, "now", Clock.now(), "id", id));
+        audit.record("STAFF_UPDATED", "EMPLOYEE", id, (user == null ? "Gave " + e.str("fullName") + " a sign-in account" : "Joined " + e.str("fullName") + " to the account they already had"), e.lng("branchId"), null);
+        return map("id", id, "joined", user != null);
+    }
+
+    /** What a list of staff is compared with, so that nobody is added twice. */
+    @Transactional(readOnly = true)
+    public List<Row> register() {
+        return db.list("SELECT id, employee_no, full_name, email, phone, date_of_birth FROM employees WHERE tenant_id = :tenantId ORDER BY id");
+    }
+
+    @Transactional(readOnly = true)
+    public List<Row> sites() {
+        return db.list("SELECT id, name FROM branches WHERE tenant_id = :tenantId ORDER BY id");
     }
 
     public record SelfForm(@NotBlank @Size(max = 100) String jobTitle, Long departmentId, Long branchId) {}

@@ -50,6 +50,8 @@ import { Spinner } from "./components/ui";
 
 const HospitalWizard = lazy(() => import("./pages/admin/HospitalWizard"));
 const FenceOverview = lazy(() => import("./pages/admin/FenceOverview"));
+const CareersPage = lazy(() => import("./pages/public/Jobs").then((m) => ({ default: m.CareersPage })));
+const JobPage = lazy(() => import("./pages/public/Jobs").then((m) => ({ default: m.JobPage })));
 const BookingPage = lazy(() => import("./pages/public/Booking").then((m) => ({ default: m.BookingPage })));
 const AppointmentPage = lazy(() => import("./pages/public/Booking").then((m) => ({ default: m.AppointmentPage })));
 const PatientDocument = lazy(() => import("./pages/public/PatientDocument"));
@@ -84,6 +86,8 @@ export function AppRoutes() {
       <Route path="/shop/:token/:productId" element={<Shop />} />
       <Route path="/order/:token" element={<CustomerOrder />} />
       <Route path="/document/:token" element={<Suspense fallback={<Spinner />}><PatientDocument /></Suspense>} />
+      <Route path="/careers/:slug" element={<Suspense fallback={<Spinner />}><CareersPage /></Suspense>} />
+      <Route path="/jobs/:slug" element={<Suspense fallback={<Spinner />}><JobPage /></Suspense>} />
       <Route path="/book/:slug" element={<Suspense fallback={<Spinner />}><BookingPage /></Suspense>} />
       <Route path="/appointment/:token" element={<Suspense fallback={<Spinner />}><AppointmentPage /></Suspense>} />
       {/* Inside /app so that they stay within the installed app. */}

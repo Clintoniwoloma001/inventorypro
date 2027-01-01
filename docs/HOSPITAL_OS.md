@@ -44,6 +44,7 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 - **Email** never names patients or drugs given to them. Demo hospitals send no email.
 - **Stock leaves once.** Dispensing or recorded use moves stock; prescribing, ordering a test and giving a dose never do. `ClinicalTest` and `AcceptanceScenariosTest` prove it; keep them passing.
 - **Patient bills:** an item is charged only as part of handing it over, so stock and money agree. What was done and not billed is listed under Patient bills. An item without a price cannot be charged until somebody enters one.
+- **Stays, consultations and blood** are put forward for billing once the hospital has a price for them: bed days (price named after the ward, or the only bed price), a consultation the doctor started, and "Blood transfusion". Days already billed are left out, so a long stay can be billed in parts.
 - **Records from another system** are kept as they were, never edited, and shown apart from records made here. A file can be sent again: nobody is added twice, and an entry that changed there is kept as another version. Two people with the same number but another name or birthday stay two people. The transfer file is JSON, `{"format":"hospital-os-transfer","version":1,"source","patients","records"}`; fields are in `PatientImportService.Person` and `Entry`. CSV and Excel work too, with the columns confirmed on screen.
 - **Request limits** are counted per signed-in person, with a ceiling per internet address, because a hospital's staff share one connection. Sign-in stays limited per address.
 - **Tenant separation** is enforced in the API (`TenantDb`, `@Can`). Row-level security is enabled on every table with a `tenant_id` as a second wall against other database roles; the API connects as the tables' owner, which the policies do not restrict.
@@ -80,6 +81,18 @@ When a plan expires, data stays and exports keep working.
 
 The owner and administrators add staff with a sign-in email and a password they choose, or an emailed link with which the person sets their own, and can reset either later for any branch (**Team and branches**). The Super Admin can do the same from the hospital's page. A password given by somebody else must be changed at the first sign-in. An administrator cannot change the owner's.
 
+Staff can be brought in from CSV, Excel or Word (**Staff, Import**); each row is checked first, and nobody is added twice. **Staff, Accounts** then gives sign-ins to everybody who has none.
+
+## Recruitment
+
+The owner, administrators and HR officers (`recruitment.manage`) write a job with its needs, post it, and share `/jobs/{slug}` or the hospital's `/careers/{slug}`. Applicants send a PDF or Word CV with their consent; staff can also add CVs in bulk.
+
+`JobMatch` gives each CV a percentage: a must-have counts 3, a helpful need 1, and years of experience 3 (in part when short). Every point shows the words it was found in. Nothing about age, sex, religion or marital status is read or scored, and nobody is rejected automatically. A CV that is a picture gets no percentage and is marked to be read by a person. Hiring puts the person on the staff register. Details can be removed for good once an application is decided.
+
+## Booking link
+
+**Appointments, Share booking link** (owner and administrators, `appointments.settings`) makes links for every doctor, a specialty or one doctor, with code for a website, words for social media and a QR code. Only `/book/*` may be shown inside another website. The form asks for free times again every 15 seconds; when a day is full it offers the doctor's next open days and other doctors free that day, and the server checks the limit again when the booking is sent.
+
 ## Each hospital's data is its own
 
 Every query carries the signed-in person's own hospital, and foreign keys join on the hospital as well as the record, so one hospital's record cannot point to another's. `TenantSeparationTest` signs in to one hospital and tries every address of the API with another hospital's record numbers; a new endpoint is covered as soon as it exists.
@@ -106,7 +119,7 @@ Do this in order; the web app needs the new API.
 
 ## Known limits
 
-- Maternity is recorded as ordinary visits. HMO claims are sent as a printed list or file: no HMO is connected directly.
+- A CV that is a scan or photo cannot be read automatically. HMO claims are sent as a printed list or file: no HMO is connected directly.
 - Payroll tax bands and pension rates must be checked with the hospital's accountant and confirmed before the first payroll can be approved. Vaccine schedules are entered by the hospital; none is built in.
 - Files attached to records in an older system are listed by name, not copied.
 - The currency is naira.

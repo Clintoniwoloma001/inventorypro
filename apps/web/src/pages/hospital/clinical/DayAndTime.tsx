@@ -12,11 +12,15 @@ export interface Times { days: Day[]; next: Slot | null; last: string }
 const weekday = (d: string) => new Intl.DateTimeFormat("en-NG", { weekday: "short" }).format(new Date(`${d}T12:00:00`));
 const dayMonth = (d: string) => new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short" }).format(new Date(`${d}T12:00:00`));
 
+/** The day asked for, or else the first with a free time. */
+export const shownDay = (days: Day[], picked: string | null) => days.find((d) => d.date === picked) ?? days.find((d) => d.slots.length > 0) ?? null;
+
 /** A strip of days, then the free times of the chosen one. Used by staff and by the public page. */
-export function DayAndTime({ times, loading, from, onFrom, today, value, onChange }: { times?: Times; loading: boolean; from: string; onFrom: (d: string) => void; today: string; value: Slot | null; onChange: (s: Slot | null, day: Day | null) => void }) {
-  const [picked, setPicked] = useState<string | null>(null);
+export function DayAndTime({ times, loading, from, onFrom, today, value, onChange, date, onDate }: { /** The chosen day, when the page that shows this keeps it. */ date?: string | null; onDate?: (d: string) => void; times?: Times; loading: boolean; from: string; onFrom: (d: string) => void; today: string; value: Slot | null; onChange: (s: Slot | null, day: Day | null) => void }) {
+  const [own, setOwn] = useState<string | null>(null);
+  const picked = date === undefined ? own : date, setPicked = onDate ?? setOwn;
   const days = times?.days ?? [];
-  const day = days.find((d) => d.date === picked) ?? days.find((d) => d.slots.length > 0) ?? null;
+  const day = shownDay(days, picked);
   const choose = (d: Day) => { setPicked(d.date); onChange(null, d); };
   if (loading && !times) return <Spinner label="Finding free times" />;
   return (

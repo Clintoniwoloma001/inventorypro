@@ -10,7 +10,7 @@ import { Bars, TrendLine, type Point } from "../clinical/charts";
 import { Tile, Tiles } from "../clinical/FrontDesk";
 import { type EventRow, PatientBar, PatientPicker, type Summary, Trail } from "../clinical/shared";
 import { bodyFrom, DateRange, type F, Facts, Fields, FormDialog, List, Pick, query, useH, useHospitalTime, useSave, valuesFrom, type Values } from "../kit";
-import { age, Entries, type Entry, EntryDialog, fieldsOf, momentOf, NextOn, type RecordForm, useDoctors, useForms } from "./shared";
+import { ClinicalOnly, age, Entries, type Entry, EntryDialog, fieldsOf, momentOf, NextOn, type RecordForm, useDoctors, useForms } from "./shared";
 
 export interface PregnancyRow { id: number; pregnancyNo: string; patientId: number; patientName: string; patientNo: string; phone: string | null; dueOn: string; risk: "NORMAL" | "HIGH"; riskReason: string | null; status: "EXPECTING" | "LABOUR" | "DELIVERED" | "ENDED"; endedOn: string | null; endKind: string | null; bookedOn: string; clinicianName: string | null; lastSeen: string | null; nextOn: string | null; visits: number; babies: number; weeks: number; days: number }
 interface Baby { id: number; babyNo: number; bornAt: string; sex: string; outcome: "LIVE" | "STILLBORN" | "DIED"; weightG: number | null; lengthCm: number | null; headCm: number | null; apgar1: number | null; apgar5: number | null; apgar10: number | null; notes: string | null; patientId: number | null; fullName: string | null; patientNo: string | null }
@@ -33,6 +33,7 @@ export function Maternity() {
     <>
       <PageHeader title="Maternity and gynaecology" />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "pregnancies", label: "Pregnancies", hidden: !care }, { value: "gynae", label: "Gynaecology and family planning", hidden: !care }, { value: "figures", label: "Figures" }]} />
+      {!care && <ClinicalOnly what="Pregnancy and gynaecology records" who="Doctors, nurses, midwives" />}
       {tab === "pregnancies" ? <Pregnancies /> : tab === "gynae" ? <Gynaecology /> : <Figures />}
     </>
   );

@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * What a patient reaches from a hospital's website without signing in. The link in the address decides which hospital, and
+ * What a patient or a job applicant reaches from a hospital's website without signing in. The link in the address decides which hospital, and
  * the unguessable token which appointment. Only {@link BookingService} is behind it: no chart, stock or staff record.
  */
 @RestController
@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PublicBookingController {
     private final BookingService bookings;
     private final com.inventrypro.hospital.messages.PatientMessageService papers;
+    private final com.inventrypro.hospital.recruitment.RecruitmentService recruitment;
     private final Idempotency idempotency;
     private final ActingFor acting;
     private final NamedParameterJdbcTemplate jdbc;
@@ -92,6 +93,24 @@ public class PublicBookingController {
     @PostMapping("/document/{token}")
     Map<String, Object> openDocument(@PathVariable String token, @Valid @RequestBody Answer a) {
         return in("patient_messages", "token_hash", com.inventrypro.security.Tokens.sha256(token), () -> papers.open(token, a.answer()));
+    }
+
+    // ------------------------------------------------------------------ job adverts
+
+    @GetMapping("/careers/{slug}")
+    Map<String, Object> careers(@PathVariable String slug) {
+        return in("hospital_profiles", "careers_slug", slug, () -> recruitment.careers(slug));
+    }
+
+    @GetMapping("/jobs/{slug}")
+    Map<String, Object> advert(@PathVariable String slug) {
+        return in("job_openings", "slug", slug, () -> recruitment.advert(slug));
+    }
+
+    @PostMapping(path = "/jobs/{slug}/apply", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    Map<String, Object> apply(@PathVariable String slug, @Valid @org.springframework.web.bind.annotation.ModelAttribute com.inventrypro.hospital.recruitment.RecruitmentService.ApplyForm f, @org.springframework.web.bind.annotation.RequestPart("file") org.springframework.web.multipart.MultipartFile file) throws java.io.IOException {
+        byte[] cv = file.getBytes();
+        return in("job_openings", "slug", slug, () -> recruitment.apply(slug, f, file.getOriginalFilename(), cv));
     }
 
     private <T> T in(String table, String column, String value, Supplier<T> work) {

@@ -77,6 +77,12 @@ public class PatientImportController {
         return imports.previous(id, kind, page, size);
     }
 
+    @GetMapping("/patients/{id}/summary")
+    @Can("clinical.chart")
+    Map<String, Object> summary(@PathVariable long id) {
+        return imports.previousSummary(id);
+    }
+
     @GetMapping("/patients/{id}/kinds")
     @Can("clinical.chart")
     List<Row> kinds(@PathVariable long id) {

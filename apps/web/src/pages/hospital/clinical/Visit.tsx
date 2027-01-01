@@ -9,7 +9,7 @@ import { date } from "../../../lib/format";
 import { H, query, sentence, useH, useHospitalTime, useSave } from "../kit";
 import { EmergencyAccess } from "./access";
 import { DoseForm, doseReady, inWords, lineOf, PickMedicines, useSafety, type Dose } from "./prescribe";
-import { EarlierMedicines } from "../PatientImport";
+import { EarlierCare } from "../PatientImport";
 import { arrivalName, Chips, Fold, NOTE_LABELS, PatientBar, Results, TapList, VisitRecord, visitTitle, VitalsLine, YesNo, type EventRow, type PastVisit, type QueueRow, type Summary, type Ward } from "./shared";
 
 interface Template { id: number; name: string; kind: string; sections: { key: string; label: string }[]; status: string }
@@ -51,7 +51,7 @@ export function Visit() {
         </div>
       </Card>
       {v.patient.taking.length > 0 && <Card title="Taking now"><ul className="flex flex-col gap-2 text-sm">{v.patient.taking.map((m) => <li key={m.id}><b className="text-navy">{m.medicineName}</b> <span className="text-slate">until {date(m.stopDate)}</span>{m.suppliedExpiry && <span className="block text-xs"><ExpiryDate on={m.suppliedExpiry} /></span>}</li>)}</ul></Card>}
-      <EarlierMedicines id={v.patientId} onMore={() => nav(`/hospital/clinical/patients/${v.patientId}?tab=before`)} />
+      <EarlierCare id={v.patientId} onMore={() => nav(`/hospital/clinical/patients/${v.patientId}?tab=before`)} />
       {v.patient.history.length > 0 && <Card title="Known history"><ul className="flex flex-col gap-1.5 text-sm">{v.patient.history.map((h) => <li key={h.id}><span className="text-slate">{sentence(h.kind)}:</span> {h.details}</li>)}</ul></Card>}
       <Card title="Earlier visits" description={last.length ? undefined : "This is the patient's first visit recorded here."}>
         {last.map((p, i) => <Fold key={p.id} open={i === 0} title={visitTitle(p)} note={[p.clinicianName, p.departmentName].filter(Boolean).join(", ")}><VisitRecord v={p} /></Fold>)}

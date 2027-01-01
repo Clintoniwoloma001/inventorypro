@@ -66,6 +66,7 @@ public enum NotificationEvent {
     LOAN_REQUESTED("A member of staff asked for a loan", "loans.manage", true, true),
     PAYROLL_TO_APPROVE("Payroll is waiting for approval", "payroll.approve", true, true),
     BLOOD_REQUESTED("Blood was requested", "blood.manage", true, true),
+    JOB_APPLICATION("Somebody applied for a job", "recruitment.manage", true, false),
     STOCK_VARIANCE("A stock count did not agree", "accountability.review", true, true),
     EXPLANATION_REQUESTED("You are asked to explain a stock variance", "hospital.attendance.self", true, true),
     EXPLANATION_ANSWERED("A stock variance was explained", "accountability.review", true, true);

@@ -140,10 +140,11 @@ export async function apiFile(method: string, path: string, opts: RequestOptions
 }
 
 /** Sends a file as multipart form data (uploads). */
-export async function upload<T>(path: string, file: File, field = "file", realm: Realm = "user"): Promise<T> {
+export async function upload<T>(path: string, file: File, field = "file", realm: Realm = "user", more: Record<string, string> = {}): Promise<T> {
   const doSend = () => {
     const form = new FormData();
     form.append(field, file);
+    for (const [k, v] of Object.entries(more)) form.append(k, v);
     const headers: Record<string, string> = { "X-Requested-With": "XMLHttpRequest", Accept: "application/json" };
     if (tokens[realm]) headers.Authorization = `Bearer ${tokens[realm]}`;
     return fetch(`${API_URL}${path}`, { method: "POST", headers, credentials: "include", body: form });
