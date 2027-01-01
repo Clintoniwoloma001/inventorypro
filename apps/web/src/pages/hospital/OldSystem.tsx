@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Button, Card, Input, PageHeader, Select, Spinner } from "../../components/ui";
 import { useCan } from "../../components/kit";
@@ -55,52 +55,80 @@ export function OldBills() {
   );
 }
 
-/** Results, scans and letters. Many at once: each is sent on its own, and one already here is passed over. */
+interface Waiting { name: string; open: () => Promise<File>; from: string; patientRef: string; ref: string; title: string; on: string | null }
+
+/** Files go four at a time: each waits on the server, and a slow line gives one file only a little of itself. */
+const LANES = 4;
+
+/** Results, scans and letters. Many at once: each is sent on its own, and one already here is passed over. More can be added while it works. */
 export function OldFiles({ sources }: { sources: string[] }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState("");
   const [state, setState] = useState<{ all: number; done: number; added: number; here: number; failed: [string, string][]; busy: boolean } | null>(null);
+  const work = useRef({ all: 0, done: 0, added: 0, here: 0, failed: [] as [string, string][], queue: [] as Waiting[], seen: new Set<string>(), lanes: 0, opening: 0 });
+  const busy = !!state?.busy;
+  useEffect(() => {
+    if (!busy) return;
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", stay);
+    return () => window.removeEventListener("beforeunload", stay);
+  }, [busy]);
   const from = source || sources[0];
   if (!from) return null;
+  const show = () => { const w = work.current; setState({ all: w.all, done: w.done, added: w.added, here: w.here, failed: [...w.failed], busy: w.lanes + w.opening > 0 }); };
+  const sendOne = async (one: Waiting) => {
+    const f = await one.open();
+    if (f.size > 4 * 1024 * 1024) throw new ApiError(413, "TOO_LARGE", "Larger than 4 MB");
+    for (let go = 1; ; go++) {
+      try { return await upload<{ added: boolean }>(`${BASE}/files`, f, "file", "user", { source: one.from, patientRef: one.patientRef, ref: one.ref, title: one.title, ...(one.on ? { on: one.on } : {}) }); } catch (e) {
+        if (go === 3 || !(e instanceof ApiError) || (e.status !== 0 && e.status < 500)) throw e;
+        await new Promise((r) => setTimeout(r, go * 3000));
+      }
+    }
+  };
+  const lane = async () => {
+    const w = work.current;
+    for (let one = w.queue.shift(); one; one = w.queue.shift()) {
+      try { if ((await sendOne(one)).added) w.added++; else w.here++; } catch (e) { w.failed.push([one.name, errorMessage(e)]); w.seen.delete(`${one.from} ${one.ref}`); }
+      w.done++;
+      show();
+    }
+    w.lanes--;
+    show();
+    if (!w.lanes && !w.opening) await qc.invalidateQueries({ queryKey: ["hospital"] });
+  };
   const send = async (list: File[]) => {
-    const s = { all: list.length, done: 0, added: 0, here: 0, failed: [] as [string, string][], busy: true };
-    setState({ ...s });
+    const w = work.current;
+    if (!w.lanes && !w.opening) Object.assign(w, { all: 0, done: 0, added: 0, here: 0, failed: [], seen: new Set<string>() });
+    w.opening++;
+    show();
     const all: { name: string; open: () => Promise<File> }[] = [];
     for (const f of list) {
       if (!/\.zip$/i.test(f.name)) { all.push({ name: f.name, open: () => Promise.resolve(f) }); continue; }
-      try { const z = await unzip(f); all.push(...z.files); s.failed.push(...z.failed); } catch (e) { s.failed.push([f.name, e instanceof Error ? e.message : "It could not be opened"]); }
+      try { const z = await unzip(f); all.push(...z.files); w.failed.push(...z.failed); } catch (e) { w.failed.push([f.name, e instanceof Error ? e.message : "It could not be opened"]); }
     }
-    s.all = all.length;
-    setState({ ...s, failed: [...s.failed] });
     let have = new Set<string>();
     try { have = new Set(await api<string[]>("GET", `${BASE}/files?source=${encodeURIComponent(from)}`)); } catch { /* each file is checked again by the server */ }
     for (const one of all) {
       const p = fileParts(one.name);
-      if (!p) s.failed.push([one.name, "The name does not start with a patient number and two underscores"]);
-      else if (have.has(p.ref)) s.here++;
-      else try {
-        const f = await one.open();
-        if (f.size > 4 * 1024 * 1024) throw new ApiError(413, "TOO_LARGE", "Larger than 4 MB");
-        const r = await upload<{ added: boolean }>(`${BASE}/files`, f, "file", "user", { source: from, patientRef: p.patientRef, ref: p.ref, title: p.title, ...(p.on ? { on: p.on } : {}) });
-        if (r.added) s.added++; else s.here++;
-      } catch (e) { s.failed.push([one.name, errorMessage(e)]); }
-      s.done++;
-      setState({ ...s, failed: [...s.failed] });
+      w.all++;
+      if (!p) { w.done++; w.failed.push([one.name, "The name does not start with a patient number and two underscores"]); } else if (have.has(p.ref) || w.seen.has(`${from} ${p.ref}`)) { w.done++; w.here++; } else { w.seen.add(`${from} ${p.ref}`); w.queue.push({ ...one, ...p, from }); }
     }
-    setState({ ...s, busy: false });
-    await qc.invalidateQueries({ queryKey: ["hospital"] });
+    w.opening--;
+    while (w.lanes < LANES && w.queue.length) { w.lanes++; void lane(); }
+    show();
   };
   return (
     <Card title="Results, scans and letters" description="They open under Documents in each patient's chart.">
       <div className="flex flex-wrap items-end gap-3">
         {sources.length > 1 && <Select label="From" value={from} onChange={(e) => setSource(e.target.value)}>{sources.map((x) => <option key={x}>{x}</option>)}</Select>}
         <input ref={input} type="file" multiple className="sr-only" accept=".pdf,.png,.jpg,.jpeg,.webp,.zip" aria-label="Files for patients" onChange={(e) => { const l = [...(e.target.files ?? [])]; if (l.length) void send(l); e.target.value = ""; }} />
-        <Button variant="secondary" loading={state?.busy} onClick={() => input.current?.click()}><Upload className="size-4" aria-hidden />Choose files</Button>
+        <Button variant="secondary" onClick={() => input.current?.click()}><Upload className="size-4" aria-hidden />{busy ? "Add more files" : "Choose files"}</Button>
         <p className="text-sm text-slate">PDFs and pictures of up to 4 MB each, or a zip of them. Name each with the patient number first: <b>P-00012__Blood test.pdf</b></p>
       </div>
       {state && <div className="mt-4" role="status"><div className="mb-2 h-2.5 overflow-hidden rounded-full bg-cloud"><div className="h-full bg-emerald transition-[width]" style={{ width: `${(state.done / Math.max(1, state.all)) * 100}%` }} /></div>
-        <p className="num text-sm">{state.done} of {state.all}. {state.added} added, {state.here} already here{state.failed.length > 0 && `, ${state.failed.length} not added`}.</p>
+        <p className="num text-sm">{state.done} of {state.all}. {state.added} added, {state.here} already here{state.failed.length > 0 && `, ${state.failed.length} not added`}.{busy && " Keep this page open."}</p>
         {state.failed.length > 0 && <ul className="mt-2 max-h-60 overflow-y-auto text-sm text-slate">{state.failed.map(([n, why]) => <li key={n}><b className="text-navy">{n}</b>: {why}</li>)}</ul>}</div>}
     </Card>
   );
