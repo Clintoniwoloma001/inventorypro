@@ -84,6 +84,10 @@ When a plan expires, data stays and exports keep working.
 
 ## Staff accounts
 
+**Branches, wards and beds** are set under **Settings**. A branch has its own stores, cash account and staff; the plan limits how many there may be. A ward takes a number of beds (named Bed 1, Bed 2 and so on) or names of your own, and belongs to the branch of its store. **Branding** holds the browser icon; InventryPro's shows only while none is set.
+
+**Dashboard figures** count what an old system held on the days it happened, and say so on the card. Income and surplus follow the accounts: a bill counts on the day it is made, paid or not, and costs count only once entered.
+
 The owner and administrators add staff with a sign-in email and a password they choose, or an emailed link with which the person sets their own, and can reset either later for any branch (**Team and branches**). The Super Admin can do the same from the hospital's page. A password given by somebody else must be changed at the first sign-in. An administrator cannot change the owner's.
 
 Staff can be brought in from CSV, Excel or Word (**Staff, Import**); each row is checked first, and nobody is added twice. **Staff, Accounts** then gives sign-ins to everybody who has none.

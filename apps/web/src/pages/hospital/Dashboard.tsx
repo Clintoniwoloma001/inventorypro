@@ -30,7 +30,7 @@ interface Dash {
   dispensing?: { today: number; patients: number; early: number };
   orders?: { outstanding: number; late: number; monthTotal?: number };
   toPay?: { count: number; total: number };
-  setup?: { departments: number; staff: number; locations: number; workflows: number; items: number };
+  setup?: { departments: number; staff: number; locations: number; workflows: number; items: number; beds?: number | null };
 }
 
 function Figure({ to, label, value, note, warn }: { to: string; label: string; value: ReactNode; note?: ReactNode; warn?: boolean }) {
@@ -67,7 +67,7 @@ function MyDay({ tabs }: { tabs?: ReactNode }) {
   if (q.isLoading) return <Spinner />;
   if (!d) return <Alert tone="error">{errorMessage(q.error)}</Alert>;
   const due = n ? n.PRESENT + n.LATE + n.NOT_IN_YET + n.ABSENT : 0;
-  const steps: [boolean, string, string][] = d.setup ? [[d.setup.departments > 0, "Add your departments", "/hospital/settings?tab=departments"], [d.setup.staff > 0, "Add your staff", "/hospital/staff"], [d.setup.locations > 0, "Set where staff clock in", "/hospital/geofence"],
+  const steps: [boolean, string, string][] = d.setup ? [[d.setup.departments > 0, "Add your departments", "/hospital/settings?tab=departments"], ...(d.setup.beds != null ? [[d.setup.beds > 0, "Add your wards and beds", "/hospital/settings?tab=wards"] as [boolean, string, string]] : []), [d.setup.staff > 0, "Add your staff", "/hospital/staff"], [d.setup.locations > 0, "Set where staff clock in", "/hospital/geofence"],
     [d.setup.workflows > 0, "Set up purchase approvals", "/hospital/settings/procurement-approvals"], [d.setup.items > 0, "Add items to the store", "/hospital/inventory"]] : [];
   const left = steps.filter(([done]) => !done);
   const figures: ReactNode[] = [];

@@ -107,7 +107,8 @@ public class DashboardService {
         if (Principals.can("hospital.workflows.manage") || Principals.can("org.manage")) {
             out.put("setup", map("departments", db.count("SELECT COUNT(*) FROM departments WHERE tenant_id = :tenantId", map()), "staff", db.count("SELECT COUNT(*) FROM employees WHERE tenant_id = :tenantId", map()),
                     "locations", db.count("SELECT COUNT(*) FROM attendance_locations WHERE tenant_id = :tenantId", map()), "workflows", db.count("SELECT COUNT(*) FROM approval_workflows WHERE tenant_id = :tenantId AND status = 'ACTIVE'", map()),
-                    "items", db.count("SELECT COUNT(*) FROM products WHERE tenant_id = :tenantId AND deleted_at IS NULL", map())));
+                    "items", db.count("SELECT COUNT(*) FROM products WHERE tenant_id = :tenantId AND deleted_at IS NULL", map()),
+                    "beds", entitlements.has(Feature.HOSPITAL_CLINICAL) && Principals.can("clinical.settings") ? db.count("SELECT COUNT(*) FROM beds WHERE tenant_id = :tenantId AND status = 'ACTIVE'", map()) : null));
         }
         return out;
     }

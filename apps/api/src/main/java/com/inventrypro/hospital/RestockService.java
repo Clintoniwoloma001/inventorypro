@@ -53,7 +53,12 @@ public class RestockService {
     /** Items that are expired, running low or out, the most pressing first, with how many would put them right. */
     @Transactional(readOnly = true)
     public List<Row> needed(Long warehouseId) {
-        String mine = " AND (CAST(:w AS bigint) IS NULL OR w.id = :w)" + BranchScope.clause("w.branch_id");
+        return needed(warehouseId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Row> needed(Long warehouseId, Long branchId) {
+        String mine = " AND (CAST(:w AS bigint) IS NULL OR w.id = :w) AND (CAST(:b AS bigint) IS NULL OR w.branch_id = :b)" + BranchScope.clause("w.branch_id");
         List<Row> rows = db.list("""
                 SELECT * FROM (SELECT p.id, p.sku, p.name, u.code AS unit_code, p.track_batch, p.purchase_price AS unit_cost, p.selling_price, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, c.supply_type,
                        COALESCE(s.quantity, 0) AS quantity, COALESCE(e.quantity, 0) AS expired_quantity, e.expired_on, GREATEST(COALESCE(s.quantity, 0) - COALESCE(e.quantity, 0), 0) AS usable
@@ -67,7 +72,7 @@ public class RestockService {
                                JOIN product_batches x ON x.tenant_id = :tenantId AND x.product_id = h.product_id AND x.batch_no = h.batch_no WHERE x.expiry_date < :today GROUP BY h.product_id) e ON e.product_id = p.id
                  WHERE p.tenant_id = :tenantId AND p.deleted_at IS NULL AND p.is_stocked AND p.status = 'ACTIVE') z
                  WHERE z.expired_quantity > 0 OR z.usable <= COALESCE(z.reorder_level, 0)
-                 ORDER BY (z.expired_quantity > 0) DESC, (z.usable > 0) DESC, z.name LIMIT 1000""", BranchScope.params(map("w", warehouseId, "today", settings.today())));
+                 ORDER BY (z.expired_quantity > 0) DESC, (z.usable > 0) DESC, z.name LIMIT 1000""", BranchScope.params(map("w", warehouseId, "b", branchId, "today", settings.today())));
         boolean cost = Principals.can("products.view_cost");
         for (Row r : rows) {
             BigDecimal usual = r.dec("reorderQuantity"), level = r.dec("reorderLevel"), gone = r.dec("expiredQuantity");

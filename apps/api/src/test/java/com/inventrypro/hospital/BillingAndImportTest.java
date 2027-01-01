@@ -352,10 +352,81 @@ class BillingAndImportTest extends HospitalTest {
         BigDecimal payable = jdbc.queryForObject("SELECT SUM(l.credit - l.debit) FROM journal_lines l JOIN accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id WHERE l.tenant_id = :t AND a.system_key = 'ACCOUNTS_PAYABLE'", Map.of("t", h.id), BigDecimal.class);
         assertThat(payable).isEqualByComparingTo("3000");
         assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(debit - credit), 0) FROM journal_lines WHERE tenant_id = :t", Map.of("t", h.id), BigDecimal.class)).isEqualByComparingTo("0");
+        // What was thrown away is counted as spoilt, at what it cost.
+        BigDecimal spoilt = jdbc.queryForObject("SELECT COALESCE(SUM(ABS(l.value)), 0) FROM stock_adjustment_lines l WHERE l.tenant_id = :t AND l.quantity < 0", Map.of("t", h.id), BigDecimal.class);
+        assertThat(figures(h, TODAY.toString(), TODAY.toString(), "").get("losses").path("value").decimalValue()).isEqualByComparingTo(spoilt);
         // The same supplier is not added twice, and the item is no longer on the list.
         ok(h.post("owner", "/stock/restock", form.apply(m("productId", drug, "quantity", 5, "unitCost", 110, "batchNo", "N2", "expiryDate", later), 2)));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM suppliers WHERE tenant_id = :t AND name = 'Good Pharma'", Map.of("t", h.id), Long.class)).isEqualTo(1);
         assertThat(ok(h.get("admin", "/stock/restock")).toString()).doesNotContain("UTEROGESTAN").contains("TAB ZINC");
         assertStatus(other.post("admin", "/stock/restock", m("warehouseId", other.store, "supplierName", "X", "removeExpired", false, "lines", List.of(m("productId", drug, "quantity", 1, "unitCost", 1, "batchNo", "Z", "expiryDate", later)))), 404);
+    }
+
+    private Map<String, JsonNode> figures(Hospital h, String from, String to, String more) throws Exception {
+        Map<String, JsonNode> out = new LinkedHashMap<>();
+        for (JsonNode c : ok(h.get("owner", "/management/overview?from=" + from + "&to=" + to + more)).path("cards")) out.put(c.path("key").asText(), c);
+        return out;
+    }
+
+    /** What came from the old system counts on its own days, in every card, and is told apart from money that was really received. */
+    @Test
+    void the_owners_figures_count_the_old_systems_history_on_its_own_days() throws Exception {
+        Hospital h = clinic();
+        long i = ok(h.post("admin", "/imports", m("source", "Old EMR", "patients", 1, "records", 7))).path("id").asLong();
+        List<Object> records = new ArrayList<>();
+        records.add(m("ref", "v1", "patientRef", "7", "kind", "VISIT", "happenedAt", "2026-05-03T10:00:00", "title", "Visit"));
+        records.add(m("ref", "v2", "patientRef", "7", "kind", "VISIT", "happenedAt", "2026-05-31T23:30:00", "title", "Visit"));
+        records.add(m("ref", "v3", "patientRef", "7", "kind", "VISIT", "happenedAt", "2026-06-01T00:10:00", "title", "Visit"));
+        records.add(m("ref", "a1", "patientRef", "7", "kind", "APPOINTMENT", "happenedAt", "2026-05-04T10:00:00", "title", "Review", "state", "Confirmed"));
+        records.add(m("ref", "l1", "patientRef", "7", "kind", "LAB", "happenedAt", "2026-05-05T10:00:00", "title", "Full blood count", "state", "Completed"));
+        records.add(m("ref", "l2", "patientRef", "7", "kind", "LAB", "happenedAt", "2026-05-06T10:00:00", "title", "Malaria", "state", "Pending"));
+        records.add(m("ref", "b1", "patientRef", "7", "kind", "BILL", "happenedAt", "2026-05-03T10:00:00", "title", "Invoice INV-1", "details", "Scan: 1 x 9,000.00 = 9,000.00", "amount", 9000, "balance", 4000));
+        ok(h.post("admin", "/imports/" + i + "/parts", m("patients", List.of(person("7", "OLD-7", "Bisi Ade")), "records", records)));
+        ok(h.post("admin", "/imports/bills", m("source", "Old EMR")));
+
+        Map<String, JsonNode> may = figures(h, "2026-05-01", "2026-05-31", ""), june = figures(h, "2026-06-01", "2026-06-30", ""), april = figures(h, "2026-04-01", "2026-04-30", "");
+        Map<String, Integer> expected = Map.of("visits", 2, "appointments", 1, "tests", 1, "billed", 9000, "received", 0, "income", 9000, "costs", 0, "surplus", 9000, "newPatients", 0);
+        expected.forEach((k, v) -> assertThat(may.get(k).path("value").decimalValue()).as(k).isEqualByComparingTo(BigDecimal.valueOf(v)));
+        for (String k : List.of("visits", "appointments", "tests", "billed")) assertThat(may.get(k).path("imported").decimalValue()).as(k).isEqualByComparingTo(may.get(k).path("value").decimalValue());
+        assertThat(may.get("billed").path("unpaid").decimalValue()).isEqualByComparingTo("4000");
+        assertThat(june.get("visits").path("value").asInt()).isEqualTo(1);
+        assertThat(june.get("billed").path("value").decimalValue()).isEqualByComparingTo("0");
+        assertThat(june.get("surplus").path("value").decimalValue()).isEqualByComparingTo("0");
+        assertThat(april.get("newPatients").path("value").asInt()).isEqualTo(1);
+        assertThat(april.get("visits").path("value").asInt()).isZero();
+        // The clinical figures page says the same.
+        JsonNode care = ok(h.get("owner", "/clinical/analytics?from=2026-05-01&to=2026-05-31&step=month")), spring = ok(h.get("owner", "/clinical/analytics?from=2026-04-01&to=2026-04-30&step=month"));
+        assertThat(care.path("brought").path("visits").asInt()).isEqualTo(2);
+        assertThat(care.path("brought").path("tests").asInt()).isEqualTo(1);
+        assertThat(care.path("patients").path("newPatients").asInt()).isZero();
+        assertThat(care.path("patients").path("returningPatients").asInt()).isEqualTo(1);
+        assertThat(List.of(care.path("trend").size(), care.path("trend").get(0).path("visits").asInt(), care.path("trend").get(0).path("tests").asInt())).containsExactly(1, 2, 1);
+        assertThat(spring.path("patients").path("newPatients").asInt()).isEqualTo(1);
+        // The chart behind a card holds the same numbers, and every other hospital sees none of it.
+        BigDecimal drawn = BigDecimal.ZERO;
+        for (JsonNode x : ok(h.get("owner", "/management/measures/visits?from=2026-05-01&to=2026-05-31")).path("series")) drawn = drawn.add(x.path("value").decimalValue());
+        assertThat(drawn).isEqualByComparingTo("2");
+        assertThat(figures(hospital(), "2026-05-01", "2026-05-31", "").get("visits").path("value").asInt()).isZero();
+    }
+
+    @Test
+    void beds_and_what_to_restock_follow_the_branch_chosen() throws Exception {
+        Hospital h = clinic();
+        h.item("Sterile gauze", "MEDICAL_CONSUMABLES", false, 100);
+        long home = jdbc.queryForObject("SELECT branch_id FROM warehouses WHERE id = :w", Map.of("w", h.store), Long.class);
+        Res made = post("/api/branches", h.t("owner"), m("code", "LEKKI", "name", "Lekki Clinic", "status", "ACTIVE"));
+        long lekki = ok(made).path("id").asLong();
+        long there = jdbc.queryForObject("SELECT id FROM warehouses WHERE tenant_id = :t AND branch_id = :b ORDER BY id LIMIT 1", Map.of("t", h.id, "b", lekki), Long.class);
+        ok(h.post("owner", "/clinical/wards", m("name", "Ward A", "kind", "WARD", "beds", List.of("Bed 10", "Bed 2", "Bed 1"))));
+        ok(h.post("owner", "/clinical/wards", m("name", "Ward L", "kind", "WARD", "warehouseId", there, "beds", List.of("L1"))));
+        ok(h.post("owner", "/clinical/wards", m("name", "Theatre", "kind", "THEATRE", "beds", List.of("T1"))));
+        for (Object[] x : new Object[][] {{"", 4}, {"?branchId=" + home, 3}, {"?branchId=" + lekki, 1}}) {
+            JsonNode now = ok(h.get("owner", "/management/overview" + x[0])).path("now");
+            assertThat(now.path("beds").asInt()).as("beds " + x[0]).isEqualTo((int) x[1]);
+            assertThat(now.path("bedsTaken").asInt()).isZero();
+        }
+        assertThat(ok(h.get("owner", "/management/overview")).path("now").path("toRestock").asInt()).isEqualTo(ok(h.get("owner", "/stock/restock")).size());
+        for (JsonNode w : ok(h.get("owner", "/clinical/wards"))) if (w.path("name").asText().equals("Ward A")) assertThat(w.path("beds").get(2).path("label").asText()).isEqualTo("Bed 10");
+        assertThat(ok(h.get("owner", "/dashboard")).path("setup").path("beds").asInt()).isEqualTo(5);
     }
 }

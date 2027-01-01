@@ -8,6 +8,7 @@ import { Logo } from "../../brand/Logo";
 import { ToastProvider } from "../../components/kit";
 import { Alert, Spinner } from "../../components/ui";
 import { hospitalPath } from "../hospital/paths";
+import { usePrivateImage, useTab } from "../../lib/branding";
 import { homeFor, useUserSession } from "../../lib/session";
 import { InstallButton } from "../../pwa/InstallButton";
 import { installAudioUnlock } from "../../lib/alarm";
@@ -90,6 +91,8 @@ export function AppLayout() {
   const location = useLocation();
   const userId = me?.user.id;
   const product = me?.product;
+  const iconId = product === "HOSPITAL" ? null : me?.branding?.faviconFileId;
+  useTab(me?.organisation?.name ?? "InventryPro", usePrivateImage(iconId ? `/api/branding/favicon?v=${iconId}` : null));
   useEffect(() => {
     if (userId == null) return;
     rememberProduct(product);

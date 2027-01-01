@@ -15,17 +15,18 @@ import { Bars, Columns } from "../clinical/charts";
 
 type Unit = "COUNT" | "MONEY" | "MINUTES" | "HOURS" | "DAYS";
 interface Point { at: string; value: number }
-interface Measure { key: string; group: string; label: string; about: string; unit: Unit; good: "UP" | "DOWN" | null; value: number | null; before: number | null; change: number | null; ignores: string[]; series: Point[] }
-interface Now { waiting: number; onWard: number; beds: number; bedsTaken: number; owed: number; owedImported: number; owedByHmos: number; claimsOverdue: number; lowStock: number; expired: number; approvals: number; tasksLate: number; serviceDue: number; testsWaiting: number }
+interface Measure { key: string; group: string; label: string; about: string; unit: Unit; good: "UP" | "DOWN" | null; value: number | null; before: number | null; change: number | null; imported?: number | null; unpaid?: number | null; ignores: string[]; series: Point[] }
+interface Now { waiting: number; onWard: number; beds: number; bedsTaken: number; owed: number; owedImported: number; owedByHmos: number; claimsOverdue: number; toRestock: number; expired: number; approvals: number; tasksLate: number; serviceDue: number; testsWaiting: number }
 interface Overview { from: string; to: string; beforeFrom: string; beforeTo: string; step: "day" | "week" | "month"; cards: Measure[]; now: Now }
-interface Line { at: string; ref: number; number: string | null; patient: string | null; patientNo: string | null; doctor: string | null; department: string | null; detail: string | null; amount?: number | null }
+interface Line { at: string; ref: number; number: string | null; patient: string | null; patientNo: string | null; patientId?: number | null; importedFrom?: string | null; doctor: string | null; department: string | null; detail: string | null; amount?: number | null }
 interface Detail extends Measure { from: string; to: string; beforeFrom: string; beforeTo: string; step: Overview["step"]; seriesBefore: Point[]; splits: { name: string; rows: { name: string | null; value: number; records: number }[] }[]; total: number; rows: Line[] }
 interface Options { branches: { id: number; name: string }[]; departments: { id: number; name: string }[]; doctors: { id: number; name?: string; fullName?: string }[]; cases: string[] }
 
 const GROUPS: [string, string][] = [["PATIENTS", "Patients"], ["MONEY", "Money"], ["CARE", "Care"], ["STOCK", "Stock"], ["STAFF", "Staff"]];
-const SPANS = [["today", "Today"], ["week", "Week"], ["last30", "30 days"], ["month", "Month"], ["quarter", "Quarter"], ["year", "Year"], ["custom", "Dates"]] as const;
+const SPANS = [["today", "Today"], ["week", "Week"], ["last30", "30 days"], ["month", "This month"], ["lastMonth", "Last month"], ["quarter", "This quarter"], ["year", "This year"], ["lastYear", "Last year"], ["custom", "Dates"]] as const;
 type Span = (typeof SPANS)[number][0];
 
+const AVERAGES = ["wait", "stay", "turnaround"];
 const num = (v: number) => new Intl.NumberFormat("en-NG", { maximumFractionDigits: 1 }).format(v);
 const show = (u: Unit, v: number | null) => (v === null ? "—" : u === "MONEY" ? money(v) : u === "MINUTES" ? (v >= 90 ? `${Math.floor(v / 60)} h ${Math.round(v % 60)} min` : `${num(v)} min`) : u === "HOURS" ? `${num(v)} h` : u === "DAYS" ? `${num(v)} day${v === 1 ? "" : "s"}` : num(v));
 const neat = (v: string | null) => (!v ? "Not recorded" : /^[A-Z][A-Z0-9_]+$/.test(v) && v.length > 3 ? word(v) : v);
@@ -36,6 +37,8 @@ function period(span: Exclude<Span, "custom">, today: string): [string, string] 
   if (span === "today") return [today, today];
   if (span === "week") return [addDays(today, -((new Date(`${today}T12:00:00`).getDay() + 6) % 7)), today];
   if (span === "last30") return [addDays(today, -29), today];
+  if (span === "lastMonth") return last("month", today);
+  if (span === "lastYear") return last("year", today);
   if (span === "month") return [`${today.slice(0, 7)}-01`, today];
   if (span === "quarter") return [`${today.slice(0, 4)}-${String(Math.floor((m - 1) / 3) * 3 + 1).padStart(2, "0")}-01`, today];
   return [`${today.slice(0, 4)}-01-01`, today];
@@ -65,10 +68,12 @@ function Change({ m }: { m: Measure }) {
   return <span className={clsx("inline-flex items-center gap-1 font-semibold", good === null ? "text-slate" : good ? "text-emerald-600" : "text-danger")}><Icon className="size-3.5" aria-hidden />{flat ? "No change" : Math.abs(c) >= 1000 ? `Over ${num(Math.floor(Math.abs(c) / 100))} times ${c > 0 ? "more" : "less"}` : `${num(Math.abs(c))}% ${c > 0 ? "more" : "less"}`}</span>;
 }
 
-function Spark({ rows }: { rows: { value: number }[] }) {
-  if (rows.length < 2) return <span className="block h-8" />;
+/** For an average, a day with no records has no value, so the line passes over it and is not drawn at nought. */
+function Spark({ rows, known }: { rows: { at: string; value: number }[]; known?: Set<string> }) {
+  const at = rows.map((r, i) => [i, r] as const).filter(([, r]) => !known || known.has(r.at));
+  if (rows.length < 2 || at.length < 2) return <span className="block h-8" />;
   const v = rows.map((r) => r.value), lo = Math.min(0, ...v), hi = Math.max(...v, lo + 1);
-  return <svg viewBox="0 0 120 32" className="block h-8 w-full" preserveAspectRatio="none" aria-hidden><polyline fill="none" stroke="var(--color-emerald)" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" points={v.map((y, i) => `${(i * 120) / (v.length - 1)},${30 - ((y - lo) * 28) / (hi - lo)}`).join(" ")} /></svg>;
+  return <svg viewBox="0 0 120 32" className="block h-8 w-full" preserveAspectRatio="none" aria-hidden><polyline fill="none" stroke="var(--color-emerald)" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" points={at.map(([i, r]) => `${(i * 120) / (v.length - 1)},${30 - ((r.value - lo) * 28) / (hi - lo)}`).join(" ")} /></svg>;
 }
 
 export function Performance() {
@@ -116,7 +121,8 @@ export function Performance() {
                       <span className="block text-sm font-medium text-slate">{c.label}</span>
                       <span className={clsx("num mt-1 block font-display font-extrabold text-navy [overflow-wrap:anywhere]", c.unit === "MONEY" ? "text-lg sm:text-xl" : "text-2xl")}>{show(c.unit, c.value === null ? null : Number(c.value))}</span>
                       <span className="mt-0.5 block text-xs"><Change m={c} /></span>
-                      <span className="mt-2 block"><Spark rows={fill(c.series, d.from, d.to, d.step)} /></span>
+                      <span className="mt-2 block"><Spark rows={fill(c.series, d.from, d.to, d.step)} known={AVERAGES.includes(c.key) ? new Set(c.series.map((p) => p.at)) : undefined} /></span>
+                      {notes(c, d.cards).map((x) => <span key={x} className="mt-1 block text-xs text-slate">{x}</span>)}
                       {c.ignores.length > 0 && <span className="mt-1 block text-xs text-slate">Not filtered by {c.ignores.join(", ")}</span>}
                     </button>
                   ))}
@@ -136,14 +142,24 @@ function NowStrip({ n }: { n: Now }) {
   return (
     <>
       <Tiles>
-        <Tile label="Waiting to be seen" value={n.waiting} to="/hospital/clinical/queue" /><Tile label="Beds taken" value={`${n.bedsTaken} of ${n.beds}`} note={`${share}% full, ${n.onWard} on the wards`} to="/hospital/clinical/ward" /><Tile label="Tests not finished" value={n.testsWaiting} to="/hospital/lab" />
+        <Tile label="Waiting to be seen" value={n.waiting} to="/hospital/clinical/queue" />{Number(n.beds) ? <Tile label="Beds taken" value={`${n.bedsTaken} of ${n.beds}`} note={`${share}% full, ${n.onWard} on the wards`} to="/hospital/clinical/ward" /> : <Tile label="Beds" value="Not set up" note="Add your wards and beds" to="/hospital/settings?tab=wards" />}<Tile label="Tests not finished" value={n.testsWaiting} to="/hospital/lab" />
         <Tile label="Patients owe" value={money(n.owed)} note={Number(n.owedImported) > 0 ? `${money(n.owedImported)} imported from the old system` : undefined} to="/hospital/bills?status=OWING" /><Tile label="HMOs and companies owe" value={money(n.owedByHmos)} note={Number(n.claimsOverdue) > 0 ? `${n.claimsOverdue} ${Number(n.claimsOverdue) === 1 ? "claim" : "claims"} late` : undefined} warn={Number(n.claimsOverdue) > 0} to={Number(n.claimsOverdue) > 0 ? "/hospital/hmo?tab=claims" : "/hospital/bills?status=OWING"} />
       </Tiles>
       <Tiles>
-        <Tile label="Items to re-order" value={n.lowStock} warn={Number(n.lowStock) > 0} to="/hospital/inventory" /><Tile label="Expired batches in stock" value={n.expired} warn={Number(n.expired) > 0} to="/hospital/inventory?tab=expiry" /><Tile label="Waiting for approval" value={n.approvals} to="/hospital/approvals" /><Tile label="Tasks past their date" value={n.tasksLate} warn={Number(n.tasksLate) > 0} to="/hospital/tasks?view=ALL" /><Tile label="Equipment due for service" value={n.serviceDue} warn={Number(n.serviceDue) > 0} to="/hospital/assets?due=1" />
+        <Tile label="Items to restock" value={n.toRestock} note="Out, running low or expired" warn={Number(n.toRestock) > 0} to="/hospital/inventory?tab=restock" /><Tile label="Expired batches in stock" value={n.expired} warn={Number(n.expired) > 0} to="/hospital/inventory?tab=expiry" /><Tile label="Waiting for approval" value={n.approvals} to="/hospital/approvals" /><Tile label="Tasks past their date" value={n.tasksLate} warn={Number(n.tasksLate) > 0} to="/hospital/tasks?view=ALL" /><Tile label="Equipment due for service" value={n.serviceDue} warn={Number(n.serviceDue) > 0} to="/hospital/assets?due=1" />
       </Tiles>
     </>
   );
+}
+
+/** What a figure would otherwise be mistaken for. */
+function notes(m: Measure, cards: Measure[]) {
+  const of = (k: string) => Number(cards.find((c) => c.key === k)?.value ?? 0);
+  const out: string[] = [];
+  if (Number(m.imported ?? 0) > 0) out.push(Number(m.imported) === Number(m.value) ? "All from the old system" : `${show(m.unit, Number(m.imported))} from the old system`);
+  if (Number(m.unpaid ?? 0) > 0) out.push(Number(m.unpaid) === Number(m.value) ? "None of it paid yet" : `${money(Number(m.unpaid))} not paid yet`);
+  if (m.key === "surplus" && Number(m.value) !== 0 && of("costs") === 0) out.push("No costs entered for this period, so this is the same as income, not profit");
+  return out;
 }
 
 const LINKS: Record<string, (r: Line) => string> = { visits: (r) => `/hospital/clinical/visit/${r.ref}`, wait: (r) => `/hospital/clinical/visit/${r.ref}`, newPatients: (r) => `/hospital/patients/${r.ref}`, billed: (r) => `/hospital/bills?view=${r.ref}`, received: (r) => `/hospital/bills?view=${r.ref}`, discounts: (r) => `/hospital/bills?view=${r.ref}`, dispensed: (r) => `/hospital/dispensing?view=${r.ref}` };
@@ -163,12 +179,13 @@ function Behind({ measure, filter, onClose }: { measure: string; filter: Record<
         {chart.length > 1 && <Columns name={m.step === "month" ? "By month" : m.step === "week" ? "By week" : "By day"} rows={chart} show={(v) => show(m.unit, v)} />}
         {s && <Card title="What makes it up" actions={m.splits.length > 1 && <div className="flex flex-wrap gap-1" role="group" aria-label="Split by">{m.splits.map((x) => <button key={x.name} aria-pressed={x === s} className={clsx("rounded-lg px-2.5 py-1 text-sm", x === s ? "bg-navy font-semibold text-white" : "font-medium text-slate hover:bg-cloud")} onClick={() => { setSplit(x.name); setNarrow(null); setPage(0); }}>{x.name}</button>)}</div>}>
           <Bars rows={top.map((r) => ({ name: neat(r.name), value: Number(r.value) }))} show={(v) => show(m.unit, v)} />
+          {(s?.rows.length ?? 0) > top.length && <p className="mt-2 text-xs text-slate">The largest {top.length} are shown.</p>}
           {top.length > 1 && <div className="mt-4 flex flex-wrap gap-1.5">{top.map((r) => <button key={String(r.name)} aria-pressed={narrow?.only === r.name} className={clsx("rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset", narrow?.only === r.name ? "bg-emerald text-white ring-emerald" : "text-navy ring-line hover:bg-cloud")} onClick={() => { setPage(0); setNarrow(narrow?.only === r.name || r.name === null ? null : { by: s.name, only: r.name }); }}>{neat(r.name)} ({num(Number(r.records))})</button>)}</div>}
         </Card>}
         <div>
           <h3 className="mb-2 text-sm font-bold">{narrow ? `${neat(narrow.only)}: ` : ""}{num(m.total)} record{m.total === 1 ? "" : "s"}</h3>
           <List rows={m.rows} keyOf={(r, i) => `${r.ref}-${i}`} empty="Nothing in this period" cols={[
-            { head: "Record", main: true, cell: (r) => <>{link ? <Link className="text-emerald-600 hover:underline" to={link(r)}>{r.patient ?? r.number}</Link> : r.patient ?? r.doctor ?? r.number}<span className="num block text-xs font-normal text-slate">{[r.number, r.patient && r.patientNo].filter((x, i, all) => x && all.indexOf(x) === i).join(" · ")}</span></> },
+            { head: "Record", main: true, cell: (r) => <>{link || r.importedFrom ? <Link className="text-emerald-600 hover:underline" to={r.importedFrom ? `/hospital/clinical/patients/${r.patientId}` : link(r)}>{r.patient ?? r.number}</Link> : r.patient ?? r.doctor ?? r.number}<span className="num block text-xs font-normal text-slate">{[r.number, r.patient && r.patientNo].filter((x, i, all) => x && all.indexOf(x) === i).join(" · ")}</span></> },
             { head: "When", cell: (r) => (r.at?.length > 10 ? dateTime(r.at) : date(r.at)) }, { head: "Details", cell: (r) => neat(r.detail) }, { head: "Doctor or person", cell: (r) => r.doctor ?? "—", hidden: m.rows.every((r) => !r.doctor) }, { head: "Department", cell: (r) => r.department ?? "—", hidden: m.rows.every((r) => !r.department) }, { head: "Amount", right: true, cell: (r) => (r.amount == null ? "—" : money(r.amount)), hidden: m.rows.every((r) => r.amount == null) },
           ]} />
           <Pager page={page} size={25} total={m.total} onChange={setPage} />

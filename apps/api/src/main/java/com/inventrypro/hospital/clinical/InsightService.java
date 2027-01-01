@@ -6,6 +6,7 @@ import com.inventrypro.audit.AuditService;
 import com.inventrypro.common.ApiException;
 import com.inventrypro.common.Clock;
 import com.inventrypro.common.Row;
+import com.inventrypro.hospital.management.ManagementService;
 import com.inventrypro.hospital.Staff;
 import com.inventrypro.security.Principals;
 import com.inventrypro.tenancy.TenantDb;
@@ -118,11 +119,15 @@ public class InsightService {
         if (!STEPS.contains(g)) throw ApiException.badRequest("STEP", "Group by day, week, month or quarter.");
         Map<String, Object> p = map("a", clinic.at(a, LocalTime.MIN), "b", clinic.at(b.plusDays(1), LocalTime.MIN), "da", a, "db", b, "zone", staff.zone().getId(), "now", Clock.now());
         Map<String, Object> out = map("from", a, "to", b, "step", g);
+        String visit = ManagementService.old("VISIT"), test = ManagementService.old("LAB") + " AND r.state ~* '(complete|released|verified|final)'";
         out.put("patients", db.require("Patients", """
-                SELECT (SELECT COUNT(*) FROM patients WHERE tenant_id = :tenantId AND status <> 'DUPLICATE') AS registered, (SELECT COUNT(*) FROM patients WHERE tenant_id = :tenantId AND status <> 'DUPLICATE' AND created_at >= :a AND created_at < :b) AS new_patients,
-                       (SELECT COUNT(DISTINCT e.patient_id) FROM encounters e WHERE e.tenant_id = :tenantId AND e.status <> 'CANCELLED' AND e.arrived_at >= :a AND e.arrived_at < :b AND EXISTS (SELECT 1 FROM encounters o WHERE o.tenant_id = e.tenant_id AND o.patient_id = e.patient_id AND o.status <> 'CANCELLED' AND o.arrived_at < e.arrived_at)) AS returning_patients,
+                SELECT (SELECT COUNT(*) FROM patients WHERE tenant_id = :tenantId AND status <> 'DUPLICATE') AS registered, (SELECT COUNT(*) FROM patients WHERE tenant_id = :tenantId AND status <> 'DUPLICATE' AND registered_on BETWEEN :da AND :db) AS new_patients,
+                       (SELECT COUNT(DISTINCT z.patient_id) FROM (SELECT y.patient_id, y.at, MIN(y.at) OVER (PARTITION BY y.patient_id) AS first_at FROM (SELECT patient_id, (arrived_at AT TIME ZONE 'UTC') AT TIME ZONE :zone AS at FROM encounters WHERE tenant_id = :tenantId AND status <> 'CANCELLED' AND arrived_at IS NOT NULL UNION ALL SELECT r.patient_id, r.happened_at#VISIT#) y) z
+                          WHERE z.at > z.first_at AND CAST(z.at AS date) BETWEEN :da AND :db) AS returning_patients,
                        (SELECT COUNT(*) FROM admissions WHERE tenant_id = :tenantId AND status = 'ADMITTED') AS inpatients, (SELECT COUNT(*) FROM admissions WHERE tenant_id = :tenantId AND admitted_at >= :a AND admitted_at < :b) AS admitted, (SELECT COUNT(*) FROM admissions WHERE tenant_id = :tenantId AND discharged_at >= :a AND discharged_at < :b) AS discharged,
-                       (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (discharged_at - admitted_at)) / 86400), 1) FROM admissions WHERE tenant_id = :tenantId AND discharged_at >= :a AND discharged_at < :b) AS average_stay, (SELECT COUNT(*) FROM procedures WHERE tenant_id = :tenantId AND started_at >= :a AND started_at < :b) AS operations""", p));
+                       (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (discharged_at - admitted_at)) / 86400), 1) FROM admissions WHERE tenant_id = :tenantId AND discharged_at >= :a AND discharged_at < :b) AS average_stay, (SELECT COUNT(*) FROM procedures WHERE tenant_id = :tenantId AND started_at >= :a AND started_at < :b) AS operations""".replace("#VISIT#", visit), p));
+        // What the old system held, on the days it happened.
+        out.put("brought", db.require("History", "SELECT (SELECT COUNT(*)" + visit + " AND CAST(r.happened_at AS date) BETWEEN :da AND :db) AS visits, (SELECT COUNT(*)" + test + " AND CAST(r.happened_at AS date) BETWEEN :da AND :db) AS tests", p));
         out.put("visits", db.require("Visits", """
                 SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'COMPLETED') AS completed, COUNT(*) FILTER (WHERE status <> 'COMPLETED') AS pending, COUNT(*) FILTER (WHERE arrival = 'EMERGENCY') AS emergency, COUNT(*) FILTER (WHERE arrival = 'REFERRED') AS referred, COUNT(*) FILTER (WHERE arrival = 'APPOINTMENT') AS booked, COUNT(*) FILTER (WHERE arrival = 'WALK_IN') AS walk_in,
                        COUNT(*) FILTER (WHERE disposition = 'ADMIT') AS admitted, COUNT(*) FILTER (WHERE follow_up_on IS NOT NULL) AS follow_ups, ROUND(AVG(EXTRACT(EPOCH FROM (started_at - arrived_at)) / 60) FILTER (WHERE started_at IS NOT NULL)) AS wait_minutes, ROUND(AVG(EXTRACT(EPOCH FROM (completed_at - arrived_at)) / 60) FILTER (WHERE completed_at IS NOT NULL)) AS visit_minutes
@@ -130,11 +135,13 @@ public class InsightService {
         out.put("trend", db.list("""
                 SELECT z.day, SUM(z.visits) AS visits, SUM(z.new_patients) AS new_patients, SUM(z.admissions) AS admissions, SUM(z.prescriptions) AS prescriptions, SUM(z.tests) AS tests FROM (
                   SELECT bucket(arrived_at) AS day, 1 AS visits, 0 AS new_patients, 0 AS admissions, 0 AS prescriptions, 0 AS tests FROM encounters WHERE tenant_id = :tenantId AND status <> 'CANCELLED' AND arrived_at >= :a AND arrived_at < :b
-                  UNION ALL SELECT bucket(created_at), 0, 1, 0, 0, 0 FROM patients WHERE tenant_id = :tenantId AND status <> 'DUPLICATE' AND created_at >= :a AND created_at < :b
+                  UNION ALL SELECT CAST(date_trunc('#STEP#', CAST(registered_on AS timestamp)) AS date), 0, 1, 0, 0, 0 FROM patients WHERE tenant_id = :tenantId AND status <> 'DUPLICATE' AND registered_on BETWEEN :da AND :db
+                  UNION ALL SELECT CAST(date_trunc('#STEP#', r.happened_at) AS date), 1, 0, 0, 0, 0#VISIT# AND CAST(r.happened_at AS date) BETWEEN :da AND :db
+                  UNION ALL SELECT CAST(date_trunc('#STEP#', r.happened_at) AS date), 0, 0, 0, 0, 1#TEST# AND CAST(r.happened_at AS date) BETWEEN :da AND :db
                   UNION ALL SELECT bucket(admitted_at), 0, 0, 1, 0, 0 FROM admissions WHERE tenant_id = :tenantId AND admitted_at >= :a AND admitted_at < :b
                   UNION ALL SELECT bucket(ordered_at), 0, 0, 0, 1, 0 FROM clinical_orders WHERE tenant_id = :tenantId AND kind = 'MEDICATION' AND ordered_at >= :a AND ordered_at < :b
                   UNION ALL SELECT bucket(released_at), 0, 0, 0, 0, 1 FROM lab_items WHERE tenant_id = :tenantId AND released_at >= :a AND released_at < :b) z GROUP BY z.day ORDER BY z.day"""
-                .replaceAll("bucket\\((\\w+)\\)", "CAST(date_trunc('" + g + "', ($1 AT TIME ZONE 'UTC') AT TIME ZONE :zone) AS date)"), p));
+                .replaceAll("bucket\\((\\w+)\\)", "CAST(date_trunc('" + g + "', ($1 AT TIME ZONE 'UTC') AT TIME ZONE :zone) AS date)").replace("#STEP#", g).replace("#VISIT#", visit).replace("#TEST#", test), p));
         out.put("doctors", db.list("""
                 SELECT e.full_name AS name, COUNT(*) AS visits, COUNT(*) FILTER (WHERE v.status = 'COMPLETED') AS completed, ROUND(AVG(EXTRACT(EPOCH FROM (v.completed_at - v.started_at)) / 60) FILTER (WHERE v.completed_at IS NOT NULL)) AS minutes
                   FROM encounters v JOIN employees e ON e.tenant_id = v.tenant_id AND e.id = v.clinician_id WHERE v.tenant_id = :tenantId AND v.status <> 'CANCELLED' AND v.arrived_at >= :a AND v.arrived_at < :b GROUP BY e.full_name ORDER BY visits DESC LIMIT 30""", p));

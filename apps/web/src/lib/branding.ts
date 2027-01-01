@@ -73,11 +73,13 @@ export function useTab(title: string, icon: string | null) {
   }, [title]);
   useEffect(() => {
     if (!icon) return;
-    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (!link) return;
-    const { href, type } = link;
-    link.type = "";
+    // Every icon the page came with steps aside: a browser picks whichever of them it likes best, not the first.
+    const ours = [...document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')];
+    const link = document.createElement("link");
+    link.rel = "icon";
     link.href = icon;
-    return () => { link.type = type; link.href = href; };
+    ours.forEach((l) => l.remove());
+    document.head.append(link);
+    return () => { link.remove(); document.head.append(...ours); };
   }, [icon]);
 }
