@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import clsx from "clsx";
 import { ChevronDown, Download, Paperclip, Plus, Trash2, Upload, X } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { Pager, Table, Th, useToast } from "../../components/kit";
+import { Pager, type Shelf, ShelfExpiry, Table, Th, useToast } from "../../components/kit";
 import { Alert, Badge, Button, Dialog, Empty, Field, Spinner, statusTone } from "../../components/ui";
 import { ApiError, api, apiFile, errorMessage, get, upload } from "../../lib/api";
 import { date, newKey, titleCase } from "../../lib/format";
@@ -68,6 +68,12 @@ const LABELS: Record<string, [string, "green" | "gold" | "red" | "navy" | "slate
   REJECTED: ["Refused", "red"], APPROVED: ["Approved", "green"], SUBMITTED: ["In approval", "gold"], ORDERED: ["Ordered", "navy"], PAID: ["Paid", "green"], CANCELLED: ["Cancelled", "slate"], DRAFT: ["Draft", "slate"], LEFT: ["Left", "slate"],
   SUSPENDED: ["Suspended", "red"], INVITED: ["Invited", "gold"], RETIRED: ["Retired", "slate"], WAITING: ["To come", "slate"], SKIPPED: ["Skipped", "slate"], PATIENT: ["Patient", "green"], DEPARTMENT: ["Department", "navy"], RETURN: ["Return", "gold"],
   PATIENT_RETURN: ["Return", "gold"], DEPARTMENT_RETURN: ["Return", "gold"], PETTY_CASH: ["Petty cash", "slate"],
+  CONFIRMED: ["Booked", "navy"], ARRIVED: ["Arrived", "green"], IN_PROGRESS: ["In progress", "gold"], COMPLETED: ["Done", "green"], NO_SHOW: ["Did not come", "red"], NEEDS_NEW_TIME: ["Needs a new time", "red"], RESCHEDULED: ["Moved", "slate"], DUPLICATE: ["Duplicate", "slate"], DECEASED: ["Deceased", "slate"],
+  ACCEPTED: ["Accepted", "navy"], PARTIAL: ["Partly given", "gold"], DISPENSED: ["Dispensed", "green"], CLARIFICATION: ["Asked the doctor", "gold"], UNAVAILABLE: ["Not available", "red"], CLOSED_SHORT: ["Closed short", "slate"], STOPPED: ["Stopped", "slate"],
+  AWAITING_COLLECTION: ["To collect", "gold"], COLLECTED: ["Collected", "navy"], RECEIVED: ["Received", "navy"], PROCESSING: ["Being tested", "gold"], AWAITING_VERIFICATION: ["To verify", "gold"], RELEASED: ["Released", "green"], REJECTED_SPECIMEN: ["Take again", "red"], RESULT_AVAILABLE: ["Result ready", "green"],
+  GIVEN: ["Given", "green"], WITHHELD: ["Withheld", "gold"], REFUSED: ["Patient refused", "gold"], MISSED: ["Missed", "red"], NOT_AVAILABLE: ["Not available", "red"], DUE_NOW: ["Due now", "gold"], OVERDUE: ["Late", "red"], MISSED_UNRECORDED: ["Not recorded", "red"], LATER: ["Later", "slate"],
+  AWAITING_INSPECTION: ["To inspect", "gold"], RESTOCKED: ["Back in stock", "green"], DESTROYED: ["Destroyed", "slate"], RECORDED: ["Recorded", "slate"], ACKNOWLEDGED: ["Accepted", "green"], IN_THEATRE: ["In theatre", "gold"], RECOVERY: ["In recovery", "navy"],
+  EXPLANATION_REQUESTED: ["Explanation asked", "gold"], UNDER_INVESTIGATION: ["Being investigated", "gold"], ESCALATED: ["Escalated", "red"], RESOLVED: ["Settled", "green"], REQUESTED: ["To answer", "gold"], AWAITING_REVIEW: ["To review", "gold"], PARTIALLY_ACCEPTED: ["Partly accepted", "gold"],
 };
 
 export function Status({ value }: { value: unknown }) {
@@ -290,7 +296,7 @@ export async function saveFile(path: string, fallback: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "EMPLOYEE" | "SUPPLIER" | "REQUISITION" | "LEAVE" | "EXPENSE_REQUEST"; id: number; canAdd: boolean; title?: string }) {
+export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "EMPLOYEE" | "SUPPLIER" | "REQUISITION" | "LEAVE" | "EXPENSE_REQUEST" | "PATIENT" | "ORDER" | "DAY_REPORT" | "EXPLANATION"; id: number; canAdd: boolean; title?: string }) {
   const q = useH<{ id: number; title: string; expiresOn: string | null; createdAt: string; uploadedByName?: string }[]>(`/attachments/${type}/${id}`);
   const qc = useQueryClient();
   const toast = useToast();
@@ -332,19 +338,27 @@ export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "
 
 // ------------------------------------------------------------------ lines of stock items
 
-export interface Stock {
+export interface Stock extends Shelf {
   id: number; sku: string; barcode: string | null; name: string; description: string | null; brand: string | null; categoryId: number | null; categoryName: string | null; supplyType: string | null; unitId: number; unitCode: string; allowsFraction: boolean;
-  unitCost?: number; reorderLevel: number | null; reorderQuantity: number | null; preferredSupplierId: number | null; trackBatch: boolean; quantity: number; value?: number;
+  unitCost?: number; reorderLevel: number | null; reorderQuantity: number | null; preferredSupplierId: number | null; trackBatch: boolean; quantity: number; value?: number; sellingPrice?: number | null;
 }
 
 export interface StockOptions {
   categories: { id: number; name: string; supplyType: string | null; active: boolean }[];
   units: { id: number; code: string; name: string; allowsFraction: boolean }[];
-  stores: { id: number; name: string; branchId: number; branchName: string; status: string; defaultStore: boolean }[];
+  stores: { id: number; name: string; branchId: number; branchName: string; status: string; defaultStore: boolean; departmentId: number | null; departmentName: string | null }[];
 }
 export const useStockOptions = () => useH<StockOptions>("/stock/options");
 
-export function ItemPicker({ onPick, store, exclude, inStockOnly }: { onPick: (s: Stock) => void; store?: string; exclude: number[]; inStockOnly?: boolean }) {
+/** Finds the one item a scanned label belongs to, in a store. */
+export async function scannedItem(code: string, store?: string): Promise<Stock | null> {
+  const c = code.trim();
+  const r = await api<Page<Stock>>("GET", `${H}/stock${query({ q: c, warehouseId: store, size: 20 })}`);
+  return r.items.find((s) => s.barcode === c || s.sku.toLowerCase() === c.toLowerCase()) ?? null;
+}
+
+/** With onCode, Enter on something the list does not show yet is a scan: a scanner types faster than the list loads. */
+export function ItemPicker({ onPick, store, exclude, inStockOnly, onCode, placeholder = "Add an item by name or code" }: { onPick: (s: Stock) => void; store?: string; exclude: number[]; inStockOnly?: boolean; onCode?: (code: string) => void; placeholder?: string }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const found = useH<Page<Stock>>(open ? `/stock${query({ q, warehouseId: store, filter: inStockOnly ? "in" : "", size: 12 })}` : null, { keep: true });
@@ -353,13 +367,13 @@ export function ItemPicker({ onPick, store, exclude, inStockOnly }: { onPick: (s
   return (
     <div className="relative">
       <Plus className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate" aria-hidden />
-      <input className="input pl-10" value={q} placeholder="Add an item by name or code" aria-label="Add an item" onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (items[0] && q) pick(items[0]); } if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); } }} />
+      <input className="input pl-10" value={q} placeholder={placeholder} aria-label="Add an item" onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (!q.trim()) return; if (onCode && /^\S*\d\S*$/.test(q.trim()) && !items.some((s) => s.name.toLowerCase().includes(q.trim().toLowerCase()))) { onCode(q.trim()); setQ(""); setOpen(false); } else if (items[0]) pick(items[0]); } if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); } }} />
       {open && (
         <div className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-line bg-white py-1 shadow-xl">
           {found.isLoading ? <p className="px-4 py-3 text-sm text-slate">Searching…</p> : items.length === 0 ? <p className="px-4 py-3 text-sm text-slate">{inStockOnly ? "Nothing in this store matches." : "No items found."}</p> : items.map((s) => (
             <button key={s.id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(s)} className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left hover:bg-cloud">
-              <span className="min-w-0"><span className="block truncate font-medium text-navy">{s.name}</span><span className="text-xs text-slate">{s.sku}{s.categoryName ? ` · ${s.categoryName}` : ""}</span></span>
+              <span className="min-w-0"><span className="block truncate font-medium text-navy">{s.name}</span><span className="text-xs text-slate">{s.sku}{s.categoryName ? ` · ${s.categoryName}` : ""}</span><ShelfExpiry item={s} unit={s.unitCode} /></span>
               <span className={clsx("num shrink-0 text-sm", Number(s.quantity) <= 0 ? "text-danger" : "text-slate")}>{Number(s.quantity)} {s.unitCode}</span>
             </button>
           ))}

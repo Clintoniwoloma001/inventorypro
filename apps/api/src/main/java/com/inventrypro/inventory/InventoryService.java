@@ -85,6 +85,7 @@ public class InventoryService {
                   WHERE l.tenant_id = p.tenant_id AND l.product_id = p.id AND o.warehouse_id = w.id AND o.status IN ('DRAFT','APPROVED','PARTIALLY_RECEIVED')) AS on_order""",
                 where, "CASE WHEN COALESCE(b.quantity, 0) <= 0 THEN 0 WHEN p.reorder_level > 0 AND b.quantity <= p.reorder_level THEN 1 ELSE 2 END, p.name",
                 map("w", warehouseId, "like", like, "q", q == null ? null : q.trim(), "cat", categoryId), page, size);
+        ledger.expiry(r.items(), "productId", List.of(warehouseId), settings.today());
         if (!com.inventrypro.security.Principals.can("products.view_cost")) {
             r.items().forEach(i -> {
                 i.remove("value");

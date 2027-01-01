@@ -61,30 +61,71 @@ public enum RoleTemplate {
             "hospital.patients.manage", "hospital.dispensing.view", "hospital.stock.issue", "hospital.stock.manage", "hospital.quotations.manage",
             "hospital.procurement.view_all", "hospital.workflows.manage", "hospital.reports.view", "products.view", "products.view_cost", "products.manage",
             "inventory.view", "inventory.movements", "suppliers.view", "suppliers.manage", "purchases.view", "purchases.create", "purchases.receive",
-            "purchases.invoice", "expenses.view", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage"))),
+            "purchases.invoice", "expenses.view", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage",
+            "clinical.queue", "clinical.settings", "clinical.access_review", "clinical.analytics", "appointments.view", "appointments.manage", "appointments.exceptions", "appointments.settings", "accountability.report", "accountability.review", "accountability.override", "accountability.settings", "hospital.stock.use",
+            "patient_billing.view", "patient_billing.create", "patient_billing.payments", "patient_billing.adjust", "patient_billing.prices", "patients.import",
+            "clinical.assign", "patients.send", "management.view", "payroll.manage", "payroll.approve", "loans.manage", "assets.view", "assets.manage", "library.manage", "tasks.manage", "blood.view", "blood.manage", "immunisation.give", "immunisation.manage", "kitchen.view", "kitchen.order", "kitchen.manage", "hmo.view", "hmo.manage"))),
     DEPARTMENT_HEAD("Department Head", "Leads a department: its staff, roster, leave, requests and approvals.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.staff.view", "hospital.attendance.view", "hospital.attendance.approve", "hospital.shifts.manage", "hospital.leave.approve",
-            "products.view", "inventory.view", "purchases.view"))),
+            "products.view", "inventory.view", "purchases.view",
+            "accountability.report", "accountability.review", "accountability.override", "hospital.stock.use",
+            "tasks.manage", "assets.view"))),
     HR_OFFICER("HR Officer", "Keeps staff records, rosters, attendance and leave.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.staff.view", "hospital.staff.manage", "hospital.attendance.view", "hospital.attendance.approve", "hospital.attendance.manage",
-            "hospital.shifts.manage", "hospital.leave.approve", "hospital.leave.manage", "hospital.reports.view"))),
+            "hospital.shifts.manage", "hospital.leave.approve", "hospital.leave.manage", "hospital.reports.view",
+            "payroll.manage", "loans.manage", "library.manage", "tasks.manage"))),
     PHARMACIST("Pharmacist", "Dispenses drugs and consumables to patients.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "hospital.dispensing.view", "hospital.dispensing.create", "hospital.dispensing.early",
-            "products.view", "inventory.view", "inventory.movements"))),
+            "products.view", "inventory.view", "inventory.movements",
+            "clinical.returns", "accountability.report", "hospital.stock.use",
+            "patient_billing.view", "patient_billing.create", "patient_billing.payments"))),
     HOSPITAL_STOREKEEPER("Storekeeper", "Receives, issues, moves and counts stock.", with(Hospital.STAFF, List.of(
             "dashboard.view", "products.view", "products.view_cost", "products.manage", "inventory.view", "inventory.movements", "hospital.stock.issue", "hospital.stock.manage",
-            "hospital.dispensing.view", "suppliers.view", "purchases.view", "purchases.receive"))),
+            "hospital.dispensing.view", "suppliers.view", "purchases.view", "purchases.receive",
+            "accountability.report", "hospital.stock.use",
+            "assets.view"))),
     PROCUREMENT_OFFICER("Procurement Officer", "Collects quotations and manages orders and suppliers.", with(Hospital.STAFF, List.of(
             "dashboard.view", "products.view", "products.view_cost", "inventory.view", "suppliers.view", "suppliers.manage", "hospital.quotations.manage",
             "hospital.procurement.view_all", "purchases.view", "purchases.create", "purchases.receive", "purchases.invoice", "purchases.return", "hospital.reports.view"))),
     ACCOUNTS_OFFICER("Accounts Officer", "Pays approved expenses and suppliers and keeps the financial records.", with(Hospital.STAFF, List.of(
             "dashboard.view", "dashboard.financial", "suppliers.view", "purchases.view", "purchases.invoice", "supplier_payments.create", "expenses.view",
-            "expenses.create", "hospital.expenses.pay", "banking.view", "banking.manage", "accounting.view", "hospital.reports.view"))),
+            "expenses.create", "hospital.expenses.pay", "banking.view", "banking.manage", "banking.reconcile", "accounting.view", "accounting.accounts", "accounting.journal", "accounting.reverse",
+            "accounting.periods", "accounting.opening", "reports.accounting", "hospital.reports.view",
+            "patient_billing.view", "patient_billing.create", "patient_billing.payments", "patient_billing.adjust", "patient_billing.prices",
+            "payroll.manage", "loans.manage", "assets.view", "assets.manage", "hmo.view", "hmo.manage", "patients.send"))),
     HOSPITAL_EMPLOYEE("Employee", "Clocks in and out, sees their roster and requests leave.", Hospital.STAFF),
     HOSPITAL_AUDITOR("Auditor", "Read-only access to records, dispensing, reports and the audit trail.", with(Hospital.STAFF, List.of(
             "dashboard.view", "dashboard.financial", "hospital.staff.view", "hospital.attendance.view", "hospital.patients.view", "hospital.dispensing.view",
             "hospital.procurement.view_all", "hospital.reports.view", "products.view", "products.view_cost", "inventory.view", "inventory.movements", "suppliers.view",
-            "purchases.view", "expenses.view", "audit.view")));
+            "purchases.view", "expenses.view", "audit.view",
+            "clinical.analytics", "patient_billing.view", "accounting.view", "reports.accounting", "banking.view",
+            "management.view", "assets.view", "hmo.view"))),
+    DOCTOR("Doctor", "Consults, prescribes, orders tests and discharges patients.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "clinical.queue", "clinical.chart", "clinical.consult", "clinical.prescribe", "clinical.theatre", "clinical.reports", "appointments.view", "appointments.manage", "appointments.exceptions", "products.view", "hospital.stock.use",
+            "blood.view", "kitchen.order", "kitchen.view", "immunisation.give"))),
+    NURSE("Nurse", "Cares for patients on the ward: observations, medicines, notes and handover.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "clinical.queue", "clinical.chart", "clinical.nursing", "clinical.theatre", "appointments.view", "products.view", "inventory.view", "hospital.stock.use", "accountability.report",
+            "blood.view", "kitchen.order", "kitchen.view", "immunisation.give"))),
+    LAB_SCIENTIST("Laboratory Scientist", "Receives specimens and enters results.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "lab.work", "products.view", "inventory.view", "hospital.stock.use", "accountability.report"))),
+    LAB_SUPERVISOR("Laboratory Supervisor", "Verifies and releases results and runs the laboratory.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "lab.work", "lab.verify", "products.view", "inventory.view", "hospital.stock.use", "accountability.report", "accountability.review",
+            "blood.view", "blood.manage"))),
+    IMAGING_OFFICER("Imaging and Services Officer", "Carries out and reports on imaging and other ordered services.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "clinical.reports", "products.view", "hospital.stock.use"))),
+    FRONT_DESK("Front Desk and Records", "Registers patients, books appointments and runs the queue.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "clinical.queue", "appointments.view", "appointments.manage",
+            "patient_billing.view", "patient_billing.create", "patient_billing.payments",
+            "clinical.assign", "patients.send", "hmo.view"))),
+    HOSPITAL_CASHIER("Cashier and Billing", "Bills patients, receives payments and prints receipts.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "patient_billing.view", "patient_billing.create", "patient_billing.payments",
+            "patients.send", "hmo.view"))),
+    KITCHEN_STAFF("Kitchen", "Prepares and serves patients' meals.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "kitchen.view", "kitchen.manage", "products.view", "inventory.view", "hospital.stock.use"))),
+    BLOOD_BANK_OFFICER("Blood Bank Officer", "Receives, tests, cross-matches and issues blood.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "blood.view", "blood.manage", "products.view", "inventory.view", "hospital.stock.use"))),
+    HMO_OFFICER("HMO Officer", "Keeps HMO tariffs and cover, and sends and settles claims.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "hmo.view", "hmo.manage", "patient_billing.view", "patient_billing.create", "patient_billing.payments")));
 
     /** What every member of a hospital's staff can do for themselves. */
     private static final class Hospital {

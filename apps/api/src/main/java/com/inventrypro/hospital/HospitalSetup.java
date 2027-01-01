@@ -57,6 +57,8 @@ public class HospitalSetup implements ProductSetup {
                 {"TUBE", "Tubes"}, {"PAIR", "Pairs"}, {"TEST", "Tests"}, {"BAG", "Bags"}}) {
             db.insertDoc("units", map("code", u[0], "name", u[1], "allows_fraction", false));
         }
+        // Note templates, observations, laboratory tests and appointment types (V20); lists to edit, nothing about any patient.
+        db.list("SELECT 1 AS done FROM (SELECT clinical_defaults(:tenantId)) x");
         // Every hospital store is an ordinary store that its staff can see.
         db.update("UPDATE warehouses SET kind = 'SHOP', updated_at = :now WHERE tenant_id = :tenantId", map("now", Clock.now()));
     }

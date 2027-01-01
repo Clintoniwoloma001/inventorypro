@@ -1,4 +1,6 @@
 /** Shapes returned by the business API. Amounts arrive as JSON numbers; they are displayed, never recalculated for posting. */
+import type { Shelf } from "../components/kit";
+
 
 export interface Page<T> {
   items: T[];
@@ -47,7 +49,7 @@ export interface Product {
   available: number;
 }
 
-export interface StockRow {
+export interface StockRow extends Shelf {
   productId: number;
   sku: string;
   barcode: string | null;

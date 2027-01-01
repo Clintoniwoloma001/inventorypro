@@ -8,6 +8,7 @@ import com.inventrypro.common.Clock;
 import com.inventrypro.common.PageResult;
 import com.inventrypro.common.Row;
 import com.inventrypro.common.SqlRows;
+import com.inventrypro.hospital.accountability.AccountabilityService;
 import com.inventrypro.notification.NotificationEvent;
 import com.inventrypro.notification.NotificationService;
 import com.inventrypro.security.Principals;
@@ -49,6 +50,7 @@ public class AttendanceService {
     private static final Duration UNSCHEDULED_LIMIT = Duration.ofHours(16);
 
     private final TenantDb db;
+    private final AccountabilityService accountability;
     private final Staff staff;
     private final TransactionTemplate tx;
     private final NotificationService notifications;
@@ -237,6 +239,12 @@ public class AttendanceService {
         if (open == null) return refuse(e, f, place, distance, "NOT_IN", "You are not clocked in, so there is nothing to clock out of.");
         Instant in = open.instant("clockInAt");
         if (Duration.between(in, now).toSeconds() < 60) return refuse(e, f, place, distance, "TOO_SOON", "You clocked in less than a minute ago.");
+        List<Row> owed = accountability.outstanding(open.lng("id"));
+        if (!owed.isEmpty()) {
+            Outcome no = refuse(e, f, place, distance, AccountabilityService.CODE, AccountabilityService.MESSAGE);
+            no.details().put("reports", owed);
+            return no;
+        }
         long early = open.get("endsAt") == null ? 0 : Math.max(0, Duration.between(now, open.instant("endsAt")).toMinutes());
         if (early <= rules.integer("earlyGraceMinutes")) early = 0;
         db.update("""

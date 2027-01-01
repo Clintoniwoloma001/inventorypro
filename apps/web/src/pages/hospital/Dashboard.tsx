@@ -1,14 +1,16 @@
 import clsx from "clsx";
 import { ArrowRight, Check, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { useCan } from "../../components/kit";
+import { Link, useSearchParams } from "react-router-dom";
+import { Tabs, useCan, useFeature } from "../../components/kit";
 import { Alert, Card, PageHeader, Spinner } from "../../components/ui";
 import { errorMessage } from "../../lib/api";
 import { date, money } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
 import { Scorecards, type Summary } from "./AttendanceOverview";
+import { DayHome } from "./clinical/DayHome";
 import { ClockCard, type Today } from "./ClockCard";
+import { Performance } from "./management/Performance";
 import { nameOf, PROCUREMENT_CATEGORIES, useH } from "./kit";
 
 interface Dash {
@@ -41,7 +43,20 @@ function Figure({ to, label, value, note, warn }: { to: string; label: string; v
   );
 }
 
+const greeting = (name: string) => `Hello, ${name.replace(/^(dr|prof|mr|mrs|ms|miss|engr|pharm|sr|matron|nurse)\.? +/i, "").split(" ")[0]}`;
+
+/** Owners and administrators get the whole hospital's figures beside their own day; everybody else sees only their day. */
 export function HospitalDashboard() {
+  const can = useCan(), reports = useFeature("HOSPITAL_REPORTS");
+  const { me } = useUserSession();
+  const [params, setParams] = useSearchParams();
+  if (!reports || !can("management.view")) return <MyDay />;
+  const tab = params.get("tab") === "day" ? "day" : "hospital";
+  const tabs = <Tabs value={tab} onChange={(t) => setParams(t === "day" ? { tab: t } : {})} tabs={[{ value: "hospital", label: "The hospital" }, { value: "day", label: "My day" }]} />;
+  return tab === "day" ? <MyDay tabs={tabs} /> : <><PageHeader title={greeting(me!.user.name)} />{tabs}<Performance /></>;
+}
+
+function MyDay({ tabs }: { tabs?: ReactNode }) {
   const { me } = useUserSession();
   const can = useCan();
   const q = useH<Dash>("/dashboard", { every: 60_000 });
@@ -68,9 +83,11 @@ export function HospitalDashboard() {
   const peak = Math.max(1, ...(d.week ?? []).map((w) => w.onTime + w.late + w.absent));
   return (
     <>
-      <PageHeader title={`Hello, ${me!.user.name.split(" ")[0]}`} description={new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${d.today}T12:00:00`))} />
+      <PageHeader title={greeting(me!.user.name)} description={new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${d.today}T12:00:00`))} />
+      {tabs}
       <div className="flex flex-col gap-6">
         {d.clock && <ClockCard today={d.clock} />}
+        <DayHome />
         {left.length > 0 && (
           <Card title="Finish setting up" description={`${steps.length - left.length} of ${steps.length} done`}>
             <ul className="divide-y divide-line">

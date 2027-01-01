@@ -2,9 +2,10 @@ import clsx from "clsx";
 import { LocateFixed, LogIn, LogOut, MapPin, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, Button } from "../../components/ui";
-import { errorMessage } from "../../lib/api";
+import { ApiError, errorMessage } from "../../lib/api";
 import { date } from "../../lib/format";
 import { locationProblem } from "../../lib/geofence";
+import { ReportRequired } from "./clinical/DayHome";
 import { useHospitalTime, useSave } from "./kit";
 
 export interface Today {
@@ -50,6 +51,7 @@ export function ClockCard({ today }: { today: Today }) {
     setFinding(true);
     navigator.geolocation.getCurrentPosition((g) => { setFinding(false); save.mutate(g); }, (e) => { setFinding(false); setProblem(locationProblem(e)); }, { enableHighAccuracy: true, timeout: 25_000, maximumAge: 0 });
   };
+  const owed = save.error instanceof ApiError && save.error.code === "END_OF_DAY_REPORT_REQUIRED" ? save.error : null;
   const next = today.shifts[0];
   const at = new Date(now + offset).toISOString();
   const worked = today.open ? Math.max(0, Math.floor((now + offset - new Date(today.open.clockInAt).getTime()) / 60_000)) : 0;
@@ -70,13 +72,14 @@ export function ClockCard({ today }: { today: Today }) {
           {!finding && !save.isPending && (out ? <LogOut className="size-5" aria-hidden /> : <LogIn className="size-5" aria-hidden />)}{finding ? "Finding you…" : out ? "Clock out" : "Clock in"}
         </Button>
       </div>
-      {(!online || !today.locationsReady || problem || save.error) && (
+      {(!online || !today.locationsReady || problem || (save.error && !owed)) && (
         <div className="border-t border-line p-4">
           {!online ? <p className="flex items-center gap-2 text-sm font-medium text-danger" role="alert"><WifiOff className="size-4" aria-hidden />You are offline. Attendance is only recorded with a connection.</p>
             : !today.locationsReady ? <Alert tone="warning">The hospital has not set its attendance areas yet.</Alert>
             : <Alert tone="error">{problem ?? errorMessage(save.error)}</Alert>}
         </div>
       )}
+      {owed && <ReportRequired error={owed} onClose={() => save.reset()} retry={go} />}
       <p className={clsx("flex items-center gap-1.5 border-t border-line bg-cloud px-5 py-2.5 text-xs text-slate sm:px-6")}><LocateFixed className="size-3.5" aria-hidden />Your location is read only when you press the button.</p>
     </section>
   );

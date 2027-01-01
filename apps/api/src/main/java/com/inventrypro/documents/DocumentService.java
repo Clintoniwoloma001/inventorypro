@@ -98,6 +98,43 @@ public class DocumentService {
         return new Pdf(render(d, "RECEIPT", "RECEIPT", ps, o, null), "receipt-" + order.str("orderNo") + ".pdf");
     }
 
+    /** What a hospital charged a patient: an invoice to pay, or a receipt for what was paid. */
+    @Transactional(readOnly = true)
+    public Pdf patientBill(Row bill, String type) {
+        Row o = sales.organisationHeader();
+        PrintSettings ps = settings.current();
+        boolean receipt = "receipt".equals(type);
+        Doc d = receipt ? DocumentTemplates.patientReceipt(bill, o, ps.receipt(), ps.receiptFooter(), fmt(o)) : DocumentTemplates.patientInvoice(bill, o, ps.invoice(), ps.invoiceTerms(), fmt(o));
+        String group = receipt ? "RECEIPT" : "INVOICE";
+        return new Pdf(render(d, group, group, ps, o, receipt ? null : o.str("name") + " · " + bill.str("billNo")), type + "-" + bill.str("billNo") + ".pdf");
+    }
+
+    /** A patient's released laboratory results, for the patient. */
+    @Transactional(readOnly = true)
+    public Pdf labResult(Row order, List<Row> tests) {
+        return clinicalPaper(order, "LABORATORY RESULT", "laboratory-result", o -> DocumentTemplates.labResult(order, tests, fmt(o)));
+    }
+
+    /** A signed report of a scan or another service. */
+    @Transactional(readOnly = true)
+    public Pdf scanReport(Row order, Row report) {
+        return clinicalPaper(order, "REPORT", "scan-report", o -> DocumentTemplates.scanReport(order, report, fmt(o)));
+    }
+
+    private Pdf clinicalPaper(Row order, String title, String file, java.util.function.Function<Row, Doc> make) {
+        Row o = sales.organisationHeader();
+        PrintSettings ps = settings.current();
+        return new Pdf(render(make.apply(o), "DOCUMENTS", "OTHER", ps, o, o.str("name") + " · " + order.str("documentNo")), file + "-" + order.str("documentNo") + ".pdf");
+    }
+
+    /** One person's pay for one month. */
+    @Transactional(readOnly = true)
+    public Pdf payslip(Row line) {
+        Row o = sales.organisationHeader();
+        PrintSettings ps = settings.current();
+        return new Pdf(render(DocumentTemplates.payslip(line, fmt(o)), "DOCUMENTS", "OTHER", ps, o, o.str("name") + " · " + line.str("runNo")), "payslip-" + line.str("runNo") + "-" + line.str("employeeNo") + ".pdf");
+    }
+
     /** The top of the letterhead, when receipts use it; null when they do not. */
     @Transactional(readOnly = true)
     public byte[] receiptLetterhead() {

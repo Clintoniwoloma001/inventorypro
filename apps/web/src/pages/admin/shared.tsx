@@ -19,11 +19,17 @@ export interface Setup {
 
 export const useAdmin = <T,>(path: string | null) => useQuery({ queryKey: ["admin", path], queryFn: () => get<T>(`/api/platform${path}`, "admin"), enabled: path !== null });
 
-export function useAdminSave<V = void, R = unknown>(send: (v: V) => { method?: "POST" | "PUT" | "DELETE"; path: string; body?: unknown }, say?: string, then?: (r: R, v: V) => void) {
+interface Send { method?: "POST" | "PUT" | "DELETE"; path: string; body?: unknown; /** Sent one after the other once the first has succeeded, with the same body. */ then?: string[] }
+export function useAdminSave<V = void, R = unknown>(send: (v: V) => Send, say?: string, then?: (r: R, v: V) => void) {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation<R, Error, V>({
-    mutationFn: (v) => { const s = send(v); return api<R>(s.method ?? "POST", `/api/platform${s.path}`, { realm: "admin", body: s.body }); },
+    mutationFn: async (v) => {
+      const s = send(v), call = (path: string) => api<R>(s.method ?? "POST", `/api/platform${path}`, { realm: "admin", body: s.body });
+      let r = await call(s.path);
+      for (const next of s.then ?? []) r = await call(next);
+      return r;
+    },
     onSuccess: (r, v) => { qc.invalidateQueries({ queryKey: ["admin"] }); if (say) toast({ tone: "success", title: say }); then?.(r, v); },
   });
 }
@@ -31,7 +37,7 @@ export function useAdminSave<V = void, R = unknown>(send: (v: V) => { method?: "
 /** A form in a dialog that saves to the platform API and keeps any refusal beside the field it is about. */
 export function AdminForm({ title, intro, fields, initial, submit = "Save", danger, send, say, onClose, onDone }: {
   title: string; intro?: ReactNode; fields: F[]; initial?: Values; submit?: string; danger?: boolean;
-  send: (body: Record<string, unknown>) => { method?: "POST" | "PUT" | "DELETE"; path: string; body?: unknown }; say: string; onClose: () => void; onDone?: () => void;
+  send: (body: Record<string, unknown>) => Send; say: string; onClose: () => void; onDone?: () => void;
 }) {
   const [v, setV] = useState<Values>(() => initial ?? valuesFrom(fields, null));
   const save = useAdminSave<void>(() => { const b = bodyFrom(fields, v); const s = send(b); return { ...s, body: s.body ?? b }; }, say, () => { onDone?.(); onClose(); });

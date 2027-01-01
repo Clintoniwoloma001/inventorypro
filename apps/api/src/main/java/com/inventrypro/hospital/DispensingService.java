@@ -130,8 +130,10 @@ public class DispensingService {
             Row p = stores.item(l.productId());
             if (!seen.add(l.productId())) throw ApiException.rule("DUPLICATE_LINE", p.str("name") + " is listed twice. Put the whole quantity on one line.");
             LocalDate refill = l.nextRefillDate() != null ? l.nextRefillDate() : l.daysSupply() == null ? null : today.plusDays(l.daysSupply());
-            if (refill == null) throw ApiException.rule("REFILL_DATE_REQUIRED", "Enter the days supplied or the next refill date for " + p.str("name") + ".");
-            if (!refill.isAfter(today) || refill.isAfter(today.plusDays(730))) throw ApiException.rule("REFILL_DATE", "The next refill date for " + p.str("name") + " must be after today and within two years.");
+            // Gauze and the like do not run out on a date. Medicines do, and so may anything nobody has classified.
+            boolean drug = p.str("supplyType") == null || "PHARMACEUTICALS".equals(p.str("supplyType"));
+            if (refill == null && drug) throw ApiException.rule("REFILL_DATE_REQUIRED", "Enter the days supplied or the next refill date for " + p.str("name") + ".");
+            if (refill != null && (!refill.isAfter(today) || refill.isAfter(today.plusDays(730)))) throw ApiException.rule("REFILL_DATE", "The next refill date for " + p.str("name") + " must be after today and within two years.");
             Row last = held(f.patientId(), l.productId());
             boolean early = last != null && last.date("nextRefillDate").minusDays(tolerance).isAfter(today);
             String reason = l.earlyReason() == null ? "" : l.earlyReason().trim();
@@ -139,8 +141,8 @@ public class DispensingService {
                 tooEarly.add(map("productId", l.productId(), "name", p.str("name"), "nextRefillDate", last.date("nextRefillDate"), "lastDispensedOn", last.date("dispensedOn"), "lastQuantity", last.dec("quantity"),
                         "unitCode", last.str("unitCode"), "givenBy", last.str("givenByName"), "receivedBy", last.str("receivedByName"), "dispenseNo", last.str("dispenseNo")));
             }
-            prepared.add(new Prepared(p, StoreService.quantity(p, l.quantity(), false), l.batchNo(), l.daysSupply() != null ? l.daysSupply() : (int) ChronoUnit.DAYS.between(today, refill), refill,
-                    l.directions(), early ? last : null, early ? reason : null));
+            prepared.add(new Prepared(p, StoreService.quantity(p, l.quantity(), false), l.batchNo(), l.daysSupply() != null ? l.daysSupply() : refill == null ? null : Integer.valueOf((int) ChronoUnit.DAYS.between(today, refill)), refill,
+                    l.directions(), early ? last : null, early ? reason : null, null));
         }
         if (!tooEarly.isEmpty()) {
             refusals.record(patient, tooEarly, giver);
@@ -166,7 +168,7 @@ public class DispensingService {
         return doc;
     }
 
-    private record Prepared(Row product, BigDecimal quantity, String batchNo, Integer days, LocalDate refill, String directions, Row previous, String reason) {}
+    private record Prepared(Row product, BigDecimal quantity, String batchNo, Integer days, LocalDate refill, String directions, Row previous, String reason, Long medicationLine) {}
 
     private static String describe(List<Prepared> lines) {
         String s = lines.stream().limit(6).map(x -> StoreService.plain(x.quantity()) + " " + x.product().str("unitCode") + " " + x.product().str("name")).collect(java.util.stream.Collectors.joining(", "));
@@ -186,12 +188,66 @@ public class DispensingService {
         for (IssueLine l : f.lines()) {
             Row p = stores.item(l.productId());
             if (!seen.add(l.productId())) throw ApiException.rule("DUPLICATE_LINE", p.str("name") + " is listed twice. Put the whole quantity on one line.");
-            prepared.add(new Prepared(p, StoreService.quantity(p, l.quantity(), false), l.batchNo(), null, null, null, null, null));
+            prepared.add(new Prepared(p, StoreService.quantity(p, l.quantity(), false), l.batchNo(), null, null, null, null, null, null));
         }
         DocRef doc = write("DEPARTMENT", "DEPARTMENT_ISSUE", wh, prepared, map("department_id", d.lng("id"), "department_name", d.str("name"), "received_by_name", e.str("fullName"), "received_by_relation", "Staff " + e.str("employeeNo"),
                 "received_by_phone", e.str("phone"), "received_by_employee_id", e.lng("id"), "notes", f.notes()), null, SystemAccount.INTERNAL_USE, "Issued to " + d.str("name"));
         audit.record("STOCK_ISSUED", "DISPENSING", doc.id(), staff.actor() + " issued " + describe(prepared) + " to " + d.str("name") + ", collected by " + e.str("fullName") + ". " + doc.number(), wh.lng("branchId"), null);
         receipts.ask("DEPARTMENT", doc.id(), null);
+        return doc;
+    }
+
+    private LocalDate expiry(long product, String batch) {
+        return batch == null ? null : db.one("SELECT expiry_date FROM product_batches WHERE tenant_id = :tenantId AND product_id = :p AND batch_no = :b", map("p", product, "b", batch)).map(r -> r.date("expiryDate")).orElse(null);
+    }
+
+    // ------------------------------------------------------------------ for a prescription
+
+    /** One prescribed medicine being supplied. Without {@code days} it carries no refill date (medicines given by nurses). */
+    public record PrescribedLine(long medicationLineId, long productId, BigDecimal quantity, String batchNo, Integer days, boolean refillCheck, String directions, String earlyReason) {}
+
+    public record Prescribed(long patientId, long orderId, Long admissionId, long warehouseId, boolean fromWardStock, String prescriber, String receivedByName, String receivedByRelation, Long receivedByEmployeeId, String notes, List<PrescribedLine> lines) {}
+
+    /**
+     * The one place prescribed medicine leaves stock, whether the pharmacy hands it over or a nurse takes a dose from the ward's
+     * shelf. The caller has checked the prescription and holds its lines.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public DocRef forPrescription(Prescribed f) {
+        Row patient = db.require("Patient", "SELECT id, patient_no, full_name, status FROM patients WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", f.patientId()));
+        if (!"ACTIVE".equals(patient.str("status"))) throw ApiException.rule("PATIENT_INACTIVE", patient.str("fullName") + "'s record is not active.");
+        Row wh = settings.tradingWarehouse(f.warehouseId());
+        LocalDate today = settings.today();
+        String giver = staff.actor();
+        if (!f.fromWardStock() && f.receivedByName().trim().equalsIgnoreCase(giver)) throw ApiException.rule("SAME_PERSON", "The person giving out the items cannot also be the one collecting them. A colleague must dispense these.");
+        int tolerance = tolerance();
+        List<Prepared> prepared = new ArrayList<>();
+        List<Map<String, Object>> tooEarly = new ArrayList<>();
+        for (PrescribedLine l : f.lines()) {
+            Row p = stores.item(l.productId());
+            Row last = l.refillCheck() ? held(f.patientId(), l.productId()) : null;
+            boolean early = last != null && last.date("nextRefillDate").minusDays(tolerance).isAfter(today);
+            String reason = l.earlyReason() == null ? "" : l.earlyReason().trim();
+            if (early && reason.length() < 5) tooEarly.add(map("lineId", l.medicationLineId(), "productId", l.productId(), "name", p.str("name"), "nextRefillDate", last.date("nextRefillDate"), "lastDispensedOn", last.date("dispensedOn"), "lastQuantity", last.dec("quantity"),
+                    "unitCode", last.str("unitCode"), "givenBy", last.str("givenByName"), "receivedBy", last.str("receivedByName"), "dispenseNo", last.str("dispenseNo")));
+            prepared.add(new Prepared(p, StoreService.quantity(p, l.quantity(), false), l.batchNo(), l.days(), l.days() == null ? null : today.plusDays(l.days()), l.directions(), early ? last : null, early ? reason : null, l.medicationLineId()));
+        }
+        if (!tooEarly.isEmpty()) {
+            refusals.record(patient, tooEarly, giver);
+            throw ApiException.rule("EARLY_REFILL", tooEarly.getFirst().get("name") + " is not due for " + patient.str("fullName") + " until " + tooEarly.getFirst().get("nextRefillDate") + ". Give a reason of at least 5 characters to dispense early.", Map.of("lines", tooEarly));
+        }
+        boolean anyEarly = prepared.stream().anyMatch(x -> x.previous() != null);
+        if (anyEarly) Principals.requirePermission("hospital.dispensing.early", "This is before the refill date. Only staff allowed to dispense early can go ahead.");
+        DocRef doc = write("PATIENT", "DISPENSE", wh, prepared, map("patient_id", patient.lng("id"), "patient_no", patient.str("patientNo"), "patient_name", patient.str("fullName"), "prescriber", f.prescriber(), "order_id", f.orderId(),
+                "admission_id", f.admissionId(), "from_ward_stock", f.fromWardStock(), "received_by_name", f.receivedByName().trim(), "received_by_relation", f.receivedByRelation().trim(), "received_by_employee_id", f.receivedByEmployeeId(), "notes", f.notes(),
+                "early_refill", anyEarly), patient.lng("id"), SystemAccount.COGS, "Dispensed to " + patient.str("fullName"));
+        audit.record("DISPENSED", "DISPENSING", doc.id(), giver + (f.fromWardStock() ? " took from ward stock " : " gave ") + describe(prepared) + " for " + patient.str("fullName") + " (" + patient.str("patientNo") + ")"
+                + (f.fromWardStock() ? "" : ", collected by " + f.receivedByName().trim()) + ". " + doc.number(), wh.lng("branchId"), map("patientNo", patient.str("patientNo"), "orderId", f.orderId()));
+        for (Prepared x : prepared) if (x.previous() != null) {
+            String body = StoreService.plain(x.quantity()) + " " + x.product().str("unitCode") + " of " + x.product().str("name") + " to " + patient.str("fullName") + " (" + patient.str("patientNo") + "), due " + x.previous().date("nextRefillDate") + ". Reason: " + x.reason();
+            audit.record("EARLY_REFILL", "DISPENSING", doc.id(), giver + " dispensed before the refill date: " + body, wh.lng("branchId"), map("previousDispensing", x.previous().str("dispenseNo"), "reason", x.reason()));
+            notifications.sendToOthers(NotificationEvent.EARLY_REFILL, "WARNING", giver + " dispensed before the refill date", body, "/hospital/dispensing?view=" + doc.id(), wh.lng("branchId"));
+        }
         return doc;
     }
 
@@ -207,7 +263,7 @@ public class DispensingService {
         List<Taken> taken = new ArrayList<>();
         BigDecimal total = Money.ZERO;
         for (Prepared x : items) {
-            for (Map.Entry<String, BigDecimal> part : allocate(x, store, today).entrySet()) {
+            for (Map.Entry<String, BigDecimal> part : stores.allocate(x.product(), x.quantity(), x.batchNo(), store, today).entrySet()) {
                 long lineId = db.count("SELECT nextval(pg_get_serial_sequence('dispensing_lines', 'id')) WHERE :tenantId IS NOT NULL", map());
                 String batch = part.getKey().isEmpty() ? null : part.getKey();
                 BigDecimal value = ledger.issue(movement, x.product().lng("id"), store, part.getValue(), today, new StockLedger.Source("DISPENSING", id, lineId, no), null, batch, memo);
@@ -233,44 +289,22 @@ public class DispensingService {
             db.insert("dispensing_lines", map("id", t.lineId(), "dispensing_id", id, "line_no", n++, "patient_id", patient, "product_id", x.product().lng("id"), "product_name", x.product().str("name"),
                     "unit_code", x.product().str("unitCode"), "batch_no", t.batch(), "quantity", t.quantity(), "value", t.value(), "directions", x.directions(), "days_supply", x.days(), "next_refill_date", x.refill(),
                     "early_refill", x.previous() != null, "previous_line_id", x.previous() == null ? null : x.previous().lng("id"), "previous_refill_date", x.previous() == null ? null : x.previous().date("nextRefillDate"),
-                    "early_reason", x.reason()));
+                    "early_reason", x.reason(), "medication_line_id", x.medicationLine(), "expiry_date", expiry(x.product().lng("id"), t.batch())));
         }
         if (total.signum() > 0) posting.post(Journal.of(today, "DISPENSING", id, "POSTED", no, memo).dr(cost, branch, total, memo).cr(SystemAccount.INVENTORY, branch, total, "Stock given out"));
         return new DocRef(id, no);
-    }
-
-    /** Batches to take from. Expired stock is never given out. */
-    private Map<String, BigDecimal> allocate(Prepared x, long store, LocalDate today) {
-        Map<String, BigDecimal> out = new java.util.LinkedHashMap<>();
-        if (!x.product().bool("trackBatch")) {
-            out.put("", x.quantity());
-            return out;
-        }
-        long product = x.product().lng("id");
-        String name = x.product().str("name");
-        List<Row> batches = stores.batches(product, store, null);
-        if (x.batchNo() != null && !x.batchNo().isBlank()) {
-            Row b = batches.stream().filter(r -> r.str("batchNo").equalsIgnoreCase(x.batchNo().trim())).findFirst().orElseThrow(() -> ApiException.rule("INSUFFICIENT_STOCK", "Batch " + x.batchNo().trim() + " of " + name + " is not in this store."));
-            if (b.get("expiryDate") != null && b.date("expiryDate").isBefore(today)) throw ApiException.rule("BATCH_EXPIRED", "Batch " + b.str("batchNo") + " of " + name + " expired on " + b.date("expiryDate") + " and cannot be given out.");
-            out.put(b.str("batchNo"), x.quantity());
-            return out;
-        }
-        BigDecimal left = x.quantity();
-        for (Row b : batches) {
-            if (b.get("expiryDate") != null && b.date("expiryDate").isBefore(today)) continue;
-            BigDecimal take = left.min(b.dec("quantity"));
-            out.put(b.str("batchNo"), take);
-            left = left.subtract(take);
-            if (left.signum() == 0) return out;
-        }
-        throw ApiException.rule("INSUFFICIENT_STOCK", "Only " + StoreService.plain(x.quantity().subtract(left)) + " " + x.product().str("unitCode") + " of " + name + " in date in this store; " + StoreService.plain(x.quantity()) + " requested.",
-                map("productId", product));
     }
 
     // ------------------------------------------------------------------ returns
 
     @Transactional
     public DocRef giveBack(long id, ReturnForm f) {
+        return giveBack(id, f, false);
+    }
+
+    /** {@code inspected}: a return that was already set aside for inspection (medication_losses) and passed it. */
+    @Transactional
+    public DocRef giveBack(long id, ReturnForm f, boolean inspected) {
         Row o = db.require("Dispensing record", "SELECT * FROM dispensings WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", id));
         if ("RETURN".equals(o.str("kind"))) throw ApiException.rule("NOT_RETURNABLE", "That record is itself a return.");
         Row wh = settings.tradingWarehouse(o.lng("warehouseId"));
@@ -284,10 +318,13 @@ public class DispensingService {
             if (!seen.add(r.lineId())) throw ApiException.rule("DUPLICATE_LINE", "An item is listed twice.");
             Row l = db.require("Item", """
                     SELECT l.*, u.allows_fraction, l.product_name AS name, COALESCE((SELECT SUM(x.quantity) FROM dispensing_lines x WHERE x.tenant_id = l.tenant_id AND x.original_line_id = l.id), 0) AS returned,
-                           COALESCE((SELECT SUM(x.value) FROM dispensing_lines x WHERE x.tenant_id = l.tenant_id AND x.original_line_id = l.id), 0) AS returned_value
+                           COALESCE((SELECT SUM(x.value) FROM dispensing_lines x WHERE x.tenant_id = l.tenant_id AND x.original_line_id = l.id), 0) AS returned_value,
+                           COALESCE((SELECT SUM(m.quantity) FROM medication_uses m LEFT JOIN medication_losses s ON s.tenant_id = m.tenant_id AND s.id = m.loss_id WHERE m.tenant_id = l.tenant_id AND m.dispensing_line_id = l.id AND s.return_dispensing_id IS NULL), 0) AS used
                       FROM dispensing_lines l JOIN products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.base_unit_id
-                     WHERE l.tenant_id = :tenantId AND l.id = :id AND l.dispensing_id = :d""", map("id", r.lineId(), "d", id));
+                     WHERE l.tenant_id = :tenantId AND l.id = :id AND l.dispensing_id = :d FOR UPDATE OF l""", map("id", r.lineId(), "d", id));
             BigDecimal qty = StoreService.quantity(l, r.quantity(), false), left = l.dec("quantity").subtract(l.dec("returned"));
+            BigDecimal free = inspected ? left : left.subtract(l.dec("used"));
+            if (qty.compareTo(free) > 0 && l.dec("used").signum() > 0 && !inspected) throw ApiException.rule("ALREADY_USED", "Only " + StoreService.plain(free.max(BigDecimal.ZERO)) + " " + l.str("unitCode") + " of " + l.str("name") + " is left: the rest was given to the patient, wasted or is waiting for inspection.");
             if (qty.compareTo(left) > 0) throw ApiException.rule("OVER_RETURN", "Only " + StoreService.plain(left) + " " + l.str("unitCode") + " of " + l.str("name") + " can still be returned.");
             BigDecimal value = qty.compareTo(left) == 0 ? l.dec("value").subtract(l.dec("returnedValue")) : Money.share(l.dec("value"), qty, l.dec("quantity"));
             back.add(new Back(l, qty, value));
@@ -345,7 +382,7 @@ public class DispensingService {
         boolean cost = Principals.can("products.view_cost");
         if (!cost) d.remove("totalValue");
         d.put("lines", db.list("""
-                SELECT l.id, l.line_no, l.product_id, l.product_name, l.unit_code, l.batch_no, l.quantity, l.directions, l.days_supply, l.next_refill_date, l.early_refill, l.previous_refill_date, l.early_reason,
+                SELECT l.id, l.line_no, l.product_id, l.product_name, l.unit_code, l.batch_no, l.expiry_date, l.quantity, l.directions, l.days_supply, l.next_refill_date, l.early_refill, l.previous_refill_date, l.early_reason,
                        COALESCE((SELECT SUM(r.quantity) FROM dispensing_lines r WHERE r.tenant_id = l.tenant_id AND r.original_line_id = l.id), 0) AS returned
                   FROM dispensing_lines l WHERE l.tenant_id = :tenantId AND l.dispensing_id = :id ORDER BY l.line_no""", map("id", id)));
         d.put("returns", db.list("SELECT id, dispense_no, given_by_name, received_by_name, notes, created_at FROM dispensings WHERE tenant_id = :tenantId AND original_id = :id ORDER BY id", map("id", id)));

@@ -14,7 +14,13 @@ public enum Feature {
     HOSPITAL_PROCUREMENT("Procurement and approval workflows", Product.HOSPITAL),
     HOSPITAL_EXPENSES("Expense requests", Product.HOSPITAL),
     HOSPITAL_REPORTS("Hospital reports and exports", Product.HOSPITAL),
-    HOSPITAL_BRANDING("Hospital branding", Product.HOSPITAL);
+    HOSPITAL_BRANDING("Hospital branding", Product.HOSPITAL),
+    HOSPITAL_CLINICAL("Medical records, wards, laboratory and appointments", Product.HOSPITAL),
+    HOSPITAL_ACCOUNTABILITY("End-of-day stock accountability", Product.HOSPITAL),
+    HOSPITAL_BILLING("Patient bills, invoices and receipts", Product.HOSPITAL),
+    HOSPITAL_PAYROLL("Payroll and staff loans", Product.HOSPITAL),
+    HOSPITAL_ASSETS("Asset register", Product.HOSPITAL),
+    HOSPITAL_WORKSPACE("Document library and tasks", Product.HOSPITAL);
 
     public final String label;
     /** The product that offers it, or null when both do. */

@@ -38,6 +38,8 @@ public class ScheduledJobs {
     private final com.inventrypro.hospital.ApprovalService approvals;
     private final com.inventrypro.hospital.RefillReminder refills;
     private final com.inventrypro.hospital.ReceiptService receipts;
+    private final com.inventrypro.hospital.booking.BookingService bookings;
+    private final com.inventrypro.hospital.accountability.AccountabilityService accountability;
     private final com.inventrypro.daily.DailyReportService daily;
 
     /** Trials ending, renewals, grace periods and expiry. Lifetime subscriptions are skipped. */
@@ -98,6 +100,8 @@ public class ScheduledJobs {
                         approvals.escalateDue();
                         refills.send();
                         receipts.remind();
+                        bookings.remind();
+                        accountability.remind();
                     });
                 } catch (RuntimeException e) {
                     log.error("Hospital job failed for tenant {}", t, e);

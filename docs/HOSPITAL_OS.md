@@ -13,11 +13,22 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 | Patients and dispensing | `hospital/` | `/hospital/patients`, `/dispensing` |
 | Receipts from suppliers and stores | `hospital/Receipt*`, `purchasing/GoodsReceived` | `/hospital/receipts` |
 | Requisitions, quotations, expenses, approval workflows | `hospital/` | `/hospital/procurement`, `/expenses`, `/approvals`, `/settings/procurement-approvals` |
+| Front desk, visits, charts, wards, medicines, theatre, services | `hospital/clinical/` | `/hospital/front-desk`, `/clinical/...`, `/pharmacy` |
+| Laboratory | `hospital/clinical/LabService` | `/hospital/lab`, `/laboratory` |
+| Appointments and public booking links | `hospital/booking/` | `/hospital/appointments`, public booking pages |
+| End-of-day stock accountability | `hospital/clinical/` | `/hospital/accountability` |
+| Patient bills, receipts, service prices, scan and charge | `hospital/money/` | `/hospital/bills`, `/dispensing/new` |
+| Payroll, loans, assets, documents, tasks, owner dashboard | `hospital/management/` | `/hospital/payroll`, `/assets`, `/library`, `/tasks`, `/dashboard` |
+| Blood bank, immunisation, kitchen, HMO prices and claims | `hospital/care/` | `/hospital/blood`, `/immunisation`, `/kitchen`, `/hmo` |
+| Results and receipts sent to patients | `hospital/messages/` | `/hospital/send`, public `/document/...` |
+| Patients and history from another system | `hospital/transfer/` | `/hospital/patients/import`, "Before" on a chart |
+| Barcode labels for stores and departments | `documents`, `pages/hospital/Labels.tsx` | `/hospital/inventory` |
+| Accounting (the Business OS pages) | `accounting/` | `/hospital/accounting` |
 | Daily report | `daily/` | `/hospital/daily-report`, `/app/daily-report` |
 | Audit alerts | `audit/AuditAlerts` | notifications |
 | Branding | `branding/` | `/hospital/settings`, `/admin/branding` |
 | Super Admin | `platform/HospitalAdmin*`, `platform/DemoHospital` | `/admin/hospitals`, `/admin/hospitals/new`, `/admin/hospitals/areas`, `/admin/hospitals/demo` |
-| Tables | `database/migrations/V19__hospital_os.sql` | |
+| Tables | `database/migrations/V19__hospital_os.sql`, `V20__clinical_records.sql`, `V22__patient_billing_and_records_import.sql`, `V23__hospital_management.sql` | |
 
 ## Rules worth knowing
 
@@ -27,6 +38,10 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 - **Receipts:** goods from a supplier or a store are confirmed by somebody on the receiving side. A shortage raises an alert. Unconfirmed receipts are reminded once.
 - **Approval workflows** are versioned. Requests under way keep the version they started with. Nobody approves their own request.
 - **Email** never names patients or drugs given to them. Demo hospitals send no email.
+- **Stock leaves once.** Dispensing or recorded use moves stock; prescribing, ordering a test and giving a dose never do. `ClinicalTest` and `AcceptanceScenariosTest` prove it; keep them passing.
+- **Patient bills:** an item is charged only as part of handing it over, so stock and money agree. What was done and not billed is listed under Patient bills. An item without a price cannot be charged until somebody enters one.
+- **Records from another system** are kept as they were, never edited, and shown apart from records made here. A file can be sent again: nobody is added twice, and an entry that changed there is kept as another version. Two people with the same number but another name or birthday stay two people. The transfer file is JSON, `{"format":"hospital-os-transfer","version":1,"source","patients","records"}`; fields are in `PatientImportService.Person` and `Entry`. CSV and Excel work too, with the columns confirmed on screen.
+- **Request limits** are counted per signed-in person, with a ceiling per internet address, because a hospital's staff share one connection. Sign-in stays limited per address.
 - **Tenant separation** is enforced in the API (`TenantDb`, `@Can`). Row-level security is enabled on every table with a `tenant_id` as a second wall against other database roles; the API connects as the tables' owner, which the policies do not restrict.
 
 ## Two apps, two sign-ins
@@ -51,6 +66,20 @@ When a plan expires, data stays and exports keep working.
 
 **Reset** on the same page rebuilds it. All people and figures are invented, it is left out of revenue and growth, and no password is stored in the repository.
 
+## Who sees which patient
+
+- The owner, administrators, the front desk and the HMO officer see every patient's registration. Doctors and nurses see the patients assigned to them, booked with them, seen by them or on their ward (`CareTeamService`). The front desk, an administrator or the owner can assign or hand over a patient; the chart then opens with its whole history.
+- Nobody changes an entry somebody else wrote. Corrections are added beside the first version. Opening a chart is recorded, and the audit log cannot be edited.
+- An owner who is also a doctor has "The hospital" and "My day" on the dashboard, and "Mine" and "Everybody's" on patients, the queue and appointments.
+
+## Staff accounts
+
+The owner and administrators add staff with a sign-in email and a password they choose, or an emailed link with which the person sets their own, and can reset either later for any branch (**Team and branches**). The Super Admin can do the same from the hospital's page. A password given by somebody else must be changed at the first sign-in. An administrator cannot change the owner's.
+
+## Each hospital's data is its own
+
+Every query carries the signed-in person's own hospital, and foreign keys join on the hospital as well as the record, so one hospital's record cannot point to another's. `TenantSeparationTest` signs in to one hospital and tries every address of the API with another hospital's record numbers; a new endpoint is covered as soon as it exists.
+
 ## Emails and scheduled work
 
 Jobs run only while the API is up, and it sleeps after about 5 minutes without visitors. `vercel.json` in the repository root has four daily calls (07:02, 13:02, 18:02 and 21:02 Lagos time) that wake it; Vercel's free plan may run them up to an hour late. A report that is due is sent when the API next wakes, once per day. "Send now" works at any time.
@@ -62,17 +91,20 @@ Business OS has the daily report too, switched off until a business turns it on.
 Do this in order; the web app needs the new API.
 
 1. Take a database backup in Supabase.
-2. From this branch: `bash deploy/scripts/vercel-api-setup.sh --deploy`. The API applies V19 when it starts. No new environment variables are needed.
+2. From this branch: `bash deploy/scripts/vercel-api-setup.sh --deploy`. The API applies new migrations (V20, V22 and V23 for the clinical and management release) when it starts. No new environment variables are needed.
 3. Check `https://inventoryproone-api.vercel.app/api/public/info` and sign in to an existing business.
 4. Merge the branch into `main` and push; Vercel builds the web app.
 5. Check `/`, `/app`, `/hospital`, `/hospital/login` and `/admin`, then create the demo hospital.
 
-**Going back:** redeploy the previous API and web versions in Vercel. V19 only adds, and the previous API was tried against a database upgraded to V19 and worked. Leave V19 in place.
+**Going back:** redeploy the previous API and web versions in Vercel. the migrations only add. Leave them in place.
 
-**Do not deploy an API preview** with the production settings: it would connect to the live database and run V19 on it.
+**Do not deploy an API preview** with the production settings: it would connect to the live database and run the new migrations on it.
 
 ## Known limits
 
+- Maternity is recorded as ordinary visits. HMO claims are sent as a printed list or file: no HMO is connected directly.
+- Payroll tax bands and pension rates must be checked with the hospital's accountant and confirmed before the first payroll can be approved. Vaccine schedules are entered by the hospital; none is built in.
+- Files attached to records in an older system are listed by name, not copied.
 - The currency is naira.
 - An email address belongs to one organisation, so an owner of two hospitals needs two addresses.
 - Not tried on real devices: GPS on a phone, installing the app, push notifications.

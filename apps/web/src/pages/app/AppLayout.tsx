@@ -13,6 +13,7 @@ import { InstallButton } from "../../pwa/InstallButton";
 import { installAudioUnlock } from "../../lib/alarm";
 import { isStandalone } from "../../pwa/install";
 import { signOutDevice, syncPush } from "../../pwa/push";
+import { ChangePasswordButton, ForcedPassword } from "./ChangePassword";
 import { rememberProduct, SignedInElsewhere } from "../public/ProductSwitch";
 import { AlarmBanner, AlarmNudge, NotificationBell } from "./Notifications";
 
@@ -101,6 +102,7 @@ export function AppLayout() {
   if (me.product === "HOSPITAL" && isStandalone() && location.pathname === "/app") return <SignedInElsewhere me={me} />;
   // Shared screens and older notifications link to /app; hospital people have the same screens under /hospital.
   if (me.product === "HOSPITAL") return <Navigate to={hospitalPath(location.pathname, location.search)} replace />;
+  if (me.user.mustChangePassword) return <ForcedPassword />;
   const signOut = async () => {
     // Stop this device ringing for this person before the session ends (shared tills and phones).
     await signOutDevice().catch(() => {});
@@ -143,6 +145,7 @@ export function AppLayout() {
       <p className="truncate px-3 text-xs text-white/50">{me.user.name}</p>
       <div className="mt-3 flex flex-col gap-1">
         <InstallButton block variant="ghost" className="justify-start text-white/80 hover:bg-white/10" />
+        <ChangePasswordButton className="text-white/70 hover:bg-white/5 hover:text-white" />
         <button onClick={signOut} className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-white/70 hover:bg-white/5 hover:text-white">
           <LogOut className="size-4" aria-hidden /> Sign out
         </button>

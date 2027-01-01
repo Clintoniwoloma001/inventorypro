@@ -36,12 +36,22 @@ export function onSessionEnded(fn: (realm: Realm) => void) {
 
 const authBase = (realm: Realm) => (realm === "admin" ? "/api/platform/auth" : "/api/auth");
 
+/** "Too many requests" means wait, never "signed out": a busy minute must not send anybody to the sign-in page. */
+async function whenFree(ask: () => Promise<Response>): Promise<Response> {
+  let res = await ask();
+  for (let i = 0; res.status === 429 && i < 12; i++) {
+    await new Promise((r) => setTimeout(r, 4000 + Math.random() * 2000));
+    res = await ask();
+  }
+  return res;
+}
+
 export function refresh(realm: Realm): Promise<boolean> {
-  refreshing[realm] ??= fetch(`${API_URL}${authBase(realm)}/refresh`, {
+  refreshing[realm] ??= whenFree(() => fetch(`${API_URL}${authBase(realm)}/refresh`, {
     method: "POST",
     credentials: "include",
     headers: { "X-Requested-With": "XMLHttpRequest" },
-  })
+  }))
     .then(async (r) => {
       // 204: nobody is signed in on this browser.
       if (!r.ok || r.status === 204) {
@@ -66,16 +76,20 @@ export interface RequestOptions {
 }
 
 async function send(method: string, path: string, opts: RequestOptions): Promise<Response> {
+  return method === "GET" ? whenFree(() => sendOnce(method, path, opts)) : sendOnce(method, path, opts);
+}
+
+async function sendOnce(method: string, path: string, opts: RequestOptions): Promise<Response> {
   const realm = opts.realm ?? "user";
   const headers: Record<string, string> = { "X-Requested-With": "XMLHttpRequest", Accept: "application/json, application/pdf, image/*" };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (opts.body !== undefined && !(opts.body instanceof FormData)) headers["Content-Type"] = "application/json";
   if (tokens[realm]) headers.Authorization = `Bearer ${tokens[realm]}`;
   if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
   return fetch(`${API_URL}${path}`, {
     method,
     headers,
     credentials: "include",
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    body: opts.body === undefined ? undefined : opts.body instanceof FormData ? opts.body : JSON.stringify(opts.body),
     signal: opts.signal,
   });
 }

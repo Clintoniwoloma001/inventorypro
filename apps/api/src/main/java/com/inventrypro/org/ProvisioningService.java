@@ -177,7 +177,7 @@ public class ProvisioningService {
         users.save(owner);
         db.insert("user_roles", map("user_id", owner.getId(), "role_id", roleIds.get(RoleTemplate.owner(product))));
 
-        chart.install();
+        chart.install(product == Product.HOSPITAL);
         taxDefaults.install(b.country());
         catalogDefaults.install(b.industry());
         moneyAccounts.createDefault("CASH", "Cash at " + branch.getName(), branch.getId());

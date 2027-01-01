@@ -1,19 +1,25 @@
 import clsx from "clsx";
 import { AlertTriangle, ArrowLeft, Lock, Phone, Pill, Plus, Trash2, UserRound } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { addDays, SearchBox, Tabs, useCan, useDebounced } from "../../components/kit";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { addDays, ScanButton, SearchBox, ShelfExpiry, Tabs, useCan, useDebounced, useFeature, useScanner, useToast } from "../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Spinner } from "../../components/ui";
 import { ApiError, errorMessage } from "../../lib/api";
 import { date, money } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
 import type { Page } from "../../lib/types";
-import { Combobox, DateRange, departmentOptions, Facts, FormDialog, ItemPicker, List, Paged, Pick, query, sentence, Status, useDepartments, useH, useHospitalTime, useSave, useStockOptions, valuesFrom, type Col, type F, type Stock } from "./kit";
+import { KINDS, PaymentFields, paymentBody, type Payment, type Price, type Unbilled } from "./Bills";
+import { Chips } from "./clinical/Chips";
+import { Combobox, DateRange, departmentOptions, Facts, ItemPicker, List, Paged, Pick, query, scannedItem, sentence, Status, useDepartments, useH, useHospitalTime, useSave, useStockOptions, type Col, type Stock } from "./kit";
+import { PatientForm } from "./Patients";
+import type { Cover, PriceLine } from "./care/Hmo";
 
 interface Patient { id: number; patientNo: string; fullName: string; sex: string | null; dateOfBirth: string | null; phone: string | null; allergies: string | null; status: string; lastDispensedOn?: string | null; addressLine?: string | null; nextOfKin?: string | null; nextOfKinPhone?: string | null; current?: Supply[] }
-interface Supply { productId: number; productName: string; unitCode: string; quantity: number; nextRefillDate: string; dispenseNo: string; dispensedOn: string; givenByName: string; receivedByName: string; daysToRefill: number; due: boolean }
+export interface Supply { productId: number; productName: string; unitCode: string; quantity: number; nextRefillDate: string; dispenseNo: string; dispensedOn: string; givenByName: string; receivedByName: string; daysToRefill: number; due: boolean }
 interface Given { id: number; dispenseNo: string; kind: string; originalId: number | null; originalNo: string | null; patientId: number | null; patientNo: string | null; patientName: string | null; departmentId: number | null; departmentName: string | null; warehouseName: string; prescriber: string | null; givenByName: string; receivedByName: string; receivedByRelation: string | null; receivedByPhone: string | null; notes: string | null; totalValue?: number; earlyRefill: boolean; createdAt: string; items?: string; nextRefillDate?: string | null }
-interface GivenLine { id: number; productName: string; unitCode: string; batchNo: string | null; quantity: number; directions: string | null; daysSupply: number | null; nextRefillDate: string | null; earlyRefill: boolean; previousRefillDate: string | null; earlyReason: string | null; returned: number }
+/** What may be given: expired stock is held, never given. */
+const inDate = (s: Stock) => Number(s.quantity) - Number(s.expiredQuantity ?? 0);
+interface GivenLine { id: number; productName: string; unitCode: string; batchNo: string | null; expiryDate: string | null; quantity: number; directions: string | null; daysSupply: number | null; nextRefillDate: string | null; earlyRefill: boolean; previousRefillDate: string | null; earlyReason: string | null; returned: number }
 interface Early { productId: number; name: string; nextRefillDate: string; lastDispensedOn: string; lastQuantity: number; unitCode: string; givenBy: string; receivedBy: string; dispenseNo: string }
 
 const RELATIONS = ["Self", "Parent", "Spouse", "Child", "Relative", "Carer", "Ward nurse", "Other"];
@@ -44,7 +50,7 @@ function recordCols(stamp: (v: unknown) => string): Col<Given>[] {
   ];
 }
 
-function Records({ patientId }: { patientId?: number }) {
+export function Records({ patientId }: { patientId?: number }) {
   const [params, setParams] = useSearchParams();
   const { stamp, today } = useHospitalTime();
   const [q, setQ] = useState("");
@@ -85,7 +91,7 @@ function Refills() {
   );
 }
 
-function DispenseView({ id, onClose }: { id: number; onClose: () => void }) {
+export function DispenseView({ id, onClose }: { id: number; onClose: () => void }) {
   const can = useCan();
   const { stamp } = useHospitalTime();
   const [back, setBack] = useState(false);
@@ -104,7 +110,7 @@ function DispenseView({ id, onClose }: { id: number; onClose: () => void }) {
             {d.lines.map((l) => (
               <li key={l.id} className="rounded-xl bg-cloud p-4 text-sm">
                 <div className="flex flex-wrap justify-between gap-2"><p className="font-semibold text-navy">{l.productName}</p><p className="num font-semibold text-navy">{Number(l.quantity)} {l.unitCode}{Number(l.returned) > 0 && <span className="font-normal text-slate"> ({Number(l.returned)} returned)</span>}</p></div>
-                <p className="mt-1 text-slate">{[l.directions, l.batchNo && `Batch ${l.batchNo}`, l.daysSupply && `${l.daysSupply} days`, l.nextRefillDate && `Next refill ${date(l.nextRefillDate)}`].filter(Boolean).join(" · ")}</p>
+                <p className="mt-1 text-slate">{[l.directions, l.batchNo && `Batch ${l.batchNo}`, l.expiryDate && `Expires ${date(l.expiryDate)}`, l.daysSupply && `${l.daysSupply} days`, l.nextRefillDate && `Next refill ${date(l.nextRefillDate)}`].filter(Boolean).join(" · ")}</p>
                 {l.earlyRefill && <p className="mt-2 flex gap-2 text-danger"><AlertTriangle className="size-4 shrink-0" aria-hidden /><span>Given before the refill date of {date(l.previousRefillDate)}. Reason: {l.earlyReason}</span></p>}
               </li>
             ))}
@@ -134,22 +140,31 @@ function GiveBack({ d, lines, onClose }: { d: Given; lines: GivenLine[]; onClose
   );
 }
 
-interface Line { item: Stock; quantity: string; days: string; refill: string; directions: string; batch: string; reason: string }
+interface Line { item: Stock; quantity: string; days: string; refill: string; directions: string; batch: string; reason: string; price: string }
 
-function useStore() {
+/** Medicines run out on a date; gauze and the like do not. */
+const runsOut = (i: Stock) => !i.supplyType || i.supplyType === "PHARMACEUTICALS";
+const usual = (i: Stock) => Number(i.sellingPrice ?? 0);
+const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Starts at the store of the person's own department (a pharmacist's is the pharmacy), or the main store. */
+function useStore(own = false) {
   const o = useStockOptions();
+  const department = useUserSession().me?.employee?.departmentId;
   const [store, setStore] = useState("");
   const stores = o.data?.stores.filter((s) => s.status === "ACTIVE") ?? [];
-  return { stores, store: store || String(stores.find((s) => s.defaultStore)?.id ?? stores[0]?.id ?? ""), setStore, loading: o.isLoading };
+  return { stores, store: store || String(((own && department && stores.find((s) => s.departmentId === department)) || stores.find((s) => s.defaultStore) || stores[0])?.id ?? ""), setStore, loading: o.isLoading };
 }
 
-export function DispenseToPatient() {
+/** The counter: scan or pick items, and charge for them with a receipt or an invoice, in one go. As a bill, it starts from what the patient has not been charged for. */
+export function DispenseToPatient({ bill }: { bill?: boolean }) {
+  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
   const can = useCan();
   const { me } = useUserSession();
   const { today } = useHospitalTime();
-  const { stores, store, setStore } = useStore();
+  const { stores, store, setStore } = useStore(true);
   const patientId = params.get("patient") ?? "";
   const [q, setQ] = useState("");
   const term = useDebounced(q, 200);
@@ -163,10 +178,53 @@ export function DispenseToPatient() {
   const [registering, setRegistering] = useState(false);
   const p = patient.data;
   const taker = relation === "Self" ? p?.fullName ?? "" : receiver;
-  const save = useSave<void>(() => ({ path: "/dispensing/patient", body: {
-    patientId: Number(patientId), warehouseId: Number(store), prescriber: prescriber || null, receivedByName: taker, receivedByRelation: relation, receivedByPhone: phone || null,
-    lines: lines.map((l) => ({ productId: l.item.id, quantity: Number(l.quantity), batchNo: l.batch || null, daysSupply: l.days ? Number(l.days) : null, nextRefillDate: l.refill || null, directions: l.directions || null, earlyReason: l.reason || null })),
-  } }), { say: (r) => `Dispensed, ${r.number}`, quiet: true, then: (r) => nav(`/hospital/dispensing?view=${r.id}`) });
+  const giving = can("hospital.dispensing.create");
+  const charging = useFeature("HOSPITAL_BILLING") && can("patient_billing.create");
+  const reprice = can("patient_billing.adjust");
+  const [charge, setCharge] = useState<"PAY" | "LATER" | "NONE">(can("patient_billing.payments") ? "PAY" : "LATER");
+  const waiting = useH<Unbilled[]>(charging && patientId ? `/bills/unbilled?patientId=${patientId}` : null);
+  const priced = useH<Price[]>(charging ? "/bills/prices" : null);
+  const [left, setLeft] = useState<Record<string, { on: boolean; price: string }>>({});
+  const [services, setServices] = useState<{ s: Price; quantity: string }[]>([]);
+  const [discount, setDiscount] = useState({ amount: "", why: "" });
+  const [payer, setPayer] = useState({ kind: "PATIENT", name: "", code: "", hmo: "" });
+  const covers = useH<Cover[]>(charging && can("hmo.view") && patientId ? `/hmo/covers?patientId=${patientId}` : null);
+  const inForce = (covers.data ?? []).filter((c) => c.inForce);
+  const tariff = useH<{ lines: PriceLine[] }>(payer.hmo ? `/hmo/${payer.hmo}/prices` : null);
+  /** The price agreed with the chosen HMO. The server applies the same one, whatever this screen shows. */
+  const agreed = (x: { productId?: number | null; serviceId?: number | null }) => (payer.hmo ? tariff.data?.lines.find((l) => (x.productId ? l.productId === x.productId : !!x.serviceId && l.serviceId === x.serviceId)) : undefined);
+  const deal = (x: { productId?: number | null; serviceId?: number | null }, normal: number) => { const a = agreed(x); return a?.price != null ? Number(a.price) : normal; };
+  const [pay, setPay] = useState<Payment>({ method: "CASH", amount: "", tendered: "", reference: "" });
+  const keyOf = (u: Unbilled) => `${u.sourceType}${u.sourceId}`;
+  const older = (waiting.data ?? []).map((u) => ({ u, on: left[keyOf(u)]?.on ?? !!bill, price: left[keyOf(u)]?.price ?? "" }));
+  const duePrice = (o: (typeof older)[number]) => (o.u.price == null && o.price !== "" ? Number(o.price) : deal(o.u, Number(o.u.price ?? 0)));
+  const priceOf = (l: Line) => (l.price !== "" ? Number(l.price) : deal({ productId: l.item.id }, usual(l.item)));
+  const charged = charging && charge !== "NONE";
+  const subtotal = cents(lines.reduce((t, l) => t + cents(priceOf(l) * (Number(l.quantity) || 0)), 0) + older.filter((o) => o.on).reduce((t, o) => t + cents(duePrice(o) * Number(o.u.quantity)), 0) + services.reduce((t, x) => t + cents(deal({ serviceId: x.s.id }, Number(x.s.price)) * (Number(x.quantity) || 0)), 0));
+  const total = cents(subtotal - (Number(discount.amount) || 0));
+  const unpriced = charged && (lines.some((l) => l.price === "" && !usual(l.item)) || older.some((o) => o.on && o.u.price == null && o.price === ""));
+  const chosen = [...lines.map((l) => ({ productId: l.item.id, serviceId: null as number | null, name: l.item.name })), ...older.filter((o) => o.on).map((o) => ({ productId: o.u.productId, serviceId: o.u.serviceId, name: o.u.description })), ...services.map((x) => ({ productId: null, serviceId: x.s.id, name: x.s.name }))];
+  const notCovered = chosen.filter((x) => agreed(x)?.covered === false).map((x) => x.name), needCode = chosen.filter((x) => agreed(x)?.needsAuthorisation).map((x) => x.name);
+  const extras = older.filter((o) => o.on).length + services.length;
+  const addItem = (item: Stock, quantity = "") => { save.reset(); setLines((ls) => (ls.some((l) => l.item.id === item.id) ? ls.map((l) => (l.item.id === item.id ? { ...l, quantity: String((Number(l.quantity) || 0) + 1) } : l)) : [...ls, { item, quantity, days: "", refill: "", directions: "", batch: "", reason: "", price: "" }])); };
+  const onScan = async (code: string) => {
+    if (!p || !giving) return toast({ tone: "error", title: "Choose the patient first" });
+    try {
+      const item = await scannedItem(code, store);
+      if (!item) toast({ tone: "error", title: `No item has the code ${code}` });
+      else if (Number(item.quantity) <= 0) toast({ tone: "error", title: `${item.name} is out of stock in this store` });
+      else addItem(item, "1");
+    } catch (e) { toast({ tone: "error", title: errorMessage(e) }); }
+  };
+  useScanner((c) => void onScan(c), !registering);
+  const save = useSave<void>(() => {
+    const dispense = { patientId: Number(patientId), warehouseId: Number(store), prescriber: prescriber || null, receivedByName: taker, receivedByRelation: relation, receivedByPhone: phone || null,
+    lines: lines.map((l) => ({ productId: l.item.id, quantity: Number(l.quantity), batchNo: l.batch || null, daysSupply: l.days ? Number(l.days) : null, nextRefillDate: l.refill || null, directions: l.directions || null, earlyReason: l.reason || null })) };
+    if (!charged) return { path: "/dispensing/patient", body: dispense };
+    const others = [...older.filter((o) => o.on).map((o) => ({ productId: o.u.productId, serviceId: o.u.serviceId, sourceType: o.u.sourceType, sourceId: o.u.sourceId, quantity: Number(o.u.quantity), unitPrice: o.u.price == null ? Number(o.price) : null })), ...services.map((x) => ({ serviceId: x.s.id, quantity: Number(x.quantity) }))];
+    const money = { discount: Number(discount.amount) || null, discountReason: discount.why || null, payer: payer.kind, hmoId: payer.hmo ? Number(payer.hmo) : null, payerName: payer.kind === "PATIENT" ? null : payer.name, authorisation: payer.kind === "PATIENT" ? null : payer.code || null, payment: charge === "PAY" && total > 0 ? paymentBody(pay, total) : null };
+    return lines.length ? { path: "/bills/checkout", body: { dispense, prices: Object.fromEntries(lines.filter((l) => l.price !== "").map((l) => [l.item.id, Number(l.price)])), services: others, ...money } } : { path: "/bills", body: { patientId: Number(patientId), lines: others, ...money } };
+  }, { say: (r) => (charged ? `Bill ${r.number} saved` : `Dispensed, ${r.number}`), quiet: true, then: (r) => nav(charged ? `/hospital/bills?view=${r.id}` : `/hospital/dispensing?view=${r.id}`) });
   // What the server says is not due wins over what this screen had loaded a moment ago.
   const refused = save.error instanceof ApiError && save.error.code === "EARLY_REFILL" ? (save.error.details.lines as Early[]) : [];
   const early = (l: Line): Early | null => {
@@ -176,36 +234,38 @@ export function DispenseToPatient() {
   };
   const change = (i: number, c: Partial<Line>) => setLines((ls) => ls.map((l, n) => (n === i ? { ...l, ...c } : l)));
   const blocked = lines.some((l) => early(l) && (l.reason.trim().length < 5 || !can("hospital.dispensing.early")));
-  const ready = !!p && lines.length > 0 && lines.every((l) => Number(l.quantity) > 0 && (l.days || l.refill)) && !!taker.trim() && !blocked;
+  const ready = !!p && (lines.length > 0 || (charged && extras > 0)) && lines.every((l) => Number(l.quantity) > 0 && (l.days || l.refill || !runsOut(l.item))) && services.every((x) => Number(x.quantity) > 0) && (!lines.length || !!taker.trim()) && !blocked
+    && (!charged || (!unpriced && total >= 0 && (!Number(discount.amount) || discount.why.trim().length >= 3) && (payer.kind === "PATIENT" || !!payer.name.trim()) && (!payer.hmo || (!!tariff.data && !notCovered.length && (!needCode.length || !!payer.code.trim())))));
   const same = taker.trim().toLowerCase() === me!.user.name.toLowerCase();
   return (
     <>
-      <Link to="/hospital/dispensing" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-slate hover:text-navy"><ArrowLeft className="size-4" aria-hidden />Dispensing</Link>
-      <PageHeader title="Dispense to a patient" />
+      <Link to={bill ? "/hospital/bills" : "/hospital/dispensing"} className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-slate hover:text-navy"><ArrowLeft className="size-4" aria-hidden />{bill ? "Patient bills" : "Dispensing"}</Link>
+      <PageHeader title={bill ? "New bill" : "Dispense to a patient"} description={giving && charging ? "Scan items to hand over and charge for them together." : undefined} />
       <div className="grid items-start gap-6 lg:grid-cols-[1.7fr_1fr]">
         <div className="flex flex-col gap-6">
           <Card title="Patient" actions={can("hospital.patients.manage") && <Button size="sm" variant="secondary" onClick={() => setRegistering(true)}><Plus className="size-4" aria-hidden />New patient</Button>}>
             <Combobox wide label="Patient" all="Find by name, ID or phone" value={patientId} chosen={p ? `${p.fullName} (${p.patientNo})` : undefined} onSearch={setQ} loading={found.isFetching} options={(found.data?.items ?? []).filter((x) => x.status === "ACTIVE").map((x) => ({ id: x.id, label: x.fullName, note: [x.patientNo, x.phone].filter(Boolean).join(" · ") }))}
-              onChange={(id) => { save.reset(); setLines([]); setParams(id ? { patient: id } : {}, { replace: true }); }} />
+              onChange={(id) => { save.reset(); setLines([]); setLeft({}); setServices([]); setPayer({ kind: "PATIENT", name: "", code: "", hmo: "" }); setParams(id ? { patient: id } : {}, { replace: true }); }} />
             {p && <div className="mt-4 flex flex-col gap-3 text-sm">
               <p className="flex items-center gap-2 text-slate"><UserRound className="size-4" aria-hidden />{[p.sex && sentence(p.sex), p.dateOfBirth && `born ${date(p.dateOfBirth)}`, p.phone].filter(Boolean).join(" · ") || "No other details"}</p>
               {p.allergies && <Alert tone="error" title="Allergies">{p.allergies}</Alert>}
             </div>}
           </Card>
-          {p && <Card title="Items" actions={stores.length > 1 && <Pick label="Store" value={store} onChange={(v) => { setStore(v); setLines([]); }} options={stores.map((s) => [s.id, s.name])} />}>
-            <ItemPicker store={store} inStockOnly exclude={lines.map((l) => l.item.id)} onPick={(item) => { save.reset(); setLines((ls) => [...ls, { item, quantity: "", days: "", refill: "", directions: "", batch: "", reason: "" }]); }} />
+          {p && giving && <Card title={bill ? "Items to hand over now" : "Items"} actions={stores.length > 1 && <Pick label="Store" value={store} onChange={(v) => { setStore(v); setLines([]); }} options={stores.map((s) => [s.id, s.name])} />}>
+            <div className="flex gap-2"><div className="min-w-0 flex-1"><ItemPicker store={store} inStockOnly exclude={lines.map((l) => l.item.id)} placeholder="Scan a label, or type a name or code" onCode={(c) => void onScan(c)} onPick={(item) => addItem(item)} /></div><ScanButton onScan={(c) => void onScan(c)} /></div>
             <ul className="mt-4 flex flex-col gap-4">
               {lines.map((l, i) => {
                 const e = early(l);
                 return (
                   <li key={l.item.id} className={clsx("rounded-xl p-4 ring-1", e ? "bg-danger-50 ring-danger/30" : "ring-line")}>
-                    <div className="mb-3 flex items-start justify-between gap-3"><div><p className="font-semibold text-navy">{l.item.name}</p><p className="num text-xs text-slate">{Number(l.item.quantity)} {l.item.unitCode} in this store</p></div><button className="rounded-lg p-1.5 text-slate hover:text-danger" aria-label={`Remove ${l.item.name}`} onClick={() => setLines(lines.filter((_, n) => n !== i))}><Trash2 className="size-4" /></button></div>
+                    <div className="mb-3 flex items-start justify-between gap-3"><div><p className="font-semibold text-navy">{l.item.name}</p><p className="num text-xs text-slate">{Number(l.item.quantity)} {l.item.unitCode} in this store{charged && usual(l.item) > 0 && ` · ${money(usual(l.item))} each`}</p><ShelfExpiry item={l.item} unit={l.item.unitCode} /></div><div className="flex items-start gap-2">{charged && <b className="num pt-0.5 text-navy">{money(cents(priceOf(l) * (Number(l.quantity) || 0)))}</b>}<button className="rounded-lg p-1.5 text-slate hover:text-danger" aria-label={`Remove ${l.item.name}`} onClick={() => setLines(lines.filter((_, n) => n !== i))}><Trash2 className="size-4" /></button></div></div>
                     <div className="grid gap-3 sm:grid-cols-3">
-                      <Input label={`Quantity (${l.item.unitCode})`} type="number" min={0} max={Number(l.item.quantity)} step={l.item.allowsFraction ? "any" : 1} value={l.quantity} onChange={(x) => change(i, { quantity: x.target.value })} />
-                      <Input label="Days it lasts" type="number" min={1} max={730} value={l.days} onChange={(x) => change(i, { days: x.target.value, refill: Number(x.target.value) > 0 && Number(x.target.value) <= 730 ? addDays(today, Number(x.target.value)) : "" })} />
-                      <Input label="Next refill date" type="date" min={addDays(today, 1)} value={l.refill} onChange={(x) => change(i, { refill: x.target.value, days: "" })} />
+                      <Input label={`Quantity (${l.item.unitCode})`} type="number" min={0} max={inDate(l.item)} step={l.item.allowsFraction ? "any" : 1} value={l.quantity} onChange={(x) => change(i, { quantity: x.target.value })} />
+                      <Input label={runsOut(l.item) ? "Days it lasts" : "Days it lasts (optional)"} type="number" min={1} max={730} value={l.days} onChange={(x) => change(i, { days: x.target.value, refill: Number(x.target.value) > 0 && Number(x.target.value) <= 730 ? addDays(today, Number(x.target.value)) : "" })} />
+                      <Input label={runsOut(l.item) ? "Next refill date" : "Next refill date (optional)"} type="date" min={addDays(today, 1)} value={l.refill} onChange={(x) => change(i, { refill: x.target.value, days: "" })} />
                       <div className="sm:col-span-2"><Input label="Directions (optional)" placeholder="One tablet twice a day after food" value={l.directions} onChange={(x) => change(i, { directions: x.target.value })} /></div>
                       {l.item.trackBatch && <Input label="Batch (optional)" placeholder="First to expire" value={l.batch} onChange={(x) => change(i, { batch: x.target.value })} />}
+                      {charged && (reprice || !usual(l.item)) && <Input label="Price of one (₦)" type="number" min={0} step="any" placeholder={usual(l.item) ? String(usual(l.item)) : "No price set"} value={l.price} onChange={(x) => change(i, { price: x.target.value })} />}
                     </div>
                     {e && <div className="mt-4 border-t border-danger/20 pt-4">
                       <p className="flex gap-2 text-sm font-semibold text-danger"><AlertTriangle className="size-5 shrink-0" aria-hidden />Not due until {date(e.nextRefillDate)}</p>
@@ -226,17 +286,36 @@ export function DispenseToPatient() {
             </div>
             {same && <div className="mt-4"><Alert tone="error">You cannot give items out and collect them yourself.</Alert></div>}
           </Card>}
+          {p && charging && <Card title="Charge" actions={giving && lines.length > 0 && <Chips label="Charge" value={charge} onChange={setCharge} options={[...(can("patient_billing.payments") ? [["PAY", "Paid now"] as const] : []), ["LATER", "Invoice to pay later"] as const, ["NONE", "Do not charge now"] as const]} />}>
+            {!charged ? <p className="text-sm text-slate">These items will wait under Patient bills, Not billed yet.</p> : <div className="flex flex-col gap-5">
+              {!(giving && lines.length > 0) && can("patient_billing.payments") && <Chips label="Payment" value={charge} onChange={setCharge} options={[["PAY", "Paid now"], ["LATER", "Invoice to pay later"]]} />}
+              {older.length > 0 && <fieldset><legend className="mb-2 text-sm font-semibold">Already received and not billed</legend><ul className="divide-y divide-line rounded-xl ring-1 ring-line">{older.map((o) => <li key={keyOf(o.u)} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <label className="flex min-w-0 items-start gap-2.5"><input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-emerald)]" checked={o.on} onChange={(x) => setLeft({ ...left, [keyOf(o.u)]: { on: x.target.checked, price: o.price } })} /><span><b className="text-navy">{o.u.description}</b><span className="num block text-xs text-slate">{o.u.productId ? `${Number(o.u.quantity)} ${o.u.unitCode} · ` : ""}{date(o.u.at)} · {o.u.reference}</span></span></label>
+                {o.u.price == null ? <span className="w-32"><Input label="Price (₦)" type="number" min={0} step="any" value={o.price} onChange={(x) => setLeft({ ...left, [keyOf(o.u)]: { on: true, price: x.target.value } })} /></span> : <span className="num">{money(cents(duePrice(o) * Number(o.u.quantity)))}</span>}</li>)}</ul></fieldset>}
+              <div><Combobox wide label="Add a service" all="Add a consultation, test or other service" value="" options={(priced.data ?? []).filter((s) => !services.some((x) => x.s.id === s.id)).map((s) => ({ id: s.id, label: s.name, note: `${KINDS.find(([k]) => k === s.kind)?.[1]} · ${money(s.price)}` }))} onChange={(id) => { const s = priced.data?.find((x) => String(x.id) === id); if (s) setServices([...services, { s, quantity: "1" }]); }} />
+                {services.length > 0 && <ul className="mt-3 flex flex-col gap-2">{services.map((x, i) => <li key={x.s.id} className="flex items-center gap-3 text-sm"><span className="min-w-0 flex-1 font-medium text-navy">{x.s.name}</span><input type="number" min={1} aria-label={`Number of ${x.s.name}`} className="input num w-20 px-2.5 py-1.5 text-right" value={x.quantity} onChange={(e) => setServices(services.map((y, n) => (n === i ? { ...y, quantity: e.target.value } : y)))} /><span className="num w-28 text-right">{money(cents(deal({ serviceId: x.s.id }, Number(x.s.price)) * (Number(x.quantity) || 0)))}</span><button type="button" aria-label={`Remove ${x.s.name}`} className="p-1 text-slate hover:text-danger" onClick={() => setServices(services.filter((_, n) => n !== i))}><Trash2 className="size-4" /></button></li>)}</ul>}</div>
+              <div className="grid gap-4 sm:grid-cols-3"><Select label="Who pays" value={payer.hmo ? `H${payer.hmo}` : payer.kind} onChange={(x) => { const v = x.target.value, c = inForce.find((y) => `H${y.hmoId}` === v); setPayer({ kind: c ? "HMO" : v, name: c?.hmoName ?? "", code: "", hmo: c ? String(c.hmoId) : "" }); }}><option value="PATIENT">The patient</option>{inForce.map((c) => <option key={c.id} value={`H${c.hmoId}`}>{c.hmoName}, member {c.memberNo}</option>)}<option value="HMO">{inForce.length ? "Another HMO" : "An HMO"}</option><option value="COMPANY">A company</option></Select>
+                {payer.kind !== "PATIENT" && <>{!payer.hmo && <Input label="Its name" value={payer.name} onChange={(x) => setPayer({ ...payer, name: x.target.value })} />}<Input label={needCode.length ? "Authorisation code" : "Authorisation code (optional)"} value={payer.code} onChange={(x) => setPayer({ ...payer, code: x.target.value })} /></>}
+                {reprice && payer.kind === "PATIENT" && <><Input label="Discount (₦)" type="number" min={0} step="any" value={discount.amount} onChange={(x) => setDiscount({ ...discount, amount: x.target.value })} />{Number(discount.amount) > 0 && <Input label="Why" value={discount.why} onChange={(x) => setDiscount({ ...discount, why: x.target.value })} />}</>}</div>
+              <p className="flex items-baseline justify-between border-t border-line pt-4"><span className="font-semibold">Total to pay</span><b className="num text-2xl text-navy" aria-live="polite">{money(total)}</b></p>
+              {payer.hmo && tariff.data && <p className="text-sm text-slate">Prices agreed with {payer.name} are used.</p>}
+              {notCovered.length > 0 && <Alert tone="error" title={`${payer.name} does not pay for ${notCovered.join(", ")}`}>Put it on a separate bill for the patient.</Alert>}
+              {needCode.length > 0 && !payer.code.trim() && <Alert tone="warning">{payer.name} must approve {needCode.join(", ")} first. Enter its code.</Alert>}
+              {unpriced && <Alert tone="warning">Something has no price. Enter it above, or set it once in Inventory or the price list.</Alert>}
+              {charge === "PAY" && total > 0 && <PaymentFields v={pay} set={setPay} due={total} />}
+            </div>}
+          </Card>}
           {save.error && refused.length === 0 && <Alert tone="error">{errorMessage(save.error)}</Alert>}
-          {p && lines.length > 0 && <div className="flex flex-wrap items-center justify-end gap-3"><p className="text-sm text-slate">Recorded as given by {me!.user.name}</p><Button size="lg" loading={save.isPending} disabled={!ready || same} onClick={() => save.mutate()}>Dispense</Button></div>}
+          {p && (lines.length > 0 || extras > 0) && <div className="flex flex-wrap items-center justify-end gap-3"><p className="text-sm text-slate">Recorded as {lines.length ? "given" : "billed"} by {me!.user.name}</p><Button size="lg" loading={save.isPending} disabled={!ready || (same && lines.length > 0)} onClick={() => save.mutate()}>{!charged ? "Dispense" : `${lines.length ? "Dispense and " : ""}${charge === "PAY" ? "take payment" : "make invoice"}`.replace(/^./, (c) => c.toUpperCase())}</Button></div>}
         </div>
-        {p && <Card title="Has now"><Holding rows={p.current ?? []} /></Card>}
+        {p && giving && <Card title="Has now"><Holding rows={p.current ?? []} /></Card>}
       </div>
       {registering && <PatientForm onClose={() => setRegistering(false)} onDone={(id) => setParams({ patient: String(id) })} />}
     </>
   );
 }
 
-function Holding({ rows }: { rows: Supply[] }) {
+export function Holding({ rows }: { rows: Supply[] }) {
   if (!rows.length) return <p className="text-sm text-slate">Nothing with a refill date.</p>;
   return <ul className="divide-y divide-line text-sm">{rows.map((c) => (
     <li key={c.productId} className="py-3 first:pt-0"><div className="flex justify-between gap-3"><b className="text-navy">{c.productName}</b><Badge tone={c.due ? "green" : "red"}>{c.due ? "Refill due" : `${c.daysToRefill} day${c.daysToRefill === 1 ? "" : "s"} to go`}</Badge></div>
@@ -269,79 +348,13 @@ export function IssueToDepartment() {
             <Field label="Collected by"><Combobox wide label="Collected by" all="Find a member of staff" value={taker} chosen={name} onSearch={setQ} loading={people.isFetching} onChange={(id) => { setTaker(id); setName(people.data?.items.find((p) => String(p.id) === id)?.fullName ?? ""); }} options={(people.data?.items ?? []).map((p) => ({ id: p.id, label: p.fullName, note: p.employeeNo }))} /></Field>
           </div>
           <ItemPicker store={store} inStockOnly exclude={lines.map((l) => l.item.id)} onPick={(item) => setLines([...lines, { item, quantity: "" }])} />
-          {lines.map((l, i) => <div key={l.item.id} className="flex items-center gap-3 border-b border-line pb-3 text-sm"><span className="min-w-0 flex-1"><b className="text-navy">{l.item.name}</b><span className="num block text-xs text-slate">{Number(l.item.quantity)} {l.item.unitCode} in store</span></span>
+          {lines.map((l, i) => <div key={l.item.id} className="flex items-center gap-3 border-b border-line pb-3 text-sm"><span className="min-w-0 flex-1"><b className="text-navy">{l.item.name}</b><span className="num block text-xs text-slate">{Number(l.item.quantity)} {l.item.unitCode} in store</span><ShelfExpiry item={l.item} unit={l.item.unitCode} /></span>
             <input type="number" min={0} aria-label={`Quantity of ${l.item.name}`} className="input w-28 text-right" value={l.quantity} onChange={(e) => setLines(lines.map((x, n) => (n === i ? { ...x, quantity: e.target.value } : x)))} /><button className="p-1.5 text-slate hover:text-danger" aria-label={`Remove ${l.item.name}`} onClick={() => setLines(lines.filter((_, n) => n !== i))}><Trash2 className="size-4" /></button></div>)}
           <Input label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
           {save.error && <Alert tone="error">{errorMessage(save.error)}</Alert>}
           <Button className="self-end" loading={save.isPending} disabled={!dep || !taker || !lines.length || lines.some((l) => !(Number(l.quantity) > 0))} onClick={() => save.mutate()}>Issue items</Button>
         </div>
       </Card>
-    </>
-  );
-}
-
-const PATIENT_FIELDS: F[] = [
-  { name: "fullName", label: "Full name", required: true }, { name: "patientNo", label: "Patient ID", hint: "Given automatically if empty." }, { name: "phone", label: "Phone", type: "tel" }, { name: "dateOfBirth", label: "Date of birth", type: "date" },
-  { name: "sex", label: "Sex", type: "select", options: [["FEMALE", "Female"], ["MALE", "Male"], ["OTHER", "Other"]] }, { name: "status", label: "Status", type: "select", required: true, options: [["ACTIVE", "Active"], ["INACTIVE", "Not active"]] },
-  { name: "allergies", label: "Allergies", type: "textarea", wide: true }, { name: "addressLine", label: "Address", wide: true }, { name: "nextOfKin", label: "Next of kin" }, { name: "nextOfKinPhone", label: "Their phone", type: "tel" },
-];
-
-function PatientForm({ patient, onClose, onDone }: { patient?: Patient; onClose: () => void; onDone?: (id: number) => void }) {
-  const [sure, setSure] = useState(false);
-  return (
-    <FormDialog title={patient ? `Edit ${patient.fullName}` : "Register a patient"} fields={PATIENT_FIELDS} initial={valuesFrom(PATIENT_FIELDS, patient, { status: "ACTIVE" })} say={patient ? "Patient saved" : "Patient registered"} onClose={onClose} onDone={(r) => onDone?.(r.id)}
-      send={(b) => ({ method: patient ? "PUT" : "POST", path: patient ? `/patients/${patient.id}` : "/patients", body: { ...b, confirmNew: sure } })}>
-      {!patient && <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-emerald)]" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span>If somebody with the same name or phone is found, this is a different person.</span></label>}
-    </FormDialog>
-  );
-}
-
-export function Patients() {
-  const can = useCan();
-  const nav = useNavigate();
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(0);
-  const [adding, setAdding] = useState(false);
-  const term = useDebounced(q, 250);
-  const list = useH<Page<Patient>>(`/patients${query({ q: term, page })}`, { keep: true });
-  return (
-    <>
-      <PageHeader title="Patients" actions={can("hospital.patients.manage") && <Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Register patient</Button>} />
-      <Card>
-        <div className="mb-5"><SearchBox value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Name, patient ID or phone" /></div>
-        <Paged q={list} page={page} onPage={setPage} onOpen={(p) => nav(`/hospital/patients/${p.id}`)} empty={term ? "No patient matches." : "No patients yet."} cols={[
-          { head: "Patient", main: true, cell: (p) => <>{p.fullName}<span className="block text-xs font-normal text-slate">{p.patientNo}</span></> }, { head: "Phone", cell: (p) => p.phone ?? "—" }, { head: "Born", cell: (p) => (p.dateOfBirth ? date(p.dateOfBirth) : "—") },
-          { head: "Allergies", cell: (p) => (p.allergies ? <span className="font-medium text-danger">{p.allergies}</span> : "—") }, { head: "Last given items", cell: (p) => (p.lastDispensedOn ? date(p.lastDispensedOn) : "Never") },
-        ]} />
-      </Card>
-      {adding && <PatientForm onClose={() => setAdding(false)} onDone={(id) => nav(`/hospital/patients/${id}`)} />}
-    </>
-  );
-}
-
-export function PatientDetail() {
-  const { id } = useParams();
-  const can = useCan();
-  const [params, setParams] = useSearchParams();
-  const [edit, setEdit] = useState(false);
-  const q = useH<Patient>(`/patients/${id}`);
-  const p = q.data;
-  if (q.isLoading) return <Spinner />;
-  if (!p) return <Alert tone="error">{errorMessage(q.error)}</Alert>;
-  return (
-    <>
-      <Link to="/hospital/patients" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-slate hover:text-navy"><ArrowLeft className="size-4" aria-hidden />Patients</Link>
-      <PageHeader title={p.fullName} description={<span className="flex items-center gap-2">{p.patientNo}{p.status !== "ACTIVE" && <Status value={p.status} />}</span>} actions={<>{can("hospital.patients.manage") && <Button variant="secondary" onClick={() => setEdit(true)}>Edit</Button>}{can("hospital.dispensing.create") && p.status === "ACTIVE" && <Link to={`/hospital/dispensing/new?patient=${p.id}`}><Button><Pill className="size-4" aria-hidden />Dispense</Button></Link>}</>} />
-      <div className="flex flex-col gap-6">
-        {p.allergies && <Alert tone="error" title="Allergies">{p.allergies}</Alert>}
-        <div className="grid items-start gap-6 lg:grid-cols-2">
-          <Card title="Details"><Facts items={[["Sex", p.sex && sentence(p.sex)], ["Date of birth", p.dateOfBirth && date(p.dateOfBirth)], ["Phone", p.phone], ["Address", p.addressLine], ["Next of kin", [p.nextOfKin, p.nextOfKinPhone].filter(Boolean).join(", ")]]} /></Card>
-          <Card title="Has now"><Holding rows={p.current ?? []} /></Card>
-        </div>
-        {can("hospital.dispensing.view") && <Records patientId={p.id} />}
-      </div>
-      {edit && <PatientForm patient={p} onClose={() => setEdit(false)} />}
-      {params.get("view") && <DispenseView id={Number(params.get("view"))} onClose={() => setParams({})} />}
     </>
   );
 }

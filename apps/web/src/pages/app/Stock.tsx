@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { ClipboardList, PackagePlus, RefreshCcw, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { NumInput, Pager, ProductPicker, SearchBox, Table, Tabs, Th, WarehouseSelect, addDays, today, useCan, useDebounced, useToast, useWarehouse } from "../../components/kit";
+import { addDays, NumInput, Pager, ProductPicker, SearchBox, ShelfExpiry, Table, Tabs, Th, today, useCan, useDebounced, useToast, useWarehouse, WarehouseSelect } from "../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Input, PageHeader, Select, Spinner, Stat, Toggle, statusTone } from "../../components/ui";
 import { api, errorMessage, get } from "../../lib/api";
 import { date, dateTime, money, newKey, titleCase } from "../../lib/format";
@@ -117,7 +117,7 @@ export function Stock() {
               head={<><Th>Product</Th><Th right>On hand</Th><Th right>Available</Th><Th right>On order</Th><Th right>Re-order at</Th><Th right>Value</Th><Th>Status</Th><Th /></>}>
               {levels.data?.items.map((r) => (
                 <tr key={r.productId}>
-                  <td><p className="font-semibold text-navy">{r.name}</p><p className="text-xs text-slate">{r.sku}{r.categoryName ? ` · ${r.categoryName}` : ""}</p></td>
+                  <td><p className="font-semibold text-navy">{r.name}</p><p className="text-xs text-slate">{r.sku}{r.categoryName ? ` · ${r.categoryName}` : ""}</p><ShelfExpiry item={r} unit={r.unitCode} /></td>
                   <td className={clsx("num text-right font-semibold", r.stockStatus === "OUT" ? "text-danger" : r.stockStatus === "LOW" ? "text-[#9a6b00]" : "text-navy")}>{Number(r.quantity)} {r.unitCode}</td>
                   <td className="num text-right">{Number(r.available)}</td>
                   <td className="num text-right text-slate">{Number(r.onOrder) || "—"}</td>

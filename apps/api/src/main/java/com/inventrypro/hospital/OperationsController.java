@@ -27,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -113,6 +114,20 @@ public class OperationsController {
         stores.setSupplyType(id, t.supplyType());
     }
 
+    @PostMapping("/stock/stores")
+    @Can({"hospital.stock.manage", "clinical.settings"})
+    @RequiresFeature(Feature.HOSPITAL_STORES)
+    long addStore(@Valid @RequestBody StoreService.StoreForm f) {
+        return stores.saveStore(null, f);
+    }
+
+    @PutMapping("/stock/stores/{id}")
+    @Can({"hospital.stock.manage", "clinical.settings"})
+    @RequiresFeature(Feature.HOSPITAL_STORES)
+    long editStore(@PathVariable long id, @Valid @RequestBody StoreService.StoreForm f) {
+        return stores.saveStore(id, f);
+    }
+
     @PostMapping("/stock/opening")
     @Can("hospital.stock.manage")
     @RequiresFeature(Feature.HOSPITAL_STORES)
@@ -145,14 +160,14 @@ public class OperationsController {
 
     @GetMapping("/patients")
     @Can({"hospital.patients.view", "hospital.dispensing.create"})
-    PageResult patients(@RequestParam(required = false) String q, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "30") int size) {
-        return patients.list(q, page, size);
+    PageResult patients(@ModelAttribute PatientService.Find f, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "30") int size) {
+        return patients.list(f, page, size);
     }
 
     @GetMapping("/patients/{id}")
     @Can({"hospital.patients.view", "hospital.dispensing.create"})
     Row patient(@PathVariable long id) {
-        return patients.get(id).with("current", dispensing.current(id));
+        return patients.view(id).with("current", dispensing.current(id));
     }
 
     @PostMapping("/patients")

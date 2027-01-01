@@ -178,6 +178,30 @@ public class StockLedger {
                 map("p", productId, "w", warehouseId, "b", batchNo));
     }
 
+    /**
+     * Adds to each row what its item's batches say about expiry: {@code nextExpiry} and {@code daysLeft} of the first batch still in date, {@code expiredQuantity}
+     * and {@code expiredOn} of what has expired and is still held, and {@code undated} where a batch has no date. A batch can be used on its expiry date, not after.
+     */
+    public void expiry(java.util.Collection<Row> rows, String productKey, Collection<Long> stores, LocalDate today) {
+        List<Long> ids = rows.stream().map(r -> r.lng(productKey)).filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty() || (stores != null && stores.isEmpty())) return;
+        var p = map("ids", ids, "today", today);
+        if (stores != null) p.put("stores", stores);
+        java.util.Map<Long, Row> found = new java.util.HashMap<>();
+        db.list("SELECT h.product_id, MIN(x.expiry_date) FILTER (WHERE x.expiry_date >= :today) AS next_expiry, MAX(x.expiry_date) FILTER (WHERE x.expiry_date < :today) AS expired_on,"
+                + " COALESCE(SUM(h.quantity) FILTER (WHERE x.expiry_date < :today), 0) AS expired_quantity, BOOL_OR(x.expiry_date IS NULL) AS undated FROM ("
+                + "SELECT m.product_id, m.warehouse_id, m.batch_no, SUM(m.quantity) AS quantity FROM stock_movements m JOIN warehouses w ON w.tenant_id = m.tenant_id AND w.id = m.warehouse_id"
+                + " WHERE m.tenant_id = :tenantId AND m.product_id IN (:ids) AND m.batch_no IS NOT NULL" + (stores == null ? com.inventrypro.common.BranchScope.clause("w.branch_id") : " AND m.warehouse_id IN (:stores)")
+                + " GROUP BY m.product_id, m.warehouse_id, m.batch_no HAVING SUM(m.quantity) > 0) h LEFT JOIN product_batches x ON x.tenant_id = :tenantId AND x.product_id = h.product_id AND x.batch_no = h.batch_no GROUP BY h.product_id",
+                stores == null ? com.inventrypro.common.BranchScope.params(p) : p).forEach(r -> found.put(r.lng("productId"), r));
+        for (Row r : rows) {
+            Row e = r.lng(productKey) == null ? null : found.get(r.lng(productKey));
+            LocalDate next = e == null ? null : e.date("nextExpiry");
+            r.with("nextExpiry", next).with("daysLeft", next == null ? null : java.time.temporal.ChronoUnit.DAYS.between(today, next)).with("expiredOn", e == null ? null : e.date("expiredOn"))
+                    .with("expiredQuantity", e == null ? BigDecimal.ZERO : e.dec("expiredQuantity")).with("undated", e != null && e.bool("undated"));
+        }
+    }
+
     public void registerBatch(long productId, String batchNo, LocalDate expiry) {
         if (batchNo == null) return;
         db.update("""

@@ -59,7 +59,12 @@ public class StoreService {
     public record ItemForm(@Size(max = 50) String sku, @Size(max = 60) @Pattern(regexp = "[A-Za-z0-9\\-. $/+%]*") String barcode, @NotBlank @Size(max = 180) String name,
                            @Size(max = 2000) String description, @NotNull Long categoryId, @Size(max = 80) String brand, @NotNull Long unitId,
                            @NotNull @DecimalMin("0") BigDecimal unitCost, @DecimalMin("0") BigDecimal reorderLevel, @DecimalMin("0") BigDecimal reorderQuantity,
-                           Long preferredSupplierId, boolean trackBatch) {}
+                           Long preferredSupplierId, boolean trackBatch, @DecimalMin("0") BigDecimal sellingPrice) {
+        /** With no selling price of its own, an item is charged to patients at its cost. */
+        public ItemForm(String sku, String barcode, String name, String description, Long categoryId, String brand, Long unitId, BigDecimal unitCost, BigDecimal reorderLevel, BigDecimal reorderQuantity, Long preferredSupplierId, boolean trackBatch) {
+            this(sku, barcode, name, description, categoryId, brand, unitId, unitCost, reorderLevel, reorderQuantity, preferredSupplierId, trackBatch, null);
+        }
+    }
 
     /** Whatever the kind, quantities are positive; {@code reason} says which way they go. */
     public record Line(@NotNull Long productId, @NotNull @DecimalMin("0") BigDecimal quantity, @DecimalMin("0") BigDecimal unitCost, @Size(max = 60) String batchNo, LocalDate expiryDate) {}
@@ -78,7 +83,13 @@ public class StoreService {
 
     @Transactional
     public Row saveItem(Long id, ItemForm f) {
-        var form = new ProductService.ProductForm(f.sku(), f.barcode(), f.name(), f.description(), f.categoryId(), f.brand(), f.unitId(), f.unitCost(), f.unitCost(), null,
+        BigDecimal selling = f.sellingPrice();
+        if (selling == null) {
+            // Left out, the price follows the cost unless somebody has set one.
+            Row was = id == null ? null : db.require("Item", "SELECT selling_price, purchase_price FROM products WHERE tenant_id = :tenantId AND id = :id", map("id", id));
+            selling = was == null || was.dec("sellingPrice").compareTo(was.dec("purchasePrice")) == 0 ? f.unitCost() : was.dec("sellingPrice");
+        }
+        var form = new ProductService.ProductForm(f.sku(), f.barcode(), f.name(), f.description(), f.categoryId(), f.brand(), f.unitId(), f.unitCost(), selling, null,
                 f.reorderLevel(), f.reorderQuantity(), null, f.preferredSupplierId(), true, null, null, null, null, null, null);
         Row p = id == null ? products.create(form) : products.update(id, form);
         Row now = db.require("Item", "SELECT track_batch FROM products WHERE tenant_id = :tenantId AND id = :id", map("id", p.lng("id")));
@@ -109,9 +120,36 @@ public class StoreService {
     @Transactional(readOnly = true)
     public List<Row> stores() {
         return db.list("""
-                SELECT w.id, w.code, w.name, w.branch_id, b.name AS branch_name, w.is_default AS default_store, w.status FROM warehouses w
-                  JOIN branches b ON b.tenant_id = w.tenant_id AND b.id = w.branch_id WHERE w.tenant_id = :tenantId""" + BranchScope.clause("w.branch_id")
+                SELECT w.id, w.code, w.name, w.branch_id, b.name AS branch_name, w.is_default AS default_store, w.status, w.department_id, d.name AS department_name FROM warehouses w
+                  JOIN branches b ON b.tenant_id = w.tenant_id AND b.id = w.branch_id LEFT JOIN departments d ON d.tenant_id = w.tenant_id AND d.id = w.department_id WHERE w.tenant_id = :tenantId""" + BranchScope.clause("w.branch_id")
                 + " ORDER BY w.status, w.is_default DESC, w.name", BranchScope.params(map()));
+    }
+
+    public record StoreForm(@NotBlank @Size(max = 120) String name, Long departmentId, Long branchId, @Pattern(regexp = "ACTIVE|INACTIVE") String status) {}
+
+    /** A ward, laboratory, theatre or pharmacy store. Its department's staff record what they use from it and count it at the end of the day. */
+    @Transactional
+    public long saveStore(Long id, StoreForm f) {
+        String name = f.name().trim();
+        if (f.departmentId() != null) db.require("Department", "SELECT id FROM departments WHERE tenant_id = :tenantId AND id = :id", map("id", f.departmentId()));
+        if (db.count("SELECT COUNT(*) FROM warehouses WHERE tenant_id = :tenantId AND lower(name) = lower(:n) AND id <> :id", map("n", name, "id", id == null ? 0L : id)) > 0) throw ApiException.conflict("NAME_IN_USE", "There is already a store with that name.");
+        boolean close = "INACTIVE".equals(f.status());
+        if (id == null) {
+            long branch = f.branchId() == null ? settings.defaultBranchId() : f.branchId();
+            db.require("Branch", "SELECT id FROM branches WHERE tenant_id = :tenantId AND id = :id", map("id", branch));
+            Principals.requireBranch(branch);
+            long n = db.count("SELECT COUNT(*) FROM warehouses WHERE tenant_id = :tenantId", map()) + 1;
+            while (db.count("SELECT COUNT(*) FROM warehouses WHERE tenant_id = :tenantId AND code = :c", map("c", "STORE-" + n)) > 0) n++;
+            id = db.insertDoc("warehouses", map("branch_id", branch, "code", "STORE-" + n, "name", name, "department_id", f.departmentId(), "status", "ACTIVE", "is_default", false));
+        } else {
+            Row w = db.require("Store", "SELECT branch_id, is_default FROM warehouses WHERE tenant_id = :tenantId AND id = :id FOR UPDATE", map("id", id));
+            Principals.requireBranch(w.lng("branchId"));
+            if (close && w.bool("isDefault")) throw ApiException.rule("MAIN_STORE", "The main store stays open.");
+            if (close && db.count("SELECT COUNT(*) FROM stock_balances WHERE tenant_id = :tenantId AND warehouse_id = :id AND quantity > 0", map("id", id)) > 0) throw ApiException.rule("STORE_HAS_STOCK", "Move the stock to another store before closing this one.");
+            db.update("UPDATE warehouses SET name = :n, department_id = :d, status = :s, updated_at = :now WHERE tenant_id = :tenantId AND id = :id", map("n", name, "d", f.departmentId(), "s", close ? "INACTIVE" : "ACTIVE", "now", Clock.now(), "id", id));
+        }
+        audit.record("STORE_SAVED", "WAREHOUSE", id, "Saved the store " + name + (close ? " as closed" : ""));
+        return id;
     }
 
     private static final String BATCHES = """
@@ -135,10 +173,9 @@ public class StoreService {
                 : "in".equals(filter) ? " AND " + qty + " > 0" : "");
         PageResult r = db.page("""
                 p.id, p.sku, p.barcode, p.name, p.description, p.brand, p.category_id, c.name AS category_name, c.supply_type, p.base_unit_id AS unit_id, u.code AS unit_code, u.allows_fraction,
-                p.purchase_price AS unit_cost, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, p.track_batch,\s""" + qty + " AS quantity, COALESCE((SELECT SUM(b.total_value) " + held + "), 0) AS value,"
-                + " (SELECT MIN(x.expiry_date) FROM (" + BATCHES + ") h JOIN product_batches x ON x.tenant_id = p.tenant_id AND x.product_id = h.product_id AND x.batch_no = h.batch_no"
-                + " WHERE h.product_id = p.id AND (CAST(:w AS bigint) IS NULL OR h.warehouse_id = :w)) AS next_expiry", where, "p.name, p.id",
+                p.purchase_price AS unit_cost, p.selling_price, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, p.track_batch,\s""" + qty + " AS quantity, COALESCE((SELECT SUM(b.total_value) " + held + "), 0) AS value", where, "p.name, p.id",
                 BranchScope.params(map("like", like, "q", q == null ? null : q.trim(), "cat", categoryId, "st", supplyType == null || supplyType.isBlank() ? null : supplyType, "w", warehouseId)), page, size);
+        ledger.expiry(r.items(), "id", warehouseId == null ? null : List.of(warehouseId), settings.today());
         if (!Principals.can("products.view_cost")) r.items().forEach(i -> {
             i.remove("value");
             i.remove("unitCost");
@@ -149,19 +186,31 @@ public class StoreService {
     /** Batches in stock, first to expire first. */
     @Transactional(readOnly = true)
     public List<Row> batches(Long productId, Long warehouseId, Integer withinDays) {
-        return db.list("SELECT h.product_id, p.name AS product_name, p.sku, un.code AS unit_code, h.warehouse_id, w.name AS warehouse_name, h.batch_no, h.quantity, x.expiry_date FROM (" + BATCHES + """
+        return db.list("SELECT h.product_id, p.name AS product_name, p.sku, un.code AS unit_code, h.warehouse_id, w.name AS warehouse_name, h.batch_no, h.quantity, x.expiry_date, x.expiry_date - CAST(:today AS date) AS days_left, c.supply_type FROM (" + BATCHES + """
                 ) h JOIN products p ON p.tenant_id = :tenantId AND p.id = h.product_id JOIN units un ON un.tenant_id = p.tenant_id AND un.id = p.base_unit_id
-                  JOIN warehouses w ON w.tenant_id = p.tenant_id AND w.id = h.warehouse_id
+                  JOIN warehouses w ON w.tenant_id = p.tenant_id AND w.id = h.warehouse_id LEFT JOIN product_categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
                   LEFT JOIN product_batches x ON x.tenant_id = p.tenant_id AND x.product_id = h.product_id AND x.batch_no = h.batch_no
                  WHERE (CAST(:p AS bigint) IS NULL OR h.product_id = :p) AND (CAST(:w AS bigint) IS NULL OR h.warehouse_id = :w) AND (CAST(:until AS date) IS NULL OR x.expiry_date <= :until)"""
                 + BranchScope.clause("w.branch_id") + " ORDER BY x.expiry_date NULLS LAST, p.name, h.batch_no LIMIT 1000",
-                BranchScope.params(map("p", productId, "w", warehouseId, "until", withinDays == null ? null : settings.today().plusDays(withinDays))));
+                BranchScope.params(map("p", productId, "w", warehouseId, "today", settings.today(), "until", withinDays == null ? null : settings.today().plusDays(withinDays))));
+    }
+
+    /** Adds the expiry of what these stores hold to each row. See {@link StockLedger#expiry}. */
+    public void expiry(List<Row> rows, String productKey, List<Long> stores) {
+        ledger.expiry(rows, productKey, stores, settings.today());
+    }
+
+    /** What a store holds of an item that may still be given out: expired batches are left out. */
+    public BigDecimal usable(long product, long store) {
+        Row r = new Row().with("productId", product);
+        expiry(List.of(r), "productId", List.of(store));
+        return db.decimal("SELECT COALESCE(SUM(quantity), 0) FROM stock_balances WHERE tenant_id = :tenantId AND product_id = :p AND warehouse_id = :s", map("p", product, "s", store)).subtract(r.dec("expiredQuantity")).max(BigDecimal.ZERO);
     }
 
     // ------------------------------------------------------------------ posting
 
     /** One item as every posting needs it. */
-    Row item(long id) {
+    public Row item(long id) {
         Row p = db.require("Item", """
                 SELECT p.id, p.name, p.base_unit_id, p.purchase_price, p.is_stocked, p.status, p.track_batch, u.code AS unit_code, u.allows_fraction, c.supply_type
                   FROM products p JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.base_unit_id LEFT JOIN product_categories c ON c.tenant_id = p.tenant_id AND c.id = p.category_id
@@ -170,17 +219,44 @@ public class StoreService {
         return p;
     }
 
-    static BigDecimal quantity(Row p, BigDecimal q, boolean zero) {
+    public static BigDecimal quantity(Row p, BigDecimal q, boolean zero) {
         BigDecimal v = Money.qty(q);
         if (v.signum() < 0 || (!zero && v.signum() == 0)) throw ApiException.badRequest("QUANTITY", "Enter a quantity for " + p.str("name") + ".");
         if (!p.bool("allowsFraction") && !Money.whole(v)) throw ApiException.rule("WHOLE_UNITS", p.str("name") + " is counted in whole " + p.str("unitCode") + ".");
         return v;
     }
 
-    static String batch(Row p, String batchNo) {
+    public static String batch(Row p, String batchNo) {
         String b = batchNo == null || batchNo.isBlank() ? null : batchNo.trim();
         if (p.bool("trackBatch") && b == null) throw ApiException.rule("BATCH_REQUIRED", "Enter the batch number of " + p.str("name") + ".");
         return p.bool("trackBatch") ? b : null;
+    }
+
+    /** Batches to take an item from: the one named, or the first to expire. Expired stock is never given out. An item without batches gives one entry with an empty key. */
+    public Map<String, BigDecimal> allocate(Row item, BigDecimal quantity, String batchNo, long store, LocalDate today) {
+        Map<String, BigDecimal> out = new java.util.LinkedHashMap<>();
+        if (!item.bool("trackBatch")) {
+            out.put("", quantity);
+            return out;
+        }
+        long product = item.lng("id");
+        String name = item.str("name");
+        List<Row> batches = batches(product, store, null);
+        if (batchNo != null && !batchNo.isBlank()) {
+            Row b = batches.stream().filter(r -> r.str("batchNo").equalsIgnoreCase(batchNo.trim())).findFirst().orElseThrow(() -> ApiException.rule("INSUFFICIENT_STOCK", "Batch " + batchNo.trim() + " of " + name + " is not in this store."));
+            if (b.get("expiryDate") != null && b.date("expiryDate").isBefore(today)) throw ApiException.rule("BATCH_EXPIRED", "Batch " + b.str("batchNo") + " of " + name + " expired on " + b.date("expiryDate") + " and cannot be given out.");
+            out.put(b.str("batchNo"), quantity);
+            return out;
+        }
+        BigDecimal left = quantity;
+        for (Row b : batches) {
+            if (b.get("expiryDate") != null && b.date("expiryDate").isBefore(today)) continue;
+            BigDecimal take = left.min(b.dec("quantity"));
+            out.put(b.str("batchNo"), take);
+            left = left.subtract(take);
+            if (left.signum() == 0) return out;
+        }
+        throw ApiException.rule("INSUFFICIENT_STOCK", "Only " + plain(quantity.subtract(left)) + " " + item.str("unitCode") + " of " + name + " in date in this store; " + plain(quantity) + " requested.", map("productId", product));
     }
 
     private void lock(long warehouse, List<Line> lines) {
@@ -349,7 +425,7 @@ public class StoreService {
                 .filter(b -> b.dec("quantity").signum() > 0).map(b -> Money.unitCost(b.dec("totalValue"), b.dec("quantity"))).orElse(p.dec("purchasePrice"));
     }
 
-    static String plain(BigDecimal v) {
+    public static String plain(BigDecimal v) {
         return v.stripTrailingZeros().toPlainString();
     }
 }
