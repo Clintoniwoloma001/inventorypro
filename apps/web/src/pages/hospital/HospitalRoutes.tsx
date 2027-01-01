@@ -11,7 +11,21 @@ import { Team } from "../app/Team";
 import { ApprovalDetail, Approvals } from "./ApprovalPages";
 import { Attendance } from "./Attendance";
 import { HospitalDashboard } from "./Dashboard";
-import { Dispensing, DispenseToPatient, IssueToDepartment, PatientDetail, Patients } from "./Dispensing";
+import { Accountability } from "./clinical/Accountability";
+import { Analytics } from "./clinical/Analytics";
+import { Appointments } from "./clinical/Appointments";
+import { Chart } from "./clinical/Chart";
+import { ClinicalSettings } from "./clinical/ClinicalSettings";
+import { FrontDesk } from "./clinical/FrontDesk";
+import { ResultsInbox } from "./clinical/Inbox";
+import { Lab } from "./clinical/Lab";
+import { Pharmacy } from "./clinical/Pharmacy";
+import { Queue } from "./clinical/Queue";
+import { Services, Theatre } from "./clinical/Services";
+import { Usage } from "./clinical/Usage";
+import { Visit } from "./clinical/Visit";
+import { Handover, Ward } from "./clinical/Ward";
+import { Dispensing, DispenseToPatient, IssueToDepartment } from "./Dispensing";
 import { ExpenseDetail, Expenses } from "./Expenses";
 import { HospitalLanding } from "./HospitalLanding";
 import { HospitalLayout } from "./HospitalLayout";
@@ -21,6 +35,7 @@ import { GeofencePage, HospitalSettings } from "./HospitalSettings";
 import { HospitalSuppliers } from "./HospitalSuppliers";
 import { HospitalInventory } from "./Inventory";
 import { Leave } from "./Leave";
+import { Duplicates, PatientDetail, Patients } from "./Patients";
 import { Procurement, RequisitionDetail, RequisitionForm } from "./Procurement";
 import { Receipts } from "./Receipts";
 import { Shifts } from "./Shifts";
@@ -43,7 +58,27 @@ export default function HospitalRoutes() {
         <Route path="staff" element={<Staff />} />
         <Route path="staff/:id" element={<StaffDetail />} />
         <Route path="patients" element={<Patients />} />
+        <Route path="patients/duplicates" element={<Duplicates />} />
         <Route path="patients/:id" element={<PatientDetail />} />
+        <Route path="front-desk" element={<FrontDesk />} />
+        <Route path="clinical/queue" element={<Queue />} />
+        <Route path="clinical/visit/:id" element={<Visit />} />
+        <Route path="clinical/patients/:id" element={<Chart />} />
+        <Route path="clinical/results" element={<ResultsInbox />} />
+        <Route path="clinical/ward" element={<Ward />} />
+        <Route path="clinical/handover" element={<Handover />} />
+        <Route path="clinical/services" element={<Services />} />
+        <Route path="clinical/theatre" element={<Theatre />} />
+        <Route path="clinical/access" element={<Navigate to="/hospital/clinical/settings?tab=access" replace />} />
+        <Route path="clinical/settings" element={<ClinicalSettings />} />
+        <Route path="ward" element={<Navigate to="/hospital/clinical/ward" replace />} />
+        <Route path="pharmacy" element={<Pharmacy />} />
+        <Route path="lab" element={<Lab />} />
+        <Route path="laboratory" element={<Navigate to="/hospital/lab" replace />} />
+        <Route path="appointments" element={<Appointments />} />
+        <Route path="usage" element={<Usage />} />
+        <Route path="accountability" element={<Accountability />} />
+        <Route path="analytics" element={<Analytics />} />
         <Route path="dispensing" element={<Dispensing />} />
         <Route path="dispensing/new" element={<DispenseToPatient />} />
         <Route path="dispensing/department" element={<IssueToDepartment />} />

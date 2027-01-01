@@ -8,6 +8,7 @@ import com.inventrypro.security.RequiresFeature;
 import com.inventrypro.security.TenantUser;
 import com.inventrypro.tenancy.Idempotency;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
@@ -16,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,6 +35,25 @@ public class CareController {
     private final Idempotency idempotency;
 
     record Note(@Size(max = 1000) String note) {}
+
+    @GetMapping("/rules")
+    @Can("clinical.settings")
+    Row rules() {
+        return insights.rules();
+    }
+
+    @PutMapping("/rules")
+    @Can("clinical.settings")
+    Row saveRules(@Valid @RequestBody InsightService.RulesForm f) {
+        return insights.rules(f);
+    }
+
+    /** Names only, for choosing a doctor, a nurse or a colleague. {@code can} keeps those whose role has that permission. */
+    @GetMapping("/people")
+    @Can({"clinical.queue", "clinical.theatre", "clinical.nursing", "hospital.dispensing.create", "clinical.settings", "accountability.review", "accountability.override", "accountability.settings"})
+    List<Row> people(@RequestParam(required = false) @Pattern(regexp = "[a-z._]{3,40}") String can) {
+        return insights.people(can);
+    }
 
     @GetMapping("/home")
     @TenantUser

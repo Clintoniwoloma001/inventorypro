@@ -2,12 +2,20 @@ package com.inventrypro.hospital.clinical;
 
 import static com.inventrypro.common.SqlRows.map;
 
+import com.inventrypro.audit.AuditService;
 import com.inventrypro.common.ApiException;
 import com.inventrypro.common.Clock;
 import com.inventrypro.common.Row;
 import com.inventrypro.hospital.Staff;
 import com.inventrypro.security.Principals;
 import com.inventrypro.tenancy.TenantDb;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -28,6 +36,7 @@ public class InsightService {
     private final TenantDb db;
     private final Clinic clinic;
     private final Staff staff;
+    private final AuditService audit;
 
     /** What is waiting for the person signed in, by what their role can do. */
     @Transactional(readOnly = true)
@@ -61,6 +70,34 @@ public class InsightService {
         if (Principals.can("lab.work")) out.put("lab", db.require("Laboratory", "SELECT COUNT(*) FILTER (WHERE status IN ('ORDERED','AWAITING_COLLECTION','REJECTED_SPECIMEN')) AS collect, COUNT(*) FILTER (WHERE status IN ('COLLECTED','RECEIVED','PROCESSING')) AS working, COUNT(*) FILTER (WHERE status = 'AWAITING_VERIFICATION') AS verify, COUNT(*) FILTER (WHERE released_at >= :from) AS released FROM lab_items WHERE tenant_id = :tenantId", p));
         if (Principals.can("clinical.reports")) out.put("services", db.require("Services", "SELECT COUNT(*) AS waiting FROM clinical_orders WHERE tenant_id = :tenantId AND kind IN ('IMAGING','PROCEDURE','OTHER') AND status IN ('SUBMITTED','PENDING','ACCEPTED','IN_PROGRESS')", p));
         return out;
+    }
+
+    public record RulesForm(boolean restrictCharts, @NotBlank @Size(max = 500) String administrationChecks, @Min(5) @Max(720) int overdueDoseMinutes, @Min(30) @Max(1440) int missedDoseMinutes, @NotNull @PositiveOrZero BigDecimal highVarianceValue, boolean waitlistEnabled, @Min(1) @Max(365) int bookingWindowDays, @Min(0) @Max(10080) int bookingNoticeMinutes) {}
+
+    @Transactional(readOnly = true)
+    public Row rules() {
+        return db.require("Hospital settings", "SELECT restrict_charts, administration_checks, overdue_dose_minutes, missed_dose_minutes, high_variance_value, waitlist_enabled, booking_window_days, booking_notice_minutes FROM hospital_profiles WHERE tenant_id = :tenantId", map());
+    }
+
+    @Transactional
+    public Row rules(RulesForm f) {
+        if (f.missedDoseMinutes() <= f.overdueDoseMinutes()) throw ApiException.rule("DOSE_TIMES", "A dose must be late before it counts as missed.");
+        String checks = String.join(",", java.util.Arrays.stream(f.administrationChecks().split(",")).map(String::trim).filter(c -> !c.isEmpty()).distinct().toList());
+        if (checks.isEmpty()) throw ApiException.rule("CHECKS", "Keep at least one bedside check.");
+        Row before = rules();
+        db.update("""
+                UPDATE hospital_profiles SET restrict_charts = :c, administration_checks = :k, overdue_dose_minutes = :o, missed_dose_minutes = :m, high_variance_value = :v, waitlist_enabled = :w, booking_window_days = :d, booking_notice_minutes = :n, updated_at = :now WHERE tenant_id = :tenantId""",
+                map("c", f.restrictCharts(), "k", checks, "o", f.overdueDoseMinutes(), "m", f.missedDoseMinutes(), "v", f.highVarianceValue(), "w", f.waitlistEnabled(), "d", f.bookingWindowDays(), "n", f.bookingNoticeMinutes(), "now", Clock.now()));
+        audit.record("CLINICAL_RULES", "ORGANISATION", null, "Changed the clinical and booking rules", null, map("before", before, "after", f));
+        return rules();
+    }
+
+    /** No contact details and nothing from the staff file. */
+    @Transactional(readOnly = true)
+    public List<Row> people(String can) {
+        return db.list("""
+                \nSELECT e.id, e.full_name, e.job_title, d.name AS department_name FROM employees e LEFT JOIN departments d ON d.tenant_id = e.tenant_id AND d.id = e.department_id WHERE e.tenant_id = :tenantId AND e.status = 'ACTIVE'
+                   AND (CAST(:can AS text) IS NULL OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id AND rp.permission_code = :can WHERE ur.tenant_id = e.tenant_id AND ur.user_id = e.user_id)) ORDER BY e.full_name LIMIT 1000""", map("can", Clinic.text(can)));
     }
 
     private static final String MINE = """
@@ -142,7 +179,7 @@ public class InsightService {
                 new Check("DOSES", "Doses past their time with nothing recorded", "Nobody can say whether the medicine was given.", "/hospital/ward", "FROM medication_doses x JOIN patients q ON q.tenant_id = x.tenant_id AND q.id = x.patient_id WHERE x.tenant_id = :tenantId AND x.status = 'DUE' AND x.due_at < :now - (SELECT h.missed_dose_minutes * INTERVAL '1 minute' FROM hospital_profiles h WHERE h.tenant_id = :tenantId)|q.patient_no"),
                 new Check("TYPED", "Typed medicines not matched to a stock item", "They cannot be checked against stock or dispensed.", "/hospital/pharmacy", "FROM medication_lines x WHERE x.tenant_id = :tenantId AND x.product_id IS NULL AND x.matched_product_id IS NULL AND x.status IN ('PENDING','ACCEPTED')|x.medicine_name"),
                 new Check("NOT_FOR_WHOM", "Ward and theatre items used without naming a patient, last 7 days", "You can see how much gauze went, but not on whom.", "/hospital/usage", "FROM stock_usages x JOIN wards w ON w.tenant_id = x.tenant_id AND w.id = x.ward_id WHERE x.tenant_id = :tenantId AND x.purpose = 'DEPARTMENT' AND x.created_at >= :week|x.usage_no"),
-                new Check("NO_COST", "Items in stock with no cost", "Use, waste and losses of these items show as nothing.", "/inventory", "FROM stock_balances x JOIN products i ON i.tenant_id = x.tenant_id AND i.id = x.product_id WHERE x.tenant_id = :tenantId AND x.quantity > 0 AND x.total_value = 0|i.name"),
+                new Check("NO_COST", "Items in stock with no cost", "Use, waste and losses of these items show as nothing.", "/hospital/inventory", "FROM stock_balances x JOIN products i ON i.tenant_id = x.tenant_id AND i.id = x.product_id WHERE x.tenant_id = :tenantId AND x.quantity > 0 AND x.total_value = 0|i.name"),
                 new Check("NO_EXPIRY", "Batches in stock with no expiry date", "They never appear in expiry warnings.", "/hospital/stores", BATCHES + " AND b.expiry_date IS NULL|i.name || ' ' || x.batch_no"),
                 new Check("EXPIRED", "Expired batches still in stock", "They count as usable stock but cannot be given.", "/hospital/stores", BATCHES + " AND b.expiry_date < :today|i.name || ' ' || x.batch_no"),
                 new Check("LATE_RESULTS", "Results waiting over a day to be verified", "The doctor cannot see them yet.", "/hospital/laboratory", "FROM lab_items x WHERE x.tenant_id = :tenantId AND x.status = 'AWAITING_VERIFICATION' AND x.updated_at < :day|x.test_name"),

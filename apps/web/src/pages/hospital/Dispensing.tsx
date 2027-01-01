@@ -1,17 +1,18 @@
 import clsx from "clsx";
 import { AlertTriangle, ArrowLeft, Lock, Phone, Pill, Plus, Trash2, UserRound } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { addDays, SearchBox, Tabs, useCan, useDebounced } from "../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Field, Input, PageHeader, Select, Spinner } from "../../components/ui";
 import { ApiError, errorMessage } from "../../lib/api";
 import { date, money } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
 import type { Page } from "../../lib/types";
-import { Combobox, DateRange, departmentOptions, Facts, FormDialog, ItemPicker, List, Paged, Pick, query, sentence, Status, useDepartments, useH, useHospitalTime, useSave, useStockOptions, valuesFrom, type Col, type F, type Stock } from "./kit";
+import { Combobox, DateRange, departmentOptions, Facts, ItemPicker, List, Paged, Pick, query, sentence, Status, useDepartments, useH, useHospitalTime, useSave, useStockOptions, type Col, type Stock } from "./kit";
+import { PatientForm } from "./Patients";
 
 interface Patient { id: number; patientNo: string; fullName: string; sex: string | null; dateOfBirth: string | null; phone: string | null; allergies: string | null; status: string; lastDispensedOn?: string | null; addressLine?: string | null; nextOfKin?: string | null; nextOfKinPhone?: string | null; current?: Supply[] }
-interface Supply { productId: number; productName: string; unitCode: string; quantity: number; nextRefillDate: string; dispenseNo: string; dispensedOn: string; givenByName: string; receivedByName: string; daysToRefill: number; due: boolean }
+export interface Supply { productId: number; productName: string; unitCode: string; quantity: number; nextRefillDate: string; dispenseNo: string; dispensedOn: string; givenByName: string; receivedByName: string; daysToRefill: number; due: boolean }
 interface Given { id: number; dispenseNo: string; kind: string; originalId: number | null; originalNo: string | null; patientId: number | null; patientNo: string | null; patientName: string | null; departmentId: number | null; departmentName: string | null; warehouseName: string; prescriber: string | null; givenByName: string; receivedByName: string; receivedByRelation: string | null; receivedByPhone: string | null; notes: string | null; totalValue?: number; earlyRefill: boolean; createdAt: string; items?: string; nextRefillDate?: string | null }
 interface GivenLine { id: number; productName: string; unitCode: string; batchNo: string | null; quantity: number; directions: string | null; daysSupply: number | null; nextRefillDate: string | null; earlyRefill: boolean; previousRefillDate: string | null; earlyReason: string | null; returned: number }
 interface Early { productId: number; name: string; nextRefillDate: string; lastDispensedOn: string; lastQuantity: number; unitCode: string; givenBy: string; receivedBy: string; dispenseNo: string }
@@ -44,7 +45,7 @@ function recordCols(stamp: (v: unknown) => string): Col<Given>[] {
   ];
 }
 
-function Records({ patientId }: { patientId?: number }) {
+export function Records({ patientId }: { patientId?: number }) {
   const [params, setParams] = useSearchParams();
   const { stamp, today } = useHospitalTime();
   const [q, setQ] = useState("");
@@ -85,7 +86,7 @@ function Refills() {
   );
 }
 
-function DispenseView({ id, onClose }: { id: number; onClose: () => void }) {
+export function DispenseView({ id, onClose }: { id: number; onClose: () => void }) {
   const can = useCan();
   const { stamp } = useHospitalTime();
   const [back, setBack] = useState(false);
@@ -236,7 +237,7 @@ export function DispenseToPatient() {
   );
 }
 
-function Holding({ rows }: { rows: Supply[] }) {
+export function Holding({ rows }: { rows: Supply[] }) {
   if (!rows.length) return <p className="text-sm text-slate">Nothing with a refill date.</p>;
   return <ul className="divide-y divide-line text-sm">{rows.map((c) => (
     <li key={c.productId} className="py-3 first:pt-0"><div className="flex justify-between gap-3"><b className="text-navy">{c.productName}</b><Badge tone={c.due ? "green" : "red"}>{c.due ? "Refill due" : `${c.daysToRefill} day${c.daysToRefill === 1 ? "" : "s"} to go`}</Badge></div>
@@ -276,72 +277,6 @@ export function IssueToDepartment() {
           <Button className="self-end" loading={save.isPending} disabled={!dep || !taker || !lines.length || lines.some((l) => !(Number(l.quantity) > 0))} onClick={() => save.mutate()}>Issue items</Button>
         </div>
       </Card>
-    </>
-  );
-}
-
-const PATIENT_FIELDS: F[] = [
-  { name: "fullName", label: "Full name", required: true }, { name: "patientNo", label: "Patient ID", hint: "Given automatically if empty." }, { name: "phone", label: "Phone", type: "tel" }, { name: "dateOfBirth", label: "Date of birth", type: "date" },
-  { name: "sex", label: "Sex", type: "select", options: [["FEMALE", "Female"], ["MALE", "Male"], ["OTHER", "Other"]] }, { name: "status", label: "Status", type: "select", required: true, options: [["ACTIVE", "Active"], ["INACTIVE", "Not active"]] },
-  { name: "allergies", label: "Allergies", type: "textarea", wide: true }, { name: "addressLine", label: "Address", wide: true }, { name: "nextOfKin", label: "Next of kin" }, { name: "nextOfKinPhone", label: "Their phone", type: "tel" },
-];
-
-function PatientForm({ patient, onClose, onDone }: { patient?: Patient; onClose: () => void; onDone?: (id: number) => void }) {
-  const [sure, setSure] = useState(false);
-  return (
-    <FormDialog title={patient ? `Edit ${patient.fullName}` : "Register a patient"} fields={PATIENT_FIELDS} initial={valuesFrom(PATIENT_FIELDS, patient, { status: "ACTIVE" })} say={patient ? "Patient saved" : "Patient registered"} onClose={onClose} onDone={(r) => onDone?.(r.id)}
-      send={(b) => ({ method: patient ? "PUT" : "POST", path: patient ? `/patients/${patient.id}` : "/patients", body: { ...b, confirmNew: sure } })}>
-      {!patient && <label className="flex items-start gap-2.5 text-sm"><input type="checkbox" className="mt-0.5 size-4 accent-[var(--color-emerald)]" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span>If somebody with the same name or phone is found, this is a different person.</span></label>}
-    </FormDialog>
-  );
-}
-
-export function Patients() {
-  const can = useCan();
-  const nav = useNavigate();
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(0);
-  const [adding, setAdding] = useState(false);
-  const term = useDebounced(q, 250);
-  const list = useH<Page<Patient>>(`/patients${query({ q: term, page })}`, { keep: true });
-  return (
-    <>
-      <PageHeader title="Patients" actions={can("hospital.patients.manage") && <Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Register patient</Button>} />
-      <Card>
-        <div className="mb-5"><SearchBox value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Name, patient ID or phone" /></div>
-        <Paged q={list} page={page} onPage={setPage} onOpen={(p) => nav(`/hospital/patients/${p.id}`)} empty={term ? "No patient matches." : "No patients yet."} cols={[
-          { head: "Patient", main: true, cell: (p) => <>{p.fullName}<span className="block text-xs font-normal text-slate">{p.patientNo}</span></> }, { head: "Phone", cell: (p) => p.phone ?? "—" }, { head: "Born", cell: (p) => (p.dateOfBirth ? date(p.dateOfBirth) : "—") },
-          { head: "Allergies", cell: (p) => (p.allergies ? <span className="font-medium text-danger">{p.allergies}</span> : "—") }, { head: "Last given items", cell: (p) => (p.lastDispensedOn ? date(p.lastDispensedOn) : "Never") },
-        ]} />
-      </Card>
-      {adding && <PatientForm onClose={() => setAdding(false)} onDone={(id) => nav(`/hospital/patients/${id}`)} />}
-    </>
-  );
-}
-
-export function PatientDetail() {
-  const { id } = useParams();
-  const can = useCan();
-  const [params, setParams] = useSearchParams();
-  const [edit, setEdit] = useState(false);
-  const q = useH<Patient>(`/patients/${id}`);
-  const p = q.data;
-  if (q.isLoading) return <Spinner />;
-  if (!p) return <Alert tone="error">{errorMessage(q.error)}</Alert>;
-  return (
-    <>
-      <Link to="/hospital/patients" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-slate hover:text-navy"><ArrowLeft className="size-4" aria-hidden />Patients</Link>
-      <PageHeader title={p.fullName} description={<span className="flex items-center gap-2">{p.patientNo}{p.status !== "ACTIVE" && <Status value={p.status} />}</span>} actions={<>{can("hospital.patients.manage") && <Button variant="secondary" onClick={() => setEdit(true)}>Edit</Button>}{can("hospital.dispensing.create") && p.status === "ACTIVE" && <Link to={`/hospital/dispensing/new?patient=${p.id}`}><Button><Pill className="size-4" aria-hidden />Dispense</Button></Link>}</>} />
-      <div className="flex flex-col gap-6">
-        {p.allergies && <Alert tone="error" title="Allergies">{p.allergies}</Alert>}
-        <div className="grid items-start gap-6 lg:grid-cols-2">
-          <Card title="Details"><Facts items={[["Sex", p.sex && sentence(p.sex)], ["Date of birth", p.dateOfBirth && date(p.dateOfBirth)], ["Phone", p.phone], ["Address", p.addressLine], ["Next of kin", [p.nextOfKin, p.nextOfKinPhone].filter(Boolean).join(", ")]]} /></Card>
-          <Card title="Has now"><Holding rows={p.current ?? []} /></Card>
-        </div>
-        {can("hospital.dispensing.view") && <Records patientId={p.id} />}
-      </div>
-      {edit && <PatientForm patient={p} onClose={() => setEdit(false)} />}
-      {params.get("view") && <DispenseView id={Number(params.get("view"))} onClose={() => setParams({})} />}
     </>
   );
 }

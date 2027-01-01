@@ -8,6 +8,7 @@ import { errorMessage } from "../../lib/api";
 import { date, money } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
 import { Scorecards, type Summary } from "./AttendanceOverview";
+import { DayHome } from "./clinical/DayHome";
 import { ClockCard, type Today } from "./ClockCard";
 import { nameOf, PROCUREMENT_CATEGORIES, useH } from "./kit";
 
@@ -71,6 +72,7 @@ export function HospitalDashboard() {
       <PageHeader title={`Hello, ${me!.user.name.split(" ")[0]}`} description={new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${d.today}T12:00:00`))} />
       <div className="flex flex-col gap-6">
         {d.clock && <ClockCard today={d.clock} />}
+        <DayHome />
         {left.length > 0 && (
           <Card title="Finish setting up" description={`${steps.length - left.length} of ${steps.length} done`}>
             <ul className="divide-y divide-line">

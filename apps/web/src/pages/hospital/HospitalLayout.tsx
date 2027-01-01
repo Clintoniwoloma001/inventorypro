@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { BarChart3, Bell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, type LucideIcon } from "lucide-react";
+import { Activity, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ToastProvider } from "../../components/kit";
@@ -28,6 +28,22 @@ interface Item {
 export const SECTIONS: { title: string; items: Item[] }[] = [
   { title: "Overview", items: [{ to: "/hospital/dashboard", label: "Dashboard", icon: Home }, { to: "/hospital/approvals", label: "Approvals", icon: ClipboardCheck, module: ["HOSPITAL_PROCUREMENT", "HOSPITAL_EXPENSES"] }] },
   {
+    title: "Patient care",
+    items: [
+      { to: "/hospital/front-desk", label: "Front desk", icon: ConciergeBell, any: ["hospital.patients.manage"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/appointments", label: "Appointments", icon: CalendarClock, any: ["appointments.view"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/clinical/queue", label: "Waiting patients", icon: Stethoscope, any: ["clinical.queue"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/patients", label: "Patients", icon: UserRound, any: ["hospital.patients.view"], module: ["HOSPITAL_DISPENSING", "HOSPITAL_CLINICAL"] },
+      { to: "/hospital/clinical/results", label: "Results to read", icon: Activity, any: ["clinical.consult"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/clinical/ward", label: "Wards", icon: BedDouble, any: ["clinical.chart", "clinical.nursing"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/clinical/handover", label: "Handover", icon: HeartPulse, any: ["clinical.nursing"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/pharmacy", label: "Pharmacy", icon: Syringe, any: ["hospital.dispensing.create"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/lab", label: "Laboratory", icon: FlaskConical, any: ["lab.work", "lab.verify"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/clinical/services", label: "Scans and services", icon: Scan, any: ["clinical.reports"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/clinical/theatre", label: "Theatre", icon: Scissors, any: ["clinical.theatre"], module: "HOSPITAL_CLINICAL" },
+    ],
+  },
+  {
     title: "People",
     items: [
       { to: "/hospital/attendance", label: "Attendance", icon: Clock, any: ["hospital.attendance.self", "hospital.attendance.view"], module: "HOSPITAL_ATTENDANCE" },
@@ -40,7 +56,8 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
     title: "Operations",
     items: [
       { to: "/hospital/dispensing", label: "Dispensing", icon: Pill, any: ["hospital.dispensing.view", "hospital.dispensing.create"], module: "HOSPITAL_DISPENSING" },
-      { to: "/hospital/patients", label: "Patients", icon: UserRound, any: ["hospital.patients.view"], module: "HOSPITAL_DISPENSING" },
+      { to: "/hospital/usage", label: "Items used", icon: Bandage, any: ["hospital.stock.use", "clinical.analytics", "hospital.reports.view"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/accountability", label: "End-of-day reports", icon: ClipboardList, any: ["accountability.report", "accountability.review", "accountability.settings"], module: "HOSPITAL_ACCOUNTABILITY" },
       { to: "/hospital/inventory", label: "Inventory", icon: Boxes, any: ["inventory.view"], module: "HOSPITAL_STORES" },
       { to: "/hospital/receipts", label: "Receipts", icon: PackageCheck, module: "HOSPITAL_STORES" },
       { to: "/hospital/procurement", label: "Procurement", icon: ShoppingCart, any: ["requisitions.create", "purchases.view", "hospital.procurement.view_all"], module: "HOSPITAL_PROCUREMENT" },
@@ -51,6 +68,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
   {
     title: "Insights",
     items: [
+      { to: "/hospital/analytics", label: "Hospital figures", icon: LineChart, any: ["clinical.analytics"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/reports", label: "Reports", icon: BarChart3, any: ["hospital.reports.view", "hospital.attendance.view", "hospital.dispensing.view", "hospital.staff.view"] },
       { to: "/hospital/daily-report", label: "Daily report", icon: Mail, any: ["audit.view"] },
       { to: "/hospital/audit", label: "Audit trail", icon: History, any: ["audit.view"] },
@@ -61,6 +79,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
     items: [
       { to: "/hospital/geofence", label: "Attendance areas", icon: MapPin, any: ["hospital.attendance.manage"], module: "HOSPITAL_ATTENDANCE" },
       { to: "/hospital/team", label: "Users and roles", icon: Users, any: ["users.manage"] },
+      { to: "/hospital/clinical/settings", label: "Clinical settings", icon: ShieldCheck, any: ["clinical.settings", "clinical.access_review"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/settings", label: "Settings", icon: Settings, any: ["org.manage", "hospital.workflows.manage", "hospital.staff.manage", "hospital.attendance.manage"] },
       { to: "/hospital/billing", label: "Subscription", icon: CreditCard, any: ["billing.manage"] },
     ],
@@ -153,10 +172,17 @@ function Shell({ me }: { me: UserMe }) {
   const bar: Item[] = [
     { to: "/hospital/dashboard", label: "Home", icon: Home },
     { to: "/hospital/attendance", label: "Attendance", icon: Clock, any: ["hospital.attendance.self", "hospital.attendance.view"], module: "HOSPITAL_ATTENDANCE" },
-    { to: "/hospital/dispensing", label: "Dispense", icon: Pill, any: ["hospital.dispensing.create"], module: "HOSPITAL_DISPENSING" },
+    { to: "/hospital/front-desk", label: "Front desk", icon: ConciergeBell, any: ["hospital.patients.manage"], module: "HOSPITAL_CLINICAL" },
+    { to: "/hospital/clinical/queue", label: "Waiting", icon: Stethoscope, any: ["clinical.consult"], module: "HOSPITAL_CLINICAL" },
+    { to: "/hospital/clinical/ward", label: "Ward", icon: BedDouble, any: ["clinical.nursing"], module: "HOSPITAL_CLINICAL" },
+    { to: "/hospital/lab", label: "Laboratory", icon: FlaskConical, any: ["lab.work", "lab.verify"], module: "HOSPITAL_CLINICAL" },
+    { to: me.entitlements.features.HOSPITAL_CLINICAL ? "/hospital/pharmacy" : "/hospital/dispensing", label: "Dispense", icon: Pill, any: ["hospital.dispensing.create"], module: "HOSPITAL_DISPENSING" },
     { to: "/hospital/approvals", label: "Approvals", icon: ClipboardCheck, module: ["HOSPITAL_PROCUREMENT", "HOSPITAL_EXPENSES"] },
     { to: "/hospital/notifications", label: "Alerts", icon: Bell },
   ];
+
+  const may = bar.filter((i) => !allowed(me, i)), work = may.slice(1, -2).slice(0, 3);
+  const shortcuts = may.length <= 5 ? may : [may[0], ...work, may[may.length - 1]];
 
   return (
     <div className="theme-hospital min-h-screen bg-cloud text-charcoal lg:pl-64" style={brandStyle(b)}>
@@ -193,7 +219,7 @@ function Shell({ me }: { me: UserMe }) {
         {b?.footerText && <footer className="mt-10 border-t border-line pt-4 text-center text-xs text-slate">{b.footerText}{b.contactLine && <> · {b.contactLine}</>}</footer>}
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Shortcuts">
-        {bar.filter((i) => !allowed(me, i)).map(({ to, label, icon: Icon }) => (
+        {shortcuts.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} className={({ isActive }) => clsx("relative flex flex-col items-center gap-0.5 py-2 text-[11px] font-semibold", isActive ? "text-emerald-600" : "text-slate")}>
             <Icon className="size-5" aria-hidden />{label}
             {to.endsWith("/approvals") && waiting > 0 && <span className="num absolute right-1/4 top-1 rounded-full bg-gold px-1.5 text-[10px] font-bold text-[#3b2a00]">{waiting}</span>}

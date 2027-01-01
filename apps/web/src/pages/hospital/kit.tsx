@@ -68,6 +68,12 @@ const LABELS: Record<string, [string, "green" | "gold" | "red" | "navy" | "slate
   REJECTED: ["Refused", "red"], APPROVED: ["Approved", "green"], SUBMITTED: ["In approval", "gold"], ORDERED: ["Ordered", "navy"], PAID: ["Paid", "green"], CANCELLED: ["Cancelled", "slate"], DRAFT: ["Draft", "slate"], LEFT: ["Left", "slate"],
   SUSPENDED: ["Suspended", "red"], INVITED: ["Invited", "gold"], RETIRED: ["Retired", "slate"], WAITING: ["To come", "slate"], SKIPPED: ["Skipped", "slate"], PATIENT: ["Patient", "green"], DEPARTMENT: ["Department", "navy"], RETURN: ["Return", "gold"],
   PATIENT_RETURN: ["Return", "gold"], DEPARTMENT_RETURN: ["Return", "gold"], PETTY_CASH: ["Petty cash", "slate"],
+  CONFIRMED: ["Booked", "navy"], ARRIVED: ["Arrived", "green"], IN_PROGRESS: ["In progress", "gold"], COMPLETED: ["Done", "green"], NO_SHOW: ["Did not come", "red"], NEEDS_NEW_TIME: ["Needs a new time", "red"], RESCHEDULED: ["Moved", "slate"], DUPLICATE: ["Duplicate", "slate"], DECEASED: ["Deceased", "slate"],
+  ACCEPTED: ["Accepted", "navy"], PARTIAL: ["Partly given", "gold"], DISPENSED: ["Dispensed", "green"], CLARIFICATION: ["Asked the doctor", "gold"], UNAVAILABLE: ["Not available", "red"], CLOSED_SHORT: ["Closed short", "slate"], STOPPED: ["Stopped", "slate"],
+  AWAITING_COLLECTION: ["To collect", "gold"], COLLECTED: ["Collected", "navy"], RECEIVED: ["Received", "navy"], PROCESSING: ["Being tested", "gold"], AWAITING_VERIFICATION: ["To verify", "gold"], RELEASED: ["Released", "green"], REJECTED_SPECIMEN: ["Take again", "red"], RESULT_AVAILABLE: ["Result ready", "green"],
+  GIVEN: ["Given", "green"], WITHHELD: ["Withheld", "gold"], REFUSED: ["Patient refused", "gold"], MISSED: ["Missed", "red"], NOT_AVAILABLE: ["Not available", "red"], DUE_NOW: ["Due now", "gold"], OVERDUE: ["Late", "red"], MISSED_UNRECORDED: ["Not recorded", "red"], LATER: ["Later", "slate"],
+  AWAITING_INSPECTION: ["To inspect", "gold"], RESTOCKED: ["Back in stock", "green"], DESTROYED: ["Destroyed", "slate"], RECORDED: ["Recorded", "slate"], ACKNOWLEDGED: ["Accepted", "green"], IN_THEATRE: ["In theatre", "gold"], RECOVERY: ["In recovery", "navy"],
+  EXPLANATION_REQUESTED: ["Explanation asked", "gold"], UNDER_INVESTIGATION: ["Being investigated", "gold"], ESCALATED: ["Escalated", "red"], RESOLVED: ["Settled", "green"], REQUESTED: ["To answer", "gold"], AWAITING_REVIEW: ["To review", "gold"], PARTIALLY_ACCEPTED: ["Partly accepted", "gold"],
 };
 
 export function Status({ value }: { value: unknown }) {
@@ -290,7 +296,7 @@ export async function saveFile(path: string, fallback: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "EMPLOYEE" | "SUPPLIER" | "REQUISITION" | "LEAVE" | "EXPENSE_REQUEST"; id: number; canAdd: boolean; title?: string }) {
+export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "EMPLOYEE" | "SUPPLIER" | "REQUISITION" | "LEAVE" | "EXPENSE_REQUEST" | "PATIENT" | "ORDER" | "DAY_REPORT" | "EXPLANATION"; id: number; canAdd: boolean; title?: string }) {
   const q = useH<{ id: number; title: string; expiresOn: string | null; createdAt: string; uploadedByName?: string }[]>(`/attachments/${type}/${id}`);
   const qc = useQueryClient();
   const toast = useToast();
