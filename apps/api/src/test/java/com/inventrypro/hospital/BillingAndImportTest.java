@@ -313,6 +313,10 @@ class BillingAndImportTest extends HospitalTest {
         assertThat(kept.size()).isEqualTo(1);
         assertThat(kept.get(0).path("importedFrom").asText()).isEqualTo("Old EMR");
         refused(file(h, "owner", "404", "f2"), "PATIENT_NOT_HERE");
+        // The papers can be the first thing opened for a patient, which is itself written in the record of who read the chart.
+        long unread = jdbc.queryForObject("INSERT INTO patients (tenant_id, patient_no, full_name, status, created_at, updated_at) SELECT tenant_id, 'NEVER-1', 'Never Opened', status, created_at, updated_at FROM patients WHERE id = :p RETURNING id", Map.of("p", p), Long.class);
+        assertThat(ok(h.get("owner", "/attachments/PATIENT/" + unread)).size()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patient_access_log WHERE patient_id = :p", Map.of("p", unread), Long.class)).isEqualTo(1);
         refused(file(other, "owner", "7", "f1"), "PATIENT_NOT_HERE");
 
         assertThat(ok(other.get("admin", "/imports/bills")).size()).isZero();

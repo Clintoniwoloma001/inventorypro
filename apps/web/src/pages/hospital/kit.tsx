@@ -320,7 +320,7 @@ export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "
         {canAdd && <><input ref={input} type="file" accept="image/png,image/jpeg,image/webp,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) add.mutate(f); e.target.value = ""; }} />
           <Button size="sm" variant="secondary" loading={add.isPending} onClick={() => input.current?.click()}><Upload className="size-4" aria-hidden />Add file</Button></>}
       </div>
-      {q.isLoading ? <p className="text-sm text-slate">Loading…</p> : !q.data?.length ? <p className="text-sm text-slate">No documents{canAdd ? ". PDF or picture, up to 4 MB." : "."}</p> : (
+      {q.isLoading ? <p className="text-sm text-slate">Loading…</p> : q.error ? <p className="text-sm text-danger" role="alert">{errorMessage(q.error)}</p> : !q.data?.length ? <p className="text-sm text-slate">No documents{canAdd ? ". PDF or picture, up to 4 MB." : "."}</p> : (
         <ul className="flex flex-col gap-1.5">
           {q.data.map((d) => (
             <li key={d.id} className="flex items-center gap-2 rounded-xl bg-cloud px-3 py-2 text-sm">

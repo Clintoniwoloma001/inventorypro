@@ -34,7 +34,8 @@ public class AttachmentService {
 
     public record Download(byte[] bytes, String name, String contentType) {}
 
-    @Transactional(readOnly = true)
+    /** Writes too: opening a patient's papers is kept in the record of who read the chart. */
+    @Transactional
     public List<Row> list(String type, long entityId) {
         require(type, entityId, false);
         return db.list("""
@@ -60,7 +61,8 @@ public class AttachmentService {
         return id;
     }
 
-    @Transactional(readOnly = true)
+    /** Writes too: opening a patient's papers is kept in the record of who read the chart. */
+    @Transactional
     public Download read(long id) {
         Row d = find(id);
         require(d.str("entityType"), d.lng("entityId"), false);
