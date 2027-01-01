@@ -39,6 +39,7 @@ import { HospitalInventory } from "./Inventory";
 import { Leave } from "./Leave";
 import { Duplicates, PatientDetail, Patients } from "./Patients";
 import { Procurement, RequisitionDetail, RequisitionForm } from "./Procurement";
+import { ItemImport } from "./OldSystem";
 import { PatientImport } from "./PatientImport";
 import { StaffAccounts } from "./StaffAccounts";
 import { StaffImport } from "./StaffImport";
@@ -105,6 +106,7 @@ export default function HospitalRoutes() {
         <Route path="dispensing" element={<Dispensing />} />
         <Route path="dispensing/new" element={<DispenseToPatient />} />
         <Route path="dispensing/department" element={<IssueToDepartment />} />
+        <Route path="inventory/import" element={<ItemImport />} />
         <Route path="inventory" element={<HospitalInventory />} />
         <Route path="stores" element={<Navigate to="/hospital/inventory" replace />} />
         <Route path="receipts" element={<Receipts />} />

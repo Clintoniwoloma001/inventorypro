@@ -173,7 +173,7 @@ public class StoreService {
                 : "in".equals(filter) ? " AND " + qty + " > 0" : "");
         PageResult r = db.page("""
                 p.id, p.sku, p.barcode, p.name, p.description, p.brand, p.category_id, c.name AS category_name, c.supply_type, p.base_unit_id AS unit_id, u.code AS unit_code, u.allows_fraction,
-                p.purchase_price AS unit_cost, p.selling_price, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, p.track_batch,\s""" + qty + " AS quantity, COALESCE((SELECT SUM(b.total_value) " + held + "), 0) AS value", where, "p.name, p.id",
+                p.purchase_price AS unit_cost, p.selling_price, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, p.track_batch, p.imported_from,\s""" + qty + " AS quantity, COALESCE((SELECT SUM(b.total_value) " + held + "), 0) AS value", where, "p.name, p.id",
                 BranchScope.params(map("like", like, "q", q == null ? null : q.trim(), "cat", categoryId, "st", supplyType == null || supplyType.isBlank() ? null : supplyType, "w", warehouseId)), page, size);
         ledger.expiry(r.items(), "id", warehouseId == null ? null : List.of(warehouseId), settings.today());
         if (!Principals.can("products.view_cost")) r.items().forEach(i -> {

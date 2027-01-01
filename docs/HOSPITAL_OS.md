@@ -24,6 +24,7 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 | Maternity, gynaecology, fertility and IVF | `hospital/specialty/` | `/hospital/maternity`, `/fertility`, "Maternity and fertility" on a chart |
 | Results and receipts sent to patients | `hospital/messages/` | `/hospital/send`, public `/document/...` |
 | Patients and history from another system | `hospital/transfer/` | `/hospital/patients/import`, "Before" on a chart |
+| Old bills into the accounts, files onto charts, stock lists | `hospital/transfer/OldSystemService` | `/hospital/patients/import`, `/hospital/inventory/import` |
 | Barcode labels for stores and departments | `documents`, `pages/hospital/Labels.tsx` | `/hospital/inventory` |
 | Accounting (the Business OS pages) | `accounting/` | `/hospital/accounting` |
 | Daily report | `daily/` | `/hospital/daily-report`, `/app/daily-report` |
@@ -46,6 +47,9 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 - **Patient bills:** an item is charged only as part of handing it over, so stock and money agree. What was done and not billed is listed under Patient bills. An item without a price cannot be charged until somebody enters one.
 - **Stays, consultations and blood** are put forward for billing once the hospital has a price for them: bed days (price named after the ward, or the only bed price), a consultation the doctor started, and "Blood transfusion". Days already billed are left out, so a long stay can be billed in parts.
 - **Records from another system** are kept as they were, never edited, and shown apart from records made here. A file can be sent again: nobody is added twice, and an entry that changed there is kept as another version. Two people with the same number but another name or birthday stay two people. The transfer file is JSON, `{"format":"hospital-os-transfer","version":1,"source","patients","records"}`; fields are in `PatientImportService.Person` and `Entry`. CSV and Excel work too, with the columns confirmed on screen.
+- **Old bills** stay history until somebody with the right to adjust bills puts them in the accounts. Each keeps its number and day, carries `imported_from` and `imported_ref`, and goes in once. What was owed there is owed here; what was paid there goes against opening equity, never into cash. Estimates and cancelled bills stay history. Reports name them "Imported from …", and they never appear in the bulk list of reminders.
+- **Old stock** never changes an item already here by name. Quantities are opening stock; an expired batch comes in as expired and cannot be given out; an item without a price says so. Nothing missing is filled in.
+- **Old files** go on the chart of the patient named at the start of the file name, once. It needs the right to open that chart.
 - **Request limits** are counted per signed-in person, with a ceiling per internet address, because a hospital's staff share one connection. Sign-in stays limited per address.
 - **Tenant separation** is enforced in the API (`TenantDb`, `@Can`). Row-level security is enabled on every table with a `tenant_id` as a second wall against other database roles; the API connects as the tables' owner, which the policies do not restrict.
 

@@ -68,6 +68,7 @@ To see what is set: `vercel env ls production --scope imaginr --project inventor
 | Stock counts (audits) of a shop or warehouse (January 2027) | `inventory/StocktakeService`, `pages/app/StockCounts.tsx`, tables `stocktakes` from V4, V21 |
 | Birthday and seasonal WhatsApp greetings (January 2027) | `whatsapp/Greeting`, `GreetingService`, `pages/app/Greetings.tsx`, V21 |
 | Hospital OS: staff import and accounts, recruitment, booking link (January 2027) | `hospital/transfer/StaffImportService`, `hospital/recruitment/`, `pages/hospital/recruitment/`, `pages/public/Jobs.tsx`, `clinical/ShareBooking.tsx`, V25. See [HOSPITAL_OS.md](HOSPITAL_OS.md) |
+| Hospital OS: old bills, stock lists and files from another system (January 2027) | `hospital/transfer/OldSystemService`, `pages/hospital/OldSystem.tsx`, V26. |
 | Letterhead fitting | `documents/LetterheadImages.clearSpace`, `DocumentService.fit` |
 
 **How an online order works:** staff add products to a message; the customer opens `/shop/{token}`, orders, sees the owner's bank account, pays and uploads a screenshot (`AWAITING_PAYMENT` → `PAYMENT_SENT`); the owner and shop are notified; staff check the bank and confirm (`CONFIRMED`, which records the sale and takes the stock) and then mark it `DELIVERED`. A screenshot is not proof of payment, so nothing reaches stock or the books before staff confirm.

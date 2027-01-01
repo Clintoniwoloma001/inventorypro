@@ -1,5 +1,10 @@
 package com.inventrypro.hospital.transfer;
 
+import org.springframework.http.MediaType;
+import java.time.LocalDate;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
+import com.inventrypro.security.Principals;
 import com.inventrypro.billing.Feature;
 import com.inventrypro.common.PageResult;
 import com.inventrypro.common.Row;
@@ -27,6 +32,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiresFeature(Feature.HOSPITAL_CLINICAL)
 public class PatientImportController {
     private final PatientImportService imports;
+    private final OldSystemService old;
 
     /** The rows of a CSV or Excel file. Nothing is kept. */
     @PostMapping("/read")
@@ -69,6 +75,47 @@ public class PatientImportController {
     @Can("patients.import")
     Row finish(@PathVariable long id) {
         return imports.finish(id);
+    }
+
+    /** Old bills held in patients' history, and how many of them are in the accounts. */
+    @GetMapping("/bills")
+    @Can("patients.import")
+    List<Row> bills() {
+        return old.bills();
+    }
+
+    @PostMapping("/bills")
+    @Can("patients.import")
+    Row bringBills(@Valid @RequestBody OldSystemService.Source s) {
+        Principals.requirePermission("patient_billing.adjust", "Only staff who manage patients' bills can put old bills into the accounts.");
+        return old.bringBills(s.source());
+    }
+
+    @PostMapping("/items/read")
+    @Can("products.manage")
+    List<List<String>> readItems(@RequestPart("file") MultipartFile file) throws IOException {
+        return SheetReader.read(file.getBytes());
+    }
+
+    @PostMapping("/items")
+    @Can("products.manage")
+    Map<String, Object> items(@Valid @RequestBody OldSystemService.Items i) {
+        if (i.items().stream().anyMatch(x -> x.quantity() != null && x.quantity().signum() > 0)) Principals.requirePermission("hospital.stock.manage", "Only staff who manage the store can enter quantities.");
+        return old.items(i);
+    }
+
+    /** References of the files already here, so that a second try sends only what is missing. */
+    @GetMapping("/files")
+    @Can("patients.import")
+    List<String> files(@RequestParam String source) {
+        return old.files(source);
+    }
+
+    @PostMapping(path = "/files", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Can("patients.import")
+    Map<String, Object> file(@RequestPart("file") MultipartFile file, @RequestParam @NotBlank @Size(max = 80) String source, @RequestParam @NotBlank @Size(max = 120) String patientRef, @RequestParam @NotBlank @Size(max = 120) String ref,
+                             @RequestParam(required = false) @Size(max = 300) String title, @RequestParam(required = false) LocalDate on) throws IOException {
+        return old.file(source, patientRef, ref, title, on, file.getOriginalFilename(), file.getBytes());
     }
 
     @GetMapping("/patients/{id}")

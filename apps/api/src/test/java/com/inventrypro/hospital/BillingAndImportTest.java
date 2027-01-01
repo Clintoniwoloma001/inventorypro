@@ -50,6 +50,13 @@ class BillingAndImportTest extends HospitalTest {
         return jdbc.queryForObject("SELECT COALESCE(SUM(l.debit - l.credit), 0) FROM journal_lines l JOIN accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id WHERE l.tenant_id = :t AND a.system_key = 'ACCOUNTS_RECEIVABLE'", Map.of("t", h.id), BigDecimal.class);
     }
 
+    private Res file(Hospital h, String who, String patient, String ref) throws Exception {
+        byte[] pdf = "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF".getBytes();
+        var r = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/hospital/imports/files").file(new org.springframework.mock.web.MockMultipartFile("file", "scan.pdf", "application/pdf", pdf))
+                .param("source", "Old EMR").param("patientRef", patient).param("ref", ref).param("title", "Scan").param("on", "2026-05-01").header("Authorization", "Bearer " + h.t(who))).andReturn();
+        return new Res(r.getResponse().getStatus(), json.readTree(r.getResponse().getContentAsString()), r);
+    }
+
     private Map<String, Object> give(Hospital h, long patient, long item, int quantity) {
         return m("patientId", patient, "warehouseId", h.store, "lines", List.of(m("productId", item, "quantity", quantity)), "receivedByName", "Same person", "receivedByRelation", "Self");
     }
@@ -247,5 +254,68 @@ class BillingAndImportTest extends HospitalTest {
         assertStatus(h.get("admin", "/imports/patients/" + ngozi + "/summary"), 403);
         assertThat(ok(h.get("doctor", "/imports/patients/" + ngozi + "?kind=LAB")).path("total").asInt()).isEqualTo(1);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update("UPDATE previous_records SET title = 'x' WHERE tenant_id = :t", Map.of("t", h.id))).hasMessageContaining("cannot be changed");
+    }
+
+    @Test
+    void old_bills_stock_and_files_reach_the_accounts_the_store_and_the_chart_once() throws Exception {
+        Hospital h = clinic(), other = clinic();
+        long i = ok(h.post("admin", "/imports", m("source", "Old EMR", "patients", 1, "records", 5))).path("id").asLong();
+        ok(h.post("admin", "/imports/" + i + "/parts", m("patients", List.of(m("ref", "7", "patientNo", "OLD-00007", "fullName", "Bisi Ade")), "records", List.of(
+                m("ref", "b1", "patientRef", "7", "kind", "BILL", "happenedAt", "2026-05-03T10:00:00", "title", "Invoice INV-77aa", "details", "Lab Test Request: 1 x 20,000.00 = 20,000.00", "state", "Pending", "amount", 20000, "balance", 20000),
+                m("ref", "b2", "patientRef", "7", "kind", "BILL", "happenedAt", "2026-06-03T10:00:00", "title", "Invoice INV-78", "details", "Scan: 1 x 9,000.00 = 9,000.00", "amount", 9000, "balance", 4000),
+                m("ref", "b3", "patientRef", "7", "kind", "BILL", "happenedAt", "2026-06-04T10:00:00", "title", "Provisional bill P-1", "amount", 50000, "balance", 50000),
+                m("ref", "b4", "patientRef", "7", "kind", "BILL", "title", "Invoice INV-79", "amount", 100, "balance", 100),
+                m("ref", "n1", "patientRef", "7", "kind", "NOTE", "happenedAt", "2026-06-04T10:00:00", "title", "Seen")))));
+        JsonNode held = ok(h.get("admin", "/imports/bills")).get(0);
+        assertThat(List.of(held.path("found").asInt(), held.path("estimates").asInt(), held.path("unclear").asInt(), held.path("remaining").asInt(), held.path("brought").asInt())).containsExactly(4, 1, 1, 2, 0);
+        BigDecimal before = owed(h);
+        assertStatus(h.post("desk", "/imports/bills", m("source", "Old EMR")), 403);
+        JsonNode put = ok(h.post("admin", "/imports/bills", m("source", "Old EMR")));
+        assertThat(put.path("added").asInt()).isEqualTo(2);
+        assertThat(put.path("broughtTotal").decimalValue()).isEqualByComparingTo("29000");
+        assertThat(ok(h.post("admin", "/imports/bills", m("source", "Old EMR"))).path("added").asInt()).isZero();
+        // What was still owed there is owed here, in the books and on the bills alike; what was paid there is not today's money.
+        assertThat(owed(h).subtract(before)).isEqualByComparingTo("24000");
+        JsonNode s = ok(h.get("admin", "/bills/summary?from=2026-05-01&to=2026-06-30"));
+        assertThat(s.path("billed").decimalValue()).isEqualByComparingTo("29000");
+        assertThat(s.path("billedImported").decimalValue()).isEqualByComparingTo("29000");
+        assertThat(s.path("owedImported").decimalValue()).isEqualByComparingTo("24000");
+        assertThat(s.path("received").decimalValue()).isEqualByComparingTo("0");
+        assertThat(s.path("sources").get(0).path("kind").asText()).isEqualTo("Imported from Old EMR");
+        JsonNode bills = ok(h.get("admin", "/bills?status=IMPORTED")).path("items");
+        assertThat(bills.size()).isEqualTo(2);
+        JsonNode first = bills.get(0).path("billNo").asText().equals("INV-77aa") ? bills.get(0) : bills.get(1);
+        assertThat(first.path("billedOn").asText()).isEqualTo("2026-05-03");
+        ok(h.post("cashier", "/bills/" + first.path("id").asLong() + "/payments", m("amount", 20000, "method", "CASH")));
+        assertThat(owed(h).subtract(before)).isEqualByComparingTo("4000");
+        // Nobody is reminded in bulk of a debt they may have settled before.
+        assertThat(ok(h.get("desk", "/patient-messages?from=2026-01-01")).toString()).doesNotContain("INV-78");
+
+        var list = m("source", "Old EMR", "warehouseId", h.store, "checkOnly", false, "items", List.of(m("name", "KETAMINE 500MG", "category", "DRUGS", "quantity", 8, "expiryDate", "2030-03-07"),
+                m("name", "UTEROGESTAN 100MG", "category", "DRUGS", "quantity", 12, "expiryDate", "2026-02-20"), m("name", "TAB ZINC 20MG", "category", "DRUGS")));
+        JsonNode items = ok(h.post("admin", "/imports/items", list));
+        assertThat(List.of(items.path("added").asInt(), items.path("expired").asInt(), items.path("unpriced").asInt())).containsExactly(3, 1, 3);
+        assertThat(ok(h.post("admin", "/imports/items", list)).path("known").asInt()).isEqualTo(3);
+        JsonNode stock = ok(h.get("admin", "/stock?q=KETAMINE")).path("items").get(0);
+        assertThat(stock.path("quantity").decimalValue()).isEqualByComparingTo("8");
+        assertThat(stock.path("importedFrom").asText()).isEqualTo("Old EMR");
+        long p = jdbc.queryForObject("SELECT id FROM patients WHERE tenant_id = :t AND patient_no = 'OLD-00007'", Map.of("t", h.id), Long.class);
+        long gone = ok(h.get("admin", "/stock?q=UTEROGESTAN")).path("items").get(0).path("id").asLong();
+        refused(h.post("pharmacist", "/dispensing/patient", m("patientId", p, "warehouseId", h.store, "lines", List.of(m("productId", gone, "quantity", 1, "daysSupply", 5)), "receivedByName", "Same person", "receivedByRelation", "Self")), "INSUFFICIENT_STOCK");
+
+        // A file goes on the chart of the patient it names, once, and never on another hospital's.
+        assertThat(file(h, "admin", "7", "f1").status()).isEqualTo(403);
+        JsonNode one = ok(file(h, "owner", "7", "f1"));
+        assertThat(one.path("added").asBoolean()).isTrue();
+        assertThat(ok(file(h, "owner", "OLD-00007", "f1")).path("added").asBoolean()).isFalse();
+        assertThat(ok(h.get("admin", "/imports/files?source=Old EMR")).toString()).isEqualTo("[\"f1\"]");
+        JsonNode kept = ok(h.get("owner", "/attachments/PATIENT/" + p));
+        assertThat(kept.size()).isEqualTo(1);
+        assertThat(kept.get(0).path("importedFrom").asText()).isEqualTo("Old EMR");
+        refused(file(h, "owner", "404", "f2"), "PATIENT_NOT_HERE");
+        refused(file(other, "owner", "7", "f1"), "PATIENT_NOT_HERE");
+
+        assertThat(ok(other.get("admin", "/imports/bills")).size()).isZero();
+        assertThat(ok(other.get("admin", "/bills?status=IMPORTED")).path("items").size()).isZero();
     }
 }

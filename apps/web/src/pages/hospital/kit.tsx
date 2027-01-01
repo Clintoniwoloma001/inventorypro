@@ -298,7 +298,7 @@ export async function saveFile(path: string, fallback: string) {
 }
 
 export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "EMPLOYEE" | "SUPPLIER" | "REQUISITION" | "LEAVE" | "EXPENSE_REQUEST" | "PATIENT" | "ORDER" | "DAY_REPORT" | "EXPLANATION"; id: number; canAdd: boolean; title?: string }) {
-  const q = useH<{ id: number; title: string; expiresOn: string | null; createdAt: string; uploadedByName?: string }[]>(`/attachments/${type}/${id}`);
+  const q = useH<{ id: number; title: string; expiresOn: string | null; createdAt: string; importedFrom?: string | null; uploadedByName?: string }[]>(`/attachments/${type}/${id}`);
   const qc = useQueryClient();
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
@@ -325,7 +325,7 @@ export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "
           {q.data.map((d) => (
             <li key={d.id} className="flex items-center gap-2 rounded-xl bg-cloud px-3 py-2 text-sm">
               <Paperclip className="size-4 shrink-0 text-slate" aria-hidden />
-              <span className="min-w-0 flex-1 truncate font-medium text-navy">{d.title}{d.expiresOn && <span className="font-normal text-slate"> · expires {date(d.expiresOn)}</span>}</span>
+              <span className="min-w-0 flex-1 truncate font-medium text-navy">{d.title}{d.expiresOn && <span className="font-normal text-slate"> · expires {date(d.expiresOn)}</span>}{d.importedFrom && <span className="font-normal text-slate"> · {date(d.createdAt)}, imported from {d.importedFrom}</span>}</span>
               <button className="rounded-lg p-1.5 text-slate hover:bg-white hover:text-navy" aria-label={`Download ${d.title}`} onClick={() => saveFile(`${H}/attachments/file/${d.id}`, d.title).catch((e) => toast({ tone: "error", title: "Could not open it", body: errorMessage(e) }))}><Download className="size-4" /></button>
               {canAdd && <button className="rounded-lg p-1.5 text-slate hover:bg-white hover:text-danger" aria-label={`Remove ${d.title}`} onClick={() => setRemoving(d)}><Trash2 className="size-4" /></button>}
             </li>
@@ -341,7 +341,7 @@ export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "
 
 export interface Stock extends Shelf {
   id: number; sku: string; barcode: string | null; name: string; description: string | null; brand: string | null; categoryId: number | null; categoryName: string | null; supplyType: string | null; unitId: number; unitCode: string; allowsFraction: boolean;
-  unitCost?: number; reorderLevel: number | null; reorderQuantity: number | null; preferredSupplierId: number | null; trackBatch: boolean; quantity: number; value?: number; sellingPrice?: number | null;
+  unitCost?: number; reorderLevel: number | null; reorderQuantity: number | null; preferredSupplierId: number | null; trackBatch: boolean; quantity: number; value?: number; sellingPrice?: number | null; importedFrom?: string | null;
 }
 
 export interface StockOptions {

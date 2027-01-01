@@ -90,7 +90,7 @@ public class PatientMessageService {
 
     private static final String STATE = "CASE WHEN m.channel = 'EMAIL' THEN COALESCE((SELECT CASE b.status WHEN 'SENT' THEN 'SENT' WHEN 'FAILED' THEN 'FAILED' ELSE 'QUEUED' END FROM email_outbox b WHERE b.id = m.outbox_id AND b.tenant_id = m.tenant_id), m.status) ELSE m.status END";
 
-    /** What can be sent and what has been. Names the test or scan, never its result. */
+    /** What can be sent and what has been. Names the test or scan, never its result. Bills from an old system show for one patient only, so that nobody is reminded in bulk of a debt they may have settled there. */
     @Transactional(readOnly = true)
     public List<Row> ready(String kind, String q, LocalDate from, LocalDate to, Long patientId, boolean unsent) {
         LocalDate b = to == null ? staff.today() : to, a = from == null ? b.minusDays(patientId == null ? 7 : 3650) : from;
@@ -100,6 +100,7 @@ public class PatientMessageService {
                   LEFT JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('channel', m.channel, 'to', m.sent_to, 'at', m.created_at, 'by', m.sent_by_name, 'opens', m.opens, 'status', """ + STATE + """
                  ) ORDER BY m.id DESC) AS messages FROM patient_messages m WHERE m.tenant_id = :tenantId AND m.kind = d.kind AND m.source_id = d.id) s ON TRUE
                  WHERE d.ready_at >= :a AND d.ready_at < :b AND (CAST(:p AS bigint) IS NULL OR d.patient_id = :p) AND (NOT :unsent OR s.messages IS NULL)
+                   AND (d.patient_id = :p OR NOT EXISTS (SELECT 1 FROM patient_bills x WHERE x.tenant_id = :tenantId AND d.kind IN ('INVOICE','RECEIPT') AND x.id = d.id AND x.imported_from IS NOT NULL))
                    AND (CAST(:like AS text) IS NULL OR p.full_name ILIKE :like OR p.patient_no ILIKE :like OR p.phone ILIKE :like OR d.document_no ILIKE :like)""" + BranchScope.clause("d.branch_id") + " ORDER BY d.ready_at DESC LIMIT 300",
                 BranchScope.params(map("a", clinic.at(a, java.time.LocalTime.MIN), "b", clinic.at(b.plusDays(1), java.time.LocalTime.MIN), "p", patientId, "unsent", unsent, "like", like)));
     }

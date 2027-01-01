@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, Input, PageHeader, Select, Spinner } from "
 import { ApiError, api, errorMessage, upload } from "../../lib/api";
 import { date } from "../../lib/format";
 import { List, sentence, useH, useHospitalTime } from "./kit";
+import { OldBills, OldFiles } from "./OldSystem";
 
 const BASE = "/api/hospital/imports";
 export const PREVIOUS: [string, string][] = [["VISIT", "Visits"], ["NOTE", "Clinical notes"], ["DIAGNOSIS", "Diagnoses"], ["PRESCRIPTION", "Prescriptions"], ["DOSE", "Doses given or planned"], ["VITALS", "Vital signs"], ["LAB", "Laboratory"], ["APPOINTMENT", "Appointments"], ["ADMISSION", "Admissions"], ["PROCEDURE", "Procedures"], ["MATERNITY", "Maternity"], ["HISTORY", "Medical history"], ["BILL", "Bills"], ["OTHER", "Other"]];
@@ -212,6 +213,8 @@ export function PatientImport() {
         )}
         {busy && !ready && <p className="flex items-center gap-2 text-sm text-slate"><Spinner />{busy}…</p>}
         {error != null && <Alert tone="error">{error instanceof Error && !(error instanceof ApiError) ? error.message : errorMessage(error)}</Alert>}
+        <OldBills />
+        <OldFiles sources={[...new Set(past.data?.map((i) => i.source) ?? [])]} />
         <Card title="Brought in before"><List q={past} rows={past.data} empty="Nothing has been brought in yet." cols={[
           { head: "From", main: true, cell: (i) => <>{i.source}<span className="block text-xs font-normal text-slate">{i.fileName}</span></> }, { head: "When", cell: (i) => stamp(i.createdAt) }, { head: "By", cell: (i) => i.createdByName }, { head: "Patients", right: true, cell: (i) => `${i.patientsAdded} new, ${i.patientsKnown} known` }, { head: "History", right: true, cell: (i) => `${i.recordsAdded.toLocaleString()} new` },
           { head: "Result", cell: (i) => <Badge tone={i.status === "OPEN" ? "gold" : i.complete ? "green" : "red"}>{i.status === "OPEN" ? "Not finished" : i.complete ? "All in" : "Some left out"}</Badge> }]} /></Card>
