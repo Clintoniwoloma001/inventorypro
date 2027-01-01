@@ -340,7 +340,7 @@ export function Attachments({ type, id, canAdd, title = "Documents" }: { type: "
 
 export interface Stock {
   id: number; sku: string; barcode: string | null; name: string; description: string | null; brand: string | null; categoryId: number | null; categoryName: string | null; supplyType: string | null; unitId: number; unitCode: string; allowsFraction: boolean;
-  unitCost?: number; reorderLevel: number | null; reorderQuantity: number | null; preferredSupplierId: number | null; trackBatch: boolean; quantity: number; value?: number;
+  unitCost?: number; reorderLevel: number | null; reorderQuantity: number | null; preferredSupplierId: number | null; trackBatch: boolean; quantity: number; value?: number; sellingPrice?: number | null;
 }
 
 export interface StockOptions {
@@ -350,7 +350,15 @@ export interface StockOptions {
 }
 export const useStockOptions = () => useH<StockOptions>("/stock/options");
 
-export function ItemPicker({ onPick, store, exclude, inStockOnly }: { onPick: (s: Stock) => void; store?: string; exclude: number[]; inStockOnly?: boolean }) {
+/** Finds the one item a scanned label belongs to, in a store. */
+export async function scannedItem(code: string, store?: string): Promise<Stock | null> {
+  const c = code.trim();
+  const r = await api<Page<Stock>>("GET", `${H}/stock${query({ q: c, warehouseId: store, size: 20 })}`);
+  return r.items.find((s) => s.barcode === c || s.sku.toLowerCase() === c.toLowerCase()) ?? null;
+}
+
+/** With onCode, Enter on something the list does not show yet is a scan: a scanner types faster than the list loads. */
+export function ItemPicker({ onPick, store, exclude, inStockOnly, onCode, placeholder = "Add an item by name or code" }: { onPick: (s: Stock) => void; store?: string; exclude: number[]; inStockOnly?: boolean; onCode?: (code: string) => void; placeholder?: string }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const found = useH<Page<Stock>>(open ? `/stock${query({ q, warehouseId: store, filter: inStockOnly ? "in" : "", size: 12 })}` : null, { keep: true });
@@ -359,8 +367,8 @@ export function ItemPicker({ onPick, store, exclude, inStockOnly }: { onPick: (s
   return (
     <div className="relative">
       <Plus className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate" aria-hidden />
-      <input className="input pl-10" value={q} placeholder="Add an item by name or code" aria-label="Add an item" onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (items[0] && q) pick(items[0]); } if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); } }} />
+      <input className="input pl-10" value={q} placeholder={placeholder} aria-label="Add an item" onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (!q.trim()) return; if (onCode && /^\S*\d\S*$/.test(q.trim()) && !items.some((s) => s.name.toLowerCase().includes(q.trim().toLowerCase()))) { onCode(q.trim()); setQ(""); setOpen(false); } else if (items[0]) pick(items[0]); } if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); } }} />
       {open && (
         <div className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-line bg-white py-1 shadow-xl">
           {found.isLoading ? <p className="px-4 py-3 text-sm text-slate">Searching…</p> : items.length === 0 ? <p className="px-4 py-3 text-sm text-slate">{inStockOnly ? "Nothing in this store matches." : "No items found."}</p> : items.map((s) => (

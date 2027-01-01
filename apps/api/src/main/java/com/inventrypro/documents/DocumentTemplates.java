@@ -193,6 +193,79 @@ public final class DocumentTemplates {
         return new Doc("INVOICE", title + " " + s.str("invoiceNo"), null, s.str("invoiceNo"), blocks, null);
     }
 
+    // ------------------------------------------------------------------ patient bills
+
+    /** The patient's name and number, what was billed and the final amount. */
+    public static Doc patientReceipt(Row b, Row org, PrintSettings.Receipt o, String footer, Fmt f) {
+        List<Block> blocks = new ArrayList<>();
+        List<Row> paid = list(b, "payments").stream().filter(p -> "POSTED".equals(p.str("status"))).toList();
+        List<List<String>> meta = new ArrayList<>();
+        if (!paid.isEmpty()) meta.add(kv("Receipt", paid.stream().map(p -> p.str("receiptNo")).collect(Collectors.joining(", "))));
+        meta.add(kv("Bill", b.str("billNo")));
+        meta.add(kv("Date", f.time(paid.isEmpty() ? b.instant("createdAt") : paid.get(paid.size() - 1).instant("createdAt"))));
+        meta.add(kv("Patient", b.str("patientName")));
+        meta.add(kv("Patient no.", b.str("patientNo")));
+        if (b.str("payerName") != null) meta.add(kv("Payer", b.str("payerName")));
+        if (o.showCashier()) meta.add(kv("Served by", paid.isEmpty() ? b.str("createdByName") : paid.get(paid.size() - 1).str("receivedByName")));
+        blocks.add(Block.of("header").label(paid.isEmpty() ? "PATIENT BILL" : "PATIENT RECEIPT").rows(meta));
+        if ("CANCELLED".equals(b.str("status"))) blocks.add(Block.of("stamp").text("CANCELLED").tone("red"));
+        List<Line> lines = new ArrayList<>();
+        for (Row l : list(b, "lines")) lines.add(new Line(List.of(l.str("description"), f.qty(l.get("quantity")) + (l.str("unitCode") == null ? "" : " " + l.str("unitCode")) + " × " + f.money(l.get("unitPrice")), f.money(l.get("amount"))), null));
+        blocks.add(Block.of("table").table(List.of(Column.main("Item", 6), Column.left("Qty × price", 4), Column.right("Amount", 3)), lines));
+        List<List<String>> totals = new ArrayList<>();
+        if (b.dec("discount").signum() > 0) {
+            totals.add(total("Subtotal", f.money(b.get("subtotal")), null));
+            totals.add(total("Discount", "−" + f.money(b.get("discount")), null));
+        }
+        totals.add(total("TOTAL", f.money(b.get("total")), "grand"));
+        for (Row p : paid) {
+            totals.add(total(method(p.str("method")) + (o.showReference() && p.str("reference") != null ? " (" + p.str("reference") + ")" : ""), f.money(p.get("amount")), null));
+            if (p.dec("tendered") != null && p.dec("tendered").compareTo(p.dec("amount")) > 0) {
+                totals.add(total("Cash given", f.money(p.get("tendered")), null));
+                totals.add(total("Change", f.money(p.dec("tendered").subtract(p.dec("amount"))), "bold"));
+            }
+        }
+        if (b.dec("balance").signum() > 0 && !"CANCELLED".equals(b.str("status"))) totals.add(total("Balance due", f.money(b.get("balance")), "due"));
+        blocks.add(Block.of("totals").rows(totals));
+        if (o.showBarcode()) blocks.add(Block.of("barcode").text(b.str("billNo")));
+        blocks.add(Block.of("center").text(footer == null || footer.isBlank() ? "Thank you. We wish you good health." : footer));
+        return new Doc("RECEIPT", "Receipt " + b.str("billNo"), null, b.str("billNo"), blocks, null);
+    }
+
+    public static Doc patientInvoice(Row b, Row org, PrintSettings.Invoice o, String terms, Fmt f) {
+        List<Block> blocks = new ArrayList<>();
+        List<List<String>> meta = new ArrayList<>();
+        meta.add(kv("Invoice no.", b.str("billNo")));
+        meta.add(kv("Date", f.day(b.date("billedOn"))));
+        if (b.date("dueOn") != null) meta.add(kv("Due date", f.day(b.date("dueOn"))));
+        if (b.str("authorisation") != null) meta.add(kv("Authorisation", b.str("authorisation")));
+        blocks.add(Block.of("header").label("INVOICE").rows(meta).text(b.str("billNo")));
+        List<Party> parties = new ArrayList<>();
+        parties.add(new Party("Patient", b.str("patientName"), Stream.of("Patient no. " + b.str("patientNo"), b.str("patientPhone"), b.str("patientAddress")).filter(x -> x != null && !x.isBlank()).toList()));
+        if (b.str("payerName") != null) parties.add(new Party("Bill to", b.str("payerName"), List.of()));
+        boolean cancelled = "CANCELLED".equals(b.str("status"));
+        parties.add(new Party("Status", cancelled ? "Cancelled" : b.dec("balance").signum() <= 0 ? "Paid" : "Awaiting payment", List.of("Prepared by " + b.str("createdByName"))));
+        blocks.add(Block.of("parties").parties(parties));
+        if (cancelled) blocks.add(Block.of("stamp").text("CANCELLED").tone("red"));
+        else if (b.dec("balance").signum() <= 0) blocks.add(Block.of("stamp").text("PAID").tone("green"));
+        List<Line> lines = new ArrayList<>();
+        int i = 1;
+        for (Row l : list(b, "lines")) lines.add(new Line(List.of(String.valueOf(i++), l.str("description"), f.qty(l.get("quantity")) + (l.str("unitCode") == null ? "" : " " + l.str("unitCode")), f.money(l.get("unitPrice")), f.money(l.get("amount"))), null));
+        blocks.add(Block.of("table").table(List.of(Column.left("#", 1), Column.main("Item", 10), Column.right("Qty", 3), Column.right("Unit price", 4), Column.right("Amount", 4)), lines));
+        List<List<String>> totals = new ArrayList<>();
+        totals.add(total("Subtotal", f.money(b.get("subtotal")), null));
+        if (b.dec("discount").signum() > 0) totals.add(total("Discount", "−" + f.money(b.get("discount")), null));
+        totals.add(total("Total", f.money(b.get("total")), "grand"));
+        for (Row p : list(b, "payments")) if ("POSTED".equals(p.str("status"))) totals.add(total("Paid " + f.day(p.date("paidOn")) + " · " + method(p.str("method")), "−" + f.money(p.get("amount")), "muted"));
+        if (!cancelled) totals.add(total("Balance due", f.money(b.get("balance")), "due"));
+        blocks.add(Block.of("totals").rows(totals));
+        if (o.showBankDetails() && org.str("bankDetails") != null) blocks.add(Block.of("text").label("Payment details").text(org.str("bankDetails")));
+        String notes = Stream.of(b.str("notes"), o.showTerms() ? terms : null).filter(x -> x != null && !x.isBlank()).collect(Collectors.joining("\n\n"));
+        if (!notes.isBlank()) blocks.add(Block.of("text").label("Terms and notes").text(notes));
+        if (o.signature()) blocks.add(Block.of("signature").rows(List.of(List.of(o.signatureLabel()), List.of("Patient or relative"))));
+        return new Doc("INVOICE", "Invoice " + b.str("billNo"), null, b.str("billNo"), blocks, null);
+    }
+
     // ------------------------------------------------------------------ purchase order and transfer note
 
     public static Doc purchaseOrder(Row po, Fmt f) {

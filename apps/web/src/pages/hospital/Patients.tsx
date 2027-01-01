@@ -8,6 +8,7 @@ import { date } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
 import type { Page } from "../../lib/types";
 import { CATEGORY_NAMES, Chips, QrView, Where, who, type Now } from "./clinical/shared";
+import { BillList } from "./Bills";
 import { DispenseView, Holding, Records, type Supply } from "./Dispensing";
 import { Attachments, DateRange, departmentOptions, Facts, FormDialog, label, Paged, Pick, query, sentence, Status, useDepartments, useH, useHospitalTime, useSave, valuesFrom, type F, type Values } from "./kit";
 
@@ -62,7 +63,7 @@ export function Patients() {
   const list = useH<Page<Patient>>(`/patients${query({ q: term, page, ...f })}`, { keep: true });
   return (
     <>
-      <PageHeader title="Patients" actions={<>{can("hospital.patients.manage") && <Link to="/hospital/patients/duplicates"><Button variant="secondary">Find duplicates</Button></Link>}{can("hospital.patients.manage") && <Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Register patient</Button>}</>} />
+      <PageHeader title="Patients" actions={<>{can("patients.import") && <Link to="/hospital/patients/import"><Button variant="secondary">Bring in patients</Button></Link>}{can("hospital.patients.manage") && <Link to="/hospital/patients/duplicates"><Button variant="secondary">Find duplicates</Button></Link>}{can("hospital.patients.manage") && <Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />Register patient</Button>}</>} />
       <Card>
         <div className="mb-5 flex flex-col gap-3">
           <div className="flex flex-wrap gap-2"><SearchBox value={q} onChange={(v) => { setQ(v); setPage(0); }} placeholder="Name, patient ID or phone" /><Button variant="secondary" onClick={() => setMore(!more)}>{more ? "Fewer filters" : "More filters"}</Button></div>
@@ -91,6 +92,8 @@ const CONSENTS: [string, string][] = [["TREATMENT", "Treatment"], ["DATA_PROCESS
 export function PatientDetail() {
   const { id } = useParams();
   const can = useCan();
+  const nav = useNavigate();
+  const billing = useFeature("HOSPITAL_BILLING") && can("patient_billing.view");
   const clinical = useFeature("HOSPITAL_CLINICAL");
   const { stamp } = useHospitalTime();
   const [params, setParams] = useSearchParams();
@@ -118,6 +121,7 @@ export function PatientDetail() {
           {m && <Card><Attachments type="PATIENT" id={p.id} canAdd={can("hospital.patients.manage", "clinical.consult", "clinical.nursing")} /></Card>}
         </div>
         {can("hospital.dispensing.view") && <Records patientId={p.id} />}
+        {billing && <BillList patientId={p.id} onOpen={(b) => nav(`/hospital/bills?view=${b}`)} />}
       </div>
       {open === "edit" && <PatientForm patient={p} onClose={close} />}
       {open === "band" && <Wristband p={p} onClose={close} />}

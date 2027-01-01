@@ -59,7 +59,12 @@ public class StoreService {
     public record ItemForm(@Size(max = 50) String sku, @Size(max = 60) @Pattern(regexp = "[A-Za-z0-9\\-. $/+%]*") String barcode, @NotBlank @Size(max = 180) String name,
                            @Size(max = 2000) String description, @NotNull Long categoryId, @Size(max = 80) String brand, @NotNull Long unitId,
                            @NotNull @DecimalMin("0") BigDecimal unitCost, @DecimalMin("0") BigDecimal reorderLevel, @DecimalMin("0") BigDecimal reorderQuantity,
-                           Long preferredSupplierId, boolean trackBatch) {}
+                           Long preferredSupplierId, boolean trackBatch, @DecimalMin("0") BigDecimal sellingPrice) {
+        /** With no selling price of its own, an item is charged to patients at its cost. */
+        public ItemForm(String sku, String barcode, String name, String description, Long categoryId, String brand, Long unitId, BigDecimal unitCost, BigDecimal reorderLevel, BigDecimal reorderQuantity, Long preferredSupplierId, boolean trackBatch) {
+            this(sku, barcode, name, description, categoryId, brand, unitId, unitCost, reorderLevel, reorderQuantity, preferredSupplierId, trackBatch, null);
+        }
+    }
 
     /** Whatever the kind, quantities are positive; {@code reason} says which way they go. */
     public record Line(@NotNull Long productId, @NotNull @DecimalMin("0") BigDecimal quantity, @DecimalMin("0") BigDecimal unitCost, @Size(max = 60) String batchNo, LocalDate expiryDate) {}
@@ -78,7 +83,13 @@ public class StoreService {
 
     @Transactional
     public Row saveItem(Long id, ItemForm f) {
-        var form = new ProductService.ProductForm(f.sku(), f.barcode(), f.name(), f.description(), f.categoryId(), f.brand(), f.unitId(), f.unitCost(), f.unitCost(), null,
+        BigDecimal selling = f.sellingPrice();
+        if (selling == null) {
+            // Left out, the price follows the cost unless somebody has set one.
+            Row was = id == null ? null : db.require("Item", "SELECT selling_price, purchase_price FROM products WHERE tenant_id = :tenantId AND id = :id", map("id", id));
+            selling = was == null || was.dec("sellingPrice").compareTo(was.dec("purchasePrice")) == 0 ? f.unitCost() : was.dec("sellingPrice");
+        }
+        var form = new ProductService.ProductForm(f.sku(), f.barcode(), f.name(), f.description(), f.categoryId(), f.brand(), f.unitId(), f.unitCost(), selling, null,
                 f.reorderLevel(), f.reorderQuantity(), null, f.preferredSupplierId(), true, null, null, null, null, null, null);
         Row p = id == null ? products.create(form) : products.update(id, form);
         Row now = db.require("Item", "SELECT track_batch FROM products WHERE tenant_id = :tenantId AND id = :id", map("id", p.lng("id")));
@@ -162,7 +173,7 @@ public class StoreService {
                 : "in".equals(filter) ? " AND " + qty + " > 0" : "");
         PageResult r = db.page("""
                 p.id, p.sku, p.barcode, p.name, p.description, p.brand, p.category_id, c.name AS category_name, c.supply_type, p.base_unit_id AS unit_id, u.code AS unit_code, u.allows_fraction,
-                p.purchase_price AS unit_cost, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, p.track_batch,\s""" + qty + " AS quantity, COALESCE((SELECT SUM(b.total_value) " + held + "), 0) AS value,"
+                p.purchase_price AS unit_cost, p.selling_price, p.reorder_level, p.reorder_quantity, p.preferred_supplier_id, p.track_batch,\s""" + qty + " AS quantity, COALESCE((SELECT SUM(b.total_value) " + held + "), 0) AS value,"
                 + " (SELECT MIN(x.expiry_date) FROM (" + BATCHES + ") h JOIN product_batches x ON x.tenant_id = p.tenant_id AND x.product_id = h.product_id AND x.batch_no = h.batch_no"
                 + " WHERE h.product_id = p.id AND (CAST(:w AS bigint) IS NULL OR h.warehouse_id = :w)) AS next_expiry", where, "p.name, p.id",
                 BranchScope.params(map("like", like, "q", q == null ? null : q.trim(), "cat", categoryId, "st", supplyType == null || supplyType.isBlank() ? null : supplyType, "w", warehouseId)), page, size);

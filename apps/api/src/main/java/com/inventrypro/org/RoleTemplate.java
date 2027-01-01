@@ -62,7 +62,8 @@ public enum RoleTemplate {
             "hospital.procurement.view_all", "hospital.workflows.manage", "hospital.reports.view", "products.view", "products.view_cost", "products.manage",
             "inventory.view", "inventory.movements", "suppliers.view", "suppliers.manage", "purchases.view", "purchases.create", "purchases.receive",
             "purchases.invoice", "expenses.view", "org.manage", "branches.manage", "users.manage", "audit.view", "support.manage",
-            "clinical.queue", "clinical.settings", "clinical.access_review", "clinical.analytics", "appointments.view", "appointments.manage", "appointments.exceptions", "appointments.settings", "accountability.report", "accountability.review", "accountability.override", "accountability.settings", "hospital.stock.use"))),
+            "clinical.queue", "clinical.settings", "clinical.access_review", "clinical.analytics", "appointments.view", "appointments.manage", "appointments.exceptions", "appointments.settings", "accountability.report", "accountability.review", "accountability.override", "accountability.settings", "hospital.stock.use",
+            "patient_billing.view", "patient_billing.create", "patient_billing.payments", "patient_billing.adjust", "patient_billing.prices", "patients.import"))),
     DEPARTMENT_HEAD("Department Head", "Leads a department: its staff, roster, leave, requests and approvals.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.staff.view", "hospital.attendance.view", "hospital.attendance.approve", "hospital.shifts.manage", "hospital.leave.approve",
             "products.view", "inventory.view", "purchases.view",
@@ -73,7 +74,8 @@ public enum RoleTemplate {
     PHARMACIST("Pharmacist", "Dispenses drugs and consumables to patients.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "hospital.dispensing.view", "hospital.dispensing.create", "hospital.dispensing.early",
             "products.view", "inventory.view", "inventory.movements",
-            "clinical.returns", "accountability.report", "hospital.stock.use"))),
+            "clinical.returns", "accountability.report", "hospital.stock.use",
+            "patient_billing.view", "patient_billing.create", "patient_billing.payments"))),
     HOSPITAL_STOREKEEPER("Storekeeper", "Receives, issues, moves and counts stock.", with(Hospital.STAFF, List.of(
             "dashboard.view", "products.view", "products.view_cost", "products.manage", "inventory.view", "inventory.movements", "hospital.stock.issue", "hospital.stock.manage",
             "hospital.dispensing.view", "suppliers.view", "purchases.view", "purchases.receive",
@@ -83,13 +85,15 @@ public enum RoleTemplate {
             "hospital.procurement.view_all", "purchases.view", "purchases.create", "purchases.receive", "purchases.invoice", "purchases.return", "hospital.reports.view"))),
     ACCOUNTS_OFFICER("Accounts Officer", "Pays approved expenses and suppliers and keeps the financial records.", with(Hospital.STAFF, List.of(
             "dashboard.view", "dashboard.financial", "suppliers.view", "purchases.view", "purchases.invoice", "supplier_payments.create", "expenses.view",
-            "expenses.create", "hospital.expenses.pay", "banking.view", "banking.manage", "accounting.view", "hospital.reports.view"))),
+            "expenses.create", "hospital.expenses.pay", "banking.view", "banking.manage", "banking.reconcile", "accounting.view", "accounting.accounts", "accounting.journal", "accounting.reverse",
+            "accounting.periods", "accounting.opening", "reports.accounting", "hospital.reports.view",
+            "patient_billing.view", "patient_billing.create", "patient_billing.payments", "patient_billing.adjust", "patient_billing.prices"))),
     HOSPITAL_EMPLOYEE("Employee", "Clocks in and out, sees their roster and requests leave.", Hospital.STAFF),
     HOSPITAL_AUDITOR("Auditor", "Read-only access to records, dispensing, reports and the audit trail.", with(Hospital.STAFF, List.of(
             "dashboard.view", "dashboard.financial", "hospital.staff.view", "hospital.attendance.view", "hospital.patients.view", "hospital.dispensing.view",
             "hospital.procurement.view_all", "hospital.reports.view", "products.view", "products.view_cost", "inventory.view", "inventory.movements", "suppliers.view",
             "purchases.view", "expenses.view", "audit.view",
-            "clinical.analytics"))),
+            "clinical.analytics", "patient_billing.view", "accounting.view", "reports.accounting", "banking.view"))),
     DOCTOR("Doctor", "Consults, prescribes, orders tests and discharges patients.", with(Hospital.STAFF, List.of(
             "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "clinical.queue", "clinical.chart", "clinical.consult", "clinical.prescribe", "clinical.theatre", "clinical.reports", "appointments.view", "appointments.manage", "appointments.exceptions", "products.view", "hospital.stock.use"))),
     NURSE("Nurse", "Cares for patients on the ward: observations, medicines, notes and handover.", with(Hospital.STAFF, List.of(
@@ -101,7 +105,10 @@ public enum RoleTemplate {
     IMAGING_OFFICER("Imaging and Services Officer", "Carries out and reports on imaging and other ordered services.", with(Hospital.STAFF, List.of(
             "dashboard.view", "clinical.reports", "products.view", "hospital.stock.use"))),
     FRONT_DESK("Front Desk and Records", "Registers patients, books appointments and runs the queue.", with(Hospital.STAFF, List.of(
-            "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "clinical.queue", "appointments.view", "appointments.manage")));
+            "dashboard.view", "hospital.patients.view", "hospital.patients.manage", "clinical.queue", "appointments.view", "appointments.manage",
+            "patient_billing.view", "patient_billing.create", "patient_billing.payments"))),
+    HOSPITAL_CASHIER("Cashier and Billing", "Bills patients, receives payments and prints receipts.", with(Hospital.STAFF, List.of(
+            "dashboard.view", "hospital.patients.view", "patient_billing.view", "patient_billing.create", "patient_billing.payments")));
 
     /** What every member of a hospital's staff can do for themselves. */
     private static final class Hospital {

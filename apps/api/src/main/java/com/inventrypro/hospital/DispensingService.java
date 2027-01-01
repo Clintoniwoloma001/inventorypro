@@ -130,8 +130,10 @@ public class DispensingService {
             Row p = stores.item(l.productId());
             if (!seen.add(l.productId())) throw ApiException.rule("DUPLICATE_LINE", p.str("name") + " is listed twice. Put the whole quantity on one line.");
             LocalDate refill = l.nextRefillDate() != null ? l.nextRefillDate() : l.daysSupply() == null ? null : today.plusDays(l.daysSupply());
-            if (refill == null) throw ApiException.rule("REFILL_DATE_REQUIRED", "Enter the days supplied or the next refill date for " + p.str("name") + ".");
-            if (!refill.isAfter(today) || refill.isAfter(today.plusDays(730))) throw ApiException.rule("REFILL_DATE", "The next refill date for " + p.str("name") + " must be after today and within two years.");
+            // Gauze and the like do not run out on a date. Medicines do, and so may anything nobody has classified.
+            boolean drug = p.str("supplyType") == null || "PHARMACEUTICALS".equals(p.str("supplyType"));
+            if (refill == null && drug) throw ApiException.rule("REFILL_DATE_REQUIRED", "Enter the days supplied or the next refill date for " + p.str("name") + ".");
+            if (refill != null && (!refill.isAfter(today) || refill.isAfter(today.plusDays(730)))) throw ApiException.rule("REFILL_DATE", "The next refill date for " + p.str("name") + " must be after today and within two years.");
             Row last = held(f.patientId(), l.productId());
             boolean early = last != null && last.date("nextRefillDate").minusDays(tolerance).isAfter(today);
             String reason = l.earlyReason() == null ? "" : l.earlyReason().trim();
@@ -139,7 +141,7 @@ public class DispensingService {
                 tooEarly.add(map("productId", l.productId(), "name", p.str("name"), "nextRefillDate", last.date("nextRefillDate"), "lastDispensedOn", last.date("dispensedOn"), "lastQuantity", last.dec("quantity"),
                         "unitCode", last.str("unitCode"), "givenBy", last.str("givenByName"), "receivedBy", last.str("receivedByName"), "dispenseNo", last.str("dispenseNo")));
             }
-            prepared.add(new Prepared(p, StoreService.quantity(p, l.quantity(), false), l.batchNo(), l.daysSupply() != null ? l.daysSupply() : (int) ChronoUnit.DAYS.between(today, refill), refill,
+            prepared.add(new Prepared(p, StoreService.quantity(p, l.quantity(), false), l.batchNo(), l.daysSupply() != null ? l.daysSupply() : refill == null ? null : Integer.valueOf((int) ChronoUnit.DAYS.between(today, refill)), refill,
                     l.directions(), early ? last : null, early ? reason : null, null));
         }
         if (!tooEarly.isEmpty()) {

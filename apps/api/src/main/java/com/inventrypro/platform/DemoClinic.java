@@ -6,6 +6,7 @@ import com.inventrypro.common.ApiException;
 import com.inventrypro.common.Clock;
 import com.inventrypro.common.DocRef;
 import com.inventrypro.common.Row;
+import com.inventrypro.hospital.money.PatientBillingService;
 import com.inventrypro.hospital.PatientService;
 import com.inventrypro.hospital.StaffService;
 import com.inventrypro.hospital.StoreService;
@@ -70,6 +71,7 @@ class DemoClinic {
     private final ScheduleService schedules;
     private final BookingService bookings;
     private final AccountabilityService accountability;
+    private final PatientBillingService bills;
 
     boolean exists() {
         return db.count("SELECT COUNT(*) FROM users WHERE tenant_id = :tenantId AND email = :e", map("e", "doctor" + DOMAIN)) > 0;
@@ -149,6 +151,7 @@ class DemoClinic {
             appointments();
             attendance(today, today);
             now();
+            money();
         }
 
         // ---------------------------------------------------------------- people and places
@@ -768,6 +771,43 @@ class DemoClinic {
         }
 
         // ---------------------------------------------------------------- the hospital as it stands now
+
+        /** Prices, then bills for the last week's care: most paid, one part paid, one sent to an HMO, and today's still to be billed. */
+        void money() {
+            db.update("UPDATE products SET selling_price = CEIL(purchase_price * 1.3 / 10) * 10 WHERE tenant_id = :tenantId AND selling_price = purchase_price", map());
+            does("admin", () -> {
+                price("CONSULTATION", "Consultation with a doctor", 5000);
+                price("CONSULTATION", "Consultation with a specialist", 15000);
+                price("BED", "Ward bed, one day", 12000);
+                price("NURSING", "Dressing of a wound", 3500);
+                price("PROCEDURE", "Appendicectomy", 180000);
+                price("PROCEDURE", "Hernia repair", 160000);
+                db.list("SELECT DISTINCT o.title FROM clinical_orders o WHERE o.tenant_id = :tenantId AND o.kind = 'IMAGING'").forEach(r -> price("IMAGING", r.str("title"), 12000));
+                db.list("SELECT id, name FROM lab_tests WHERE tenant_id = :tenantId ORDER BY name").forEach(r -> bills.savePrice(null, new PatientBillingService.PriceForm("LAB_TEST", r.str("name"), n(2500 + r.str("name").length() * 100L), r.lng("id"), null)));
+            });
+            long consultation = db.require("Price", "SELECT id FROM service_prices WHERE tenant_id = :tenantId AND name = 'Consultation with a doctor'", map()).lng("id");
+            Instant day = today.atStartOfDay(ZONE).toInstant();
+            Map<Long, List<Row>> owed = new java.util.LinkedHashMap<>();
+            for (Row u : bills.unbilled(null, null, null)) if (u.instant("at").isBefore(day) && u.get("price") != null) owed.computeIfAbsent(u.lng("patientId"), k -> new ArrayList<>()).add(u);
+            int i = 0;
+            for (Map.Entry<Long, List<Row>> p : owed.entrySet()) {
+                int which = i++;
+                at(1, String.format("%02d:%02d", 16 + which / 12, which % 12 * 5), () -> does("frontdesk", () -> {
+                    List<PatientBillingService.BillLine> lines = new ArrayList<>(List.of(new PatientBillingService.BillLine(null, consultation, null, null, null, n(1), null)));
+                    for (Row u : p.getValue()) lines.add(new PatientBillingService.BillLine(u.lng("productId"), u.lng("serviceId"), u.str("sourceType"), u.lng("sourceId"), null, u.dec("quantity"), null));
+                    boolean hmo = which % 5 == 2;
+                    DocRef b = bills.bill(new PatientBillingService.BillForm(p.getKey(), lines, null, null, hmo ? "HMO" : "PATIENT", hmo ? "Demo Health HMO" : null, hmo ? "DEMO-AUTH-01" : null, hmo ? today.plusDays(30) : null, null, null));
+                    BigDecimal total = bills.get(b.id()).dec("total");
+                    if (hmo) return;
+                    BigDecimal now = which % 5 == 3 ? total.divide(n(2), 0, java.math.RoundingMode.DOWN) : total;
+                    bills.pay(b.id(), new PatientBillingService.PayForm(now, which % 2 == 0 ? "CASH" : "BANK_TRANSFER", null, null, which % 2 == 0 ? null : "DEMO-TRF-" + (100 + which)));
+                }));
+            }
+        }
+
+        void price(String kind, String name, long amount) {
+            bills.savePrice(null, new PatientBillingService.PriceForm(kind, name, n(amount), null, null));
+        }
 
         void now() {
             ago(170, () -> {

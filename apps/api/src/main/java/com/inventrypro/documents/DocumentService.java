@@ -98,6 +98,17 @@ public class DocumentService {
         return new Pdf(render(d, "RECEIPT", "RECEIPT", ps, o, null), "receipt-" + order.str("orderNo") + ".pdf");
     }
 
+    /** What a hospital charged a patient: an invoice to pay, or a receipt for what was paid. */
+    @Transactional(readOnly = true)
+    public Pdf patientBill(Row bill, String type) {
+        Row o = sales.organisationHeader();
+        PrintSettings ps = settings.current();
+        boolean receipt = "receipt".equals(type);
+        Doc d = receipt ? DocumentTemplates.patientReceipt(bill, o, ps.receipt(), ps.receiptFooter(), fmt(o)) : DocumentTemplates.patientInvoice(bill, o, ps.invoice(), ps.invoiceTerms(), fmt(o));
+        String group = receipt ? "RECEIPT" : "INVOICE";
+        return new Pdf(render(d, group, group, ps, o, receipt ? null : o.str("name") + " · " + bill.str("billNo")), type + "-" + bill.str("billNo") + ".pdf");
+    }
+
     /** The top of the letterhead, when receipts use it; null when they do not. */
     @Transactional(readOnly = true)
     public byte[] receiptLetterhead() {

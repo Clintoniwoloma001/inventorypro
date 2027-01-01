@@ -13,11 +13,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Fixed-window limits per client address, strict on credential endpoints. Counters are per instance; when running
+ * Fixed-window limits, strict per client address on credential endpoints. Ordinary requests are counted per signed-in
+ * session, because the whole staff of a hospital or shop often shares one address; the address has a higher ceiling of
+ * its own, so made-up sessions gain nothing. Counters are per instance; when running
  * several API instances also set a limit at the proxy (deploy/nginx). Account lockout is stored in MySQL and is global.
  */
 public class RateLimitFilter extends OncePerRequestFilter {
     private record Window(long minute, AtomicInteger count) {}
+
+    /** How many busy people one address may hold before it is limited as a whole. */
+    static final int PEOPLE_PER_ADDRESS = 15;
 
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
     private final int authLimit;
@@ -44,14 +49,21 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return "POST".equals(r.getMethod()) && (r.getRequestURI().startsWith("/api/public/shop/") || r.getRequestURI().startsWith("/api/public/orders/") || r.getRequestURI().startsWith("/api/public/booking/") || r.getRequestURI().startsWith("/api/public/appointment/"));
     }
 
+    private int count(String key, long minute) {
+        return windows.compute(key, (k, v) -> v == null || v.minute != minute ? new Window(minute, new AtomicInteger()) : v).count.incrementAndGet();
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {
         long minute = System.currentTimeMillis() / 60_000;
         boolean auth = sensitive(req), shop = shop(req);
-        Window w = windows.compute((auth ? "auth|" : shop ? "shop|" : "api|") + req.getRemoteAddr(),
-                (k, v) -> v == null || v.minute != minute ? new Window(minute, new AtomicInteger()) : v);
+        String address = req.getRemoteAddr(), session = auth || shop ? null : req.getHeader("Authorization");
+        boolean over;
+        if (auth || shop) over = count((auth ? "auth|" : "shop|") + address, minute) > authLimit;
+        else if (session == null) over = count("api|" + address, minute) > apiLimit;
+        else over = count("address|" + address, minute) > (long) apiLimit * PEOPLE_PER_ADDRESS || count("session|" + Tokens.sha256(session), minute) > apiLimit;
         if (windows.size() > 50_000) windows.values().removeIf(x -> x.minute != minute);
-        if (w.count.incrementAndGet() > (auth || shop ? authLimit : apiLimit)) {
+        if (over) {
             res.setStatus(429);
             res.setHeader("Retry-After", String.valueOf(60 - (System.currentTimeMillis() / 1000) % 60));
             res.setContentType(MediaType.APPLICATION_JSON_VALUE);

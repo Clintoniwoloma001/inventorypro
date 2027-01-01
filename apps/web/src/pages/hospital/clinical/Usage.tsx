@@ -32,10 +32,11 @@ export function Usage() {
 }
 
 function Record({ first }: { first: string }) {
+  const patients = useCan()("hospital.patients.view");
   const stores = useMyStores();
   const [pick, setPick] = useState(first);
   const store = (stores.data ?? []).find((s) => String(s.id) === pick) ?? stores.data?.[0];
-  const [why, setWhy] = useState("PATIENT_CARE");
+  const [why, setWhy] = useState(patients ? "PATIENT_CARE" : "DEPARTMENT");
   const [patient, setPatient] = useState(""), [notes, setNotes] = useState(""), [rows, setRows] = useState<Used[]>([]);
   const waste = ["WASTAGE", "SPILLAGE", "DAMAGED", "EXPIRED"].includes(why);
   const save = useSave<void>(() => ({ path: "/clinical/usage", body: { warehouseId: store!.id, purpose: why, patientId: patient ? Number(patient) : null, notes: notes || null, lines: usedBody(rows) } }), { say: (r) => `Recorded, ${r.number}`, quiet: true, then: () => { setRows([]); setNotes(""); } });
@@ -45,7 +46,7 @@ function Record({ first }: { first: string }) {
     <Card>
       <div className="flex max-w-3xl flex-col gap-5">
         {stores.data!.length > 1 && <div><p className="label">From</p><Chips label="Store" options={stores.data!.map((s) => [String(s.id), s.name] as const)} value={String(store.id)} onChange={(v) => { setPick(v); setRows([]); }} /></div>}
-        <div><p className="label">What for?</p><Chips label="What for" options={["PATIENT_CARE", "DEPARTMENT", "WASTAGE", "SPILLAGE", "DAMAGED", "EXPIRED"].map((p) => [p, PURPOSES[p]] as const)} value={why} onChange={setWhy} /></div>
+        <div><p className="label">What for?</p><Chips label="What for" options={["PATIENT_CARE", "DEPARTMENT", "WASTAGE", "SPILLAGE", "DAMAGED", "EXPIRED"].filter((p) => patients || p !== "PATIENT_CARE").map((p) => [p, PURPOSES[p]] as const)} value={why} onChange={setWhy} /></div>
         {why === "PATIENT_CARE" && <div><p className="label">Patient</p><PatientPicker value={patient} onChange={setPatient} /></div>}
         <div><p className="label">Items from {store.name}</p><UsedItems key={store.id} store={String(store.id)} rows={rows} onChange={setRows} /></div>
         <Input label={waste ? "What happened?" : "Note (optional)"} value={notes} onChange={(e) => setNotes(e.target.value)} />

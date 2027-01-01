@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { ForgotPassword } from "../public/Auth";
+import { Accounting } from "../app/Accounting";
 import { Activity } from "../app/Activity";
 import { NotForLifetime } from "../app/AppLayout";
 import { Billing } from "../app/Billing";
@@ -25,6 +26,7 @@ import { Services, Theatre } from "./clinical/Services";
 import { Usage } from "./clinical/Usage";
 import { Visit } from "./clinical/Visit";
 import { Handover, Ward } from "./clinical/Ward";
+import { Bills } from "./Bills";
 import { Dispensing, DispenseToPatient, IssueToDepartment } from "./Dispensing";
 import { ExpenseDetail, Expenses } from "./Expenses";
 import { HospitalLanding } from "./HospitalLanding";
@@ -37,6 +39,7 @@ import { HospitalInventory } from "./Inventory";
 import { Leave } from "./Leave";
 import { Duplicates, PatientDetail, Patients } from "./Patients";
 import { Procurement, RequisitionDetail, RequisitionForm } from "./Procurement";
+import { PatientImport } from "./PatientImport";
 import { Receipts } from "./Receipts";
 import { Shifts } from "./Shifts";
 import { Staff, StaffDetail } from "./StaffPages";
@@ -59,7 +62,10 @@ export default function HospitalRoutes() {
         <Route path="staff/:id" element={<StaffDetail />} />
         <Route path="patients" element={<Patients />} />
         <Route path="patients/duplicates" element={<Duplicates />} />
+        <Route path="patients/import" element={<PatientImport />} />
         <Route path="patients/:id" element={<PatientDetail />} />
+        <Route path="bills" element={<Bills />} />
+        <Route path="bills/new" element={<DispenseToPatient key="bill" bill />} />
         <Route path="front-desk" element={<FrontDesk />} />
         <Route path="clinical/queue" element={<Queue />} />
         <Route path="clinical/visit/:id" element={<Visit />} />
@@ -95,6 +101,7 @@ export default function HospitalRoutes() {
         <Route path="approvals/:id" element={<ApprovalDetail />} />
         <Route path="suppliers" element={<HospitalSuppliers />} />
         <Route path="expenses" element={<Expenses />} />
+        <Route path="accounting" element={<Accounting hospital />} />
         <Route path="expenses/:id" element={<ExpenseDetail />} />
         <Route path="reports" element={<HospitalReports />} />
         <Route path="audit" element={<Activity />} />

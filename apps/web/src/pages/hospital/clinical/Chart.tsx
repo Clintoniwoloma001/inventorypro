@@ -1,10 +1,11 @@
 import { Activity, AlertTriangle, ArrowLeft, FlaskConical, Pill } from "lucide-react";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Tabs, useCan } from "../../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Empty, Field, Input, Spinner } from "../../../components/ui";
 import { ApiError, errorMessage } from "../../../lib/api";
 import { date } from "../../../lib/format";
+import { EarlierMedicines, PreviousRecords } from "../PatientImport";
 import { Attachments, DateRange, FormDialog, List, Pick, query, ReasonDialog, sentence, Status, useH, useHospitalTime, useSave } from "../kit";
 import { EmergencyAccess } from "./access";
 import { TrendLine } from "./charts";
@@ -16,7 +17,7 @@ import { BedPicker } from "./Visit";
 import type { Ward } from "./shared";
 
 interface Event { kind: string; refId: number; at: string; title: string; detail: string | null; who: string | null; status: string }
-const KINDS: [string, string][] = [["VISIT", "Visits"], ["NOTE", "Notes"], ["DIAGNOSIS", "Diagnoses"], ["PRESCRIPTION", "Prescriptions"], ["DISPENSED", "Dispensed"], ["GIVEN", "Doses given"], ["VITALS", "Vitals"], ["LAB", "Laboratory"], ["IMAGING", "Scans"], ["PROCEDURE", "Procedures"], ["THEATRE", "Theatre"], ["ADMISSION", "Admissions"], ["DISCHARGE", "Discharges"], ["CARE_PLAN", "Care plans"], ["ALLERGY", "Allergies"], ["HISTORY", "History"], ["REFERRAL", "Referrals"], ["APPOINTMENT", "Appointments"], ["DOCUMENT", "Documents"], ["REGISTRATION", "Registration"]];
+const KINDS: [string, string][] = [["VISIT", "Visits"], ["NOTE", "Notes"], ["DIAGNOSIS", "Diagnoses"], ["PRESCRIPTION", "Prescriptions"], ["DISPENSED", "Dispensed"], ["GIVEN", "Doses given"], ["VITALS", "Vitals"], ["LAB", "Laboratory"], ["IMAGING", "Scans"], ["PROCEDURE", "Procedures"], ["THEATRE", "Theatre"], ["ADMISSION", "Admissions"], ["DISCHARGE", "Discharges"], ["CARE_PLAN", "Care plans"], ["ALLERGY", "Allergies"], ["HISTORY", "History"], ["REFERRAL", "Referrals"], ["PREVIOUS", "From the previous system"], ["APPOINTMENT", "Appointments"], ["DOCUMENT", "Documents"], ["REGISTRATION", "Registration"]];
 type Open = "vitals" | "note" | "prescribe" | "tests" | "admit" | "discharge" | "allergy" | "history" | "plan" | "concern" | null;
 
 export function Chart() {
@@ -24,9 +25,10 @@ export function Chart() {
   const can = useCan();
   const { stamp } = useHospitalTime();
   const q = useH<Summary>(`/clinical/patients/${id}/chart?visits=20`);
-  const [tab, setTab] = useState("now");
+  const [tab, setTab] = useState(useSearchParams()[0].get("tab") ?? "now");
   const [open, setOpen] = useState<Open>(null);
   const [note, setNote] = useState<{ id: number; title: string } | null>(null);
+  const before = useH<unknown[]>(`/imports/patients/${id}/kinds`);
   const [trace, setTrace] = useState<number | null>(null);
   const [settle, setSettle] = useState<{ what: "allergy" | "history"; id: number; name: string } | null>(null);
   const [answer, setAnswer] = useState<number | null>(null);
@@ -44,7 +46,7 @@ export function Chart() {
         {can("clinical.prescribe") && <Button size="sm" onClick={() => setOpen("prescribe")}><Pill className="size-4" aria-hidden />Prescribe</Button>}
       </PatientBar>
       {p.escalations.map((e) => <div key={e.id} className="mb-4"><Alert tone={e.level === "CONCERN" ? "warning" : "error"} title={`${sentence(e.level)}, raised by ${e.raisedByName}, ${stamp(e.createdAt)}`}>{e.concern}{can("clinical.consult") && <> <button type="button" className="font-semibold underline" onClick={() => setAnswer(e.id)}>Answer</button></>}</Alert></div>)}
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: "now", label: "Now" }, { value: "visits", label: "Visits" }, { value: "time", label: "Everything by date" }, { value: "vitals", label: "Vitals" }, { value: "plans", label: "Care plans" }, { value: "log", label: "Who opened this", hidden: !can("clinical.access_review") }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: "now", label: "Now" }, { value: "visits", label: "Visits" }, { value: "time", label: "Everything by date" }, { value: "before", label: "Before", hidden: !before.data?.length }, { value: "vitals", label: "Vitals" }, { value: "plans", label: "Care plans" }, { value: "log", label: "Who opened this", hidden: !can("clinical.access_review") }]} />
       {tab === "now" && (
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Card title="Last visit" description={visits[0] && visitTitle(visits[0])}>{visits[0] ? <VisitRecord v={visits[0]} onNote={setNote} /> : <Empty title="No visit recorded yet" />}</Card>
@@ -53,6 +55,7 @@ export function Chart() {
             <Card title="Problems">{p.diagnoses.length ? <ul className="flex flex-col gap-2 text-sm">{p.diagnoses.map((d) => <li key={d.id} className="flex flex-wrap items-center gap-2"><b className="text-navy">{d.title}</b><span className="text-slate">{[d.code, d.diagnosedOn && date(d.diagnosedOn)].filter(Boolean).join(", ")}</span><Badge tone={d.certainty === "CONFIRMED" ? "navy" : "slate"}>{sentence(d.certainty)}</Badge></li>)}</ul> : <p className="text-sm text-slate">None recorded.</p>}</Card>
             <Card title="Medicines now">{p.taking.length ? <ul className="flex flex-col gap-2.5 text-sm">{p.taking.map((m) => <li key={m.id}><button type="button" className="text-left font-bold text-navy hover:underline" onClick={() => setTrace(m.id)}>{m.medicineName}</button><span className="block text-slate">{m.directions ?? `${Number(m.dose)} ${m.doseUnit}`} · until {date(m.stopDate)}</span></li>)}</ul> : <p className="text-sm text-slate">None prescribed here.</p>}
               {p.holding.length > 0 && <div className="mt-4 border-t border-line pt-3"><p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-slate">Collected from the pharmacy</p><ul className="flex flex-col gap-1 text-sm">{p.holding.map((h) => <li key={h.productId}>{Number(h.quantity)} {h.unitCode} {h.productName}, next due {date(h.nextRefillDate)}</li>)}</ul></div>}</Card>
+            {!!before.data?.length && <EarlierMedicines id={p.id} onMore={() => setTab("before")} />}
             <Card title="Allergies" actions={care && <Button size="sm" variant="secondary" onClick={() => setOpen("allergy")}>Add</Button>}>{p.allergyList.length ? <ul className="flex flex-col gap-2 text-sm">{p.allergyList.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-2"><AlertTriangle className="size-4 text-danger" aria-hidden /><b className="text-navy">{a.substance}</b><span className="text-slate">{[a.reaction, sentence(a.severity).toLowerCase()].filter(Boolean).join(", ")}</span>{care && <button type="button" className="text-xs font-semibold text-slate hover:underline" onClick={() => setSettle({ what: "allergy", id: a.id, name: a.substance })}>Change</button>}</li>)}</ul> : <p className="text-sm text-slate">{p.allergies || "Not asked yet."}</p>}</Card>
             <Card title="Known history" actions={care && <Button size="sm" variant="secondary" onClick={() => setOpen("history")}>Add</Button>}>{p.history.length ? <ul className="flex flex-col gap-2 text-sm">{p.history.map((h) => <li key={h.id}><span className="text-slate">{sentence(h.kind)}{h.since && `, since ${h.since}`}:</span> {h.details} {care && <button type="button" className="text-xs font-semibold text-slate hover:underline" onClick={() => setSettle({ what: "history", id: h.id, name: h.details })}>Change</button>}</li>)}</ul> : <p className="text-sm text-slate">None recorded.</p>}</Card>
             <Card title={p.admissionId ? "On admission" : "Next appointment"}>
@@ -65,6 +68,7 @@ export function Chart() {
       )}
       {tab === "visits" && <Card>{visits.length ? visits.map((v, i) => <Fold key={v.id} open={i === 0} title={visitTitle(v)} note={[v.encounterNo, v.clinicianName, v.departmentName, v.referredFrom && `referred from ${v.referredFrom}`].filter(Boolean).join(", ")}><VisitRecord v={v} onNote={setNote} /></Fold>) : <Empty title="No visit recorded yet" />}</Card>}
       {tab === "time" && <Timeline id={p.id} onNote={setNote} onTrace={setTrace} />}
+      {tab === "before" && <PreviousRecords id={p.id} />}
       {tab === "vitals" && <Trends id={p.id} canFix={care} />}
       {tab === "plans" && <Plans id={p.id} care={care} adding={open === "plan"} add={() => setOpen("plan")} close={close} />}
       {tab === "log" && <AccessLog id={p.id} />}

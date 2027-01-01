@@ -69,7 +69,7 @@ export function HospitalDashboard() {
   const peak = Math.max(1, ...(d.week ?? []).map((w) => w.onTime + w.late + w.absent));
   return (
     <>
-      <PageHeader title={`Hello, ${me!.user.name.split(" ")[0]}`} description={new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${d.today}T12:00:00`))} />
+      <PageHeader title={`Hello, ${me!.user.name.replace(/^(dr|prof|mr|mrs|ms|miss|engr|pharm|sr|matron|nurse)\.? +/i, "").split(" ")[0]}`} description={new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${d.today}T12:00:00`))} />
       <div className="flex flex-col gap-6">
         {d.clock && <ClockCard today={d.clock} />}
         <DayHome />

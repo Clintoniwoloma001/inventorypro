@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Activity, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, type LucideIcon } from "lucide-react";
+import { Activity, Landmark, BarChart3, BedDouble, Bell, CalendarClock, ClipboardList, FlaskConical, HeartPulse, LineChart, Scan, Scissors, ShieldCheck, Stethoscope, Syringe, Bandage, ConciergeBell, Boxes, CalendarDays, ClipboardCheck, Mail, PackageCheck, ReceiptText, Clock, CreditCard, History, Home, LogOut, MapPin, Menu, Palmtree, Pill, Settings, ShoppingCart, Truck, UserRound, Users, UsersRound, WalletCards, X, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { ToastProvider } from "../../components/kit";
@@ -22,6 +22,8 @@ interface Item {
   end?: boolean;
   /** Any one of these permissions; none means everybody. */
   any?: string[];
+  /** Every one of these as well. */
+  all?: string[];
   module?: string | string[];
 }
 
@@ -30,7 +32,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
   {
     title: "Patient care",
     items: [
-      { to: "/hospital/front-desk", label: "Front desk", icon: ConciergeBell, any: ["hospital.patients.manage"], module: "HOSPITAL_CLINICAL" },
+      { to: "/hospital/front-desk", label: "Front desk", icon: ConciergeBell, any: ["hospital.patients.manage"], all: ["clinical.queue"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/appointments", label: "Appointments", icon: CalendarClock, any: ["appointments.view"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/clinical/queue", label: "Waiting patients", icon: Stethoscope, any: ["clinical.queue"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/patients", label: "Patients", icon: UserRound, any: ["hospital.patients.view"], module: ["HOSPITAL_DISPENSING", "HOSPITAL_CLINICAL"] },
@@ -56,6 +58,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
     title: "Operations",
     items: [
       { to: "/hospital/dispensing", label: "Dispensing", icon: Pill, any: ["hospital.dispensing.view", "hospital.dispensing.create"], module: "HOSPITAL_DISPENSING" },
+      { to: "/hospital/bills", label: "Patient bills", icon: ReceiptText, any: ["patient_billing.view"], module: "HOSPITAL_BILLING" },
       { to: "/hospital/usage", label: "Items used", icon: Bandage, any: ["hospital.stock.use", "clinical.analytics", "hospital.reports.view"], module: "HOSPITAL_CLINICAL" },
       { to: "/hospital/accountability", label: "End-of-day reports", icon: ClipboardList, any: ["accountability.report", "accountability.review", "accountability.settings"], module: "HOSPITAL_ACCOUNTABILITY" },
       { to: "/hospital/inventory", label: "Inventory", icon: Boxes, any: ["inventory.view"], module: "HOSPITAL_STORES" },
@@ -63,6 +66,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
       { to: "/hospital/procurement", label: "Procurement", icon: ShoppingCart, any: ["requisitions.create", "purchases.view", "hospital.procurement.view_all"], module: "HOSPITAL_PROCUREMENT" },
       { to: "/hospital/suppliers", label: "Suppliers", icon: Truck, any: ["suppliers.view"], module: "HOSPITAL_PROCUREMENT" },
       { to: "/hospital/expenses", label: "Expenses", icon: WalletCards, any: ["hospital.expenses.request", "expenses.view", "hospital.expenses.pay"], module: "HOSPITAL_EXPENSES" },
+      { to: "/hospital/accounting", label: "Accounting", icon: Landmark, any: ["accounting.view"] },
     ],
   },
   {
@@ -91,6 +95,7 @@ const settled = (me: UserMe, i: Item) => i.to === "/hospital/billing" && me.subs
 
 function allowed(me: UserMe, i: Item) {
   if (i.any && !i.any.some((p) => me.permissions.includes(p))) return "permission";
+  if (i.all && !i.all.every((p) => me.permissions.includes(p))) return "permission";
   if (i.module && ![i.module].flat().some((m) => me.entitlements.features[m])) return "module";
   return null;
 }
@@ -172,7 +177,7 @@ function Shell({ me }: { me: UserMe }) {
   const bar: Item[] = [
     { to: "/hospital/dashboard", label: "Home", icon: Home },
     { to: "/hospital/attendance", label: "Attendance", icon: Clock, any: ["hospital.attendance.self", "hospital.attendance.view"], module: "HOSPITAL_ATTENDANCE" },
-    { to: "/hospital/front-desk", label: "Front desk", icon: ConciergeBell, any: ["hospital.patients.manage"], module: "HOSPITAL_CLINICAL" },
+    { to: "/hospital/front-desk", label: "Front desk", icon: ConciergeBell, any: ["hospital.patients.manage"], all: ["clinical.queue"], module: "HOSPITAL_CLINICAL" },
     { to: "/hospital/clinical/queue", label: "Waiting", icon: Stethoscope, any: ["clinical.consult"], module: "HOSPITAL_CLINICAL" },
     { to: "/hospital/clinical/ward", label: "Ward", icon: BedDouble, any: ["clinical.nursing"], module: "HOSPITAL_CLINICAL" },
     { to: "/hospital/lab", label: "Laboratory", icon: FlaskConical, any: ["lab.work", "lab.verify"], module: "HOSPITAL_CLINICAL" },

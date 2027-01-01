@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Plus, Trash2 } from "lucide-react";
+import { Barcode, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { SearchBox, Tabs, useCan, useDebounced } from "../../components/kit";
@@ -9,6 +9,8 @@ import { date, money } from "../../lib/format";
 import type { Page } from "../../lib/types";
 import { Badge } from "../../components/ui";
 import { FormDialog, ItemPicker, List, nameOf, Paged, Pick, query, SUPPLY_TYPES, useH, useHospitalTime, useSave, useStockOptions, valuesFrom, type F, type Stock, type StockOptions } from "./kit";
+
+import { Labels } from "./Labels";
 
 type Work = "opening" | "adjust" | "count" | "transfer";
 interface Item extends Stock { nextExpiry: string | null }
@@ -22,22 +24,25 @@ export function HospitalInventory() {
   const [item, setItem] = useState<Item | "new" | null>(null);
   const o = useStockOptions();
   const manage = can("hospital.stock.manage");
+  const [labels, setLabels] = useState<Stock | "all" | null>(null);
   return (
     <>
       <PageHeader title="Inventory" actions={<>
         {manage && <Pick label="Stock work" value="" onChange={(v) => setWork(v as Work)} all="Stock work…" options={[["opening", "Enter opening stock"], ["count", "Record a count"], ["adjust", "Write off or correct"], ["transfer", "Move between stores"]]} />}
         {can("hospital.stock.issue") && <Link to="/hospital/dispensing/department"><Button variant="secondary">Issue to a department</Button></Link>}
+        <Button variant="secondary" onClick={() => setLabels("all")}><Barcode className="size-4" aria-hidden />Barcode labels</Button>
         {can("products.manage") && <Button onClick={() => setItem("new")}><Plus className="size-4" aria-hidden />Add item</Button>}
       </>} />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "stock", label: "Items" }, { value: "expiry", label: "Batches and expiry" }, { value: "stores", label: "Stores", hidden: !manage && !can("clinical.settings") }, { value: "categories", label: "Categories", hidden: !can("products.manage") }]} />
-      {tab === "expiry" ? <Expiry o={o.data} /> : tab === "stores" ? <Stores o={o.data} /> : tab === "categories" ? <Categories o={o.data} /> : <Items o={o.data} start={params.get("filter") ?? ""} onOpen={can("products.manage") ? setItem : undefined} />}
+      {tab === "expiry" ? <Expiry o={o.data} /> : tab === "stores" ? <Stores o={o.data} /> : tab === "categories" ? <Categories o={o.data} /> : <Items o={o.data} start={params.get("filter") ?? ""} onOpen={can("products.manage") ? setItem : undefined} onLabel={setLabels} />}
       {work && o.data && <StockWork key={work} kind={work} o={o.data} onClose={() => setWork(null)} />}
       {item && o.data && <ItemForm item={item === "new" ? null : item} o={o.data} onClose={() => setItem(null)} />}
+      {labels && o.data && <Labels o={o.data} only={labels === "all" ? undefined : labels} onClose={() => setLabels(null)} />}
     </>
   );
 }
 
-function Items({ o, start, onOpen }: { o?: StockOptions; start: string; onOpen?: (i: Item) => void }) {
+function Items({ o, start, onOpen, onLabel }: { o?: StockOptions; start: string; onOpen?: (i: Item) => void; onLabel: (i: Item) => void }) {
   const { today } = useHospitalTime();
   const [q, setQ] = useState("");
   const [store, setStore] = useState("");
@@ -56,6 +61,7 @@ function Items({ o, start, onOpen }: { o?: StockOptions; start: string; onOpen?:
         { head: "Item", main: true, cell: (i) => <>{i.name}<span className="block text-xs font-normal text-slate">{i.sku}</span></> }, { head: "Category", cell: (i) => i.categoryName ?? "—" },
         { head: "In stock", right: true, cell: (i) => { const n = Number(i.quantity); return <span className={clsx("font-semibold", n <= 0 ? "text-danger" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "text-[#9a6b00]" : "text-navy")}>{n} {i.unitCode}<span className="block text-xs font-normal">{n <= 0 ? "Out of stock" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "Running low" : ""}</span></span>; } },
         { head: "Reorder at", right: true, cell: (i) => (i.reorderLevel ? Number(i.reorderLevel) : "—") }, { head: "First expiry", cell: (i) => (i.nextExpiry ? <span className={clsx(i.nextExpiry < today && "font-semibold text-danger")}>{date(i.nextExpiry)}</span> : "—") }, { head: "Value", right: true, hidden: !cost, cell: (i) => money(i.value) },
+        { head: "Price", right: true, cell: (i) => (Number(i.sellingPrice) > 0 ? money(i.sellingPrice) : "Not set") }, { head: "", right: true, cell: (i) => <Button size="sm" variant="ghost" aria-label={`Print a barcode label for ${i.name}`} onClick={(e) => { e.stopPropagation(); onLabel(i); }}><Barcode className="size-4" aria-hidden />Label</Button> },
       ]} />
     </Card>
   );
@@ -109,8 +115,8 @@ function ItemForm({ item, o, onClose }: { item: Item | null; o: StockOptions; on
   const suppliers = useH<{ id: number; name: string }[]>("/suppliers");
   const fields: F[] = [
     { name: "name", label: "Name", required: true, wide: true, placeholder: "Paracetamol 500 mg" }, { name: "categoryId", label: "Category", type: "select", required: true, options: o.categories.filter((c) => c.active).map((c) => [c.id, `${c.name}${c.supplyType && nameOf(SUPPLY_TYPES, c.supplyType) !== c.name ? ` (${nameOf(SUPPLY_TYPES, c.supplyType)})` : ""}`]) },
-    { name: "unitId", label: "Counted in", type: "select", required: true, options: o.units.map((u) => [u.id, u.name]) }, { name: "unitCost", label: "Cost of one (₦)", type: "number", min: 0, required: true }, { name: "reorderLevel", label: "Warn when stock falls to", type: "number", min: 0 }, { name: "reorderQuantity", label: "Quantity to reorder", type: "number", min: 0 },
-    { name: "preferredSupplierId", label: "Usual supplier", type: "select", options: suppliers.data?.map((s) => [s.id, s.name]) ?? [] }, { name: "brand", label: "Brand" }, { name: "barcode", label: "Barcode" }, { name: "sku", label: "Code", hint: "Given automatically if empty." },
+    { name: "unitId", label: "Counted in", type: "select", required: true, options: o.units.map((u) => [u.id, u.name]) }, { name: "unitCost", label: "Cost of one (₦)", type: "number", min: 0, required: true }, { name: "sellingPrice", label: "Price to patients (₦)", type: "number", min: 0, hint: "Charged when it is dispensed. The same as the cost if empty." }, { name: "reorderLevel", label: "Warn when stock falls to", type: "number", min: 0 }, { name: "reorderQuantity", label: "Quantity to reorder", type: "number", min: 0 },
+    { name: "preferredSupplierId", label: "Usual supplier", type: "select", options: suppliers.data?.map((s) => [s.id, s.name]) ?? [] }, { name: "brand", label: "Brand" }, { name: "barcode", label: "Barcode", hint: "Scan the one on the pack, or leave empty to have one made." }, { name: "sku", label: "Code", hint: "Given automatically if empty." },
     { name: "trackBatch", label: "Track batches and expiry", type: "check", wide: true, hint: "Needed for drugs and reagents. It cannot change once there is stock." }, { name: "description", label: "Notes", type: "textarea", wide: true },
   ];
   if (suppliers.isLoading) return null;

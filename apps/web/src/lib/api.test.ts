@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ApiError, api, setToken } from "./api";
 import { stubFetch } from "../test/render";
 
@@ -21,6 +21,18 @@ describe("api client", () => {
     expect(calls[2].headers.Authorization).toBe("Bearer fresh");
     // Cookie endpoints require this header, which a cross-site form cannot send.
     expect(calls[1].headers["X-Requested-With"]).toBe("XMLHttpRequest");
+  });
+
+  it("waits when the service is busy instead of signing the person out", async () => {
+    vi.useFakeTimers();
+    setToken("user", "mine");
+    let n = 0;
+    const calls = stubFetch({ "GET /api/auth/me": () => (++n < 3 ? { status: 429, body: { code: "RATE_LIMITED", message: "Wait" } } : { body: { ok: true } }) });
+    const answer = api("GET", "/api/auth/me");
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(answer).resolves.toEqual({ ok: true });
+    expect(calls).toHaveLength(3);
+    vi.useRealTimers();
   });
 
   it("keeps business and administrator sessions apart", async () => {

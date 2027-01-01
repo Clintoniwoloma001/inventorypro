@@ -17,7 +17,8 @@ type Tab = "reports" | "accounts" | "journals" | "expenses" | "banking";
 
 const monthStart = () => today().slice(0, 8) + "01";
 
-export function Accounting() {
+/** A hospital asks for and approves expenses on a page of its own, so they are not entered here. */
+export function Accounting({ hospital }: { hospital?: boolean }) {
   const can = useCan();
   const full = useFeature("ACCOUNTING");
   const [params, setParams] = useSearchParams();
@@ -25,18 +26,18 @@ export function Accounting() {
   const tab = (params.get("tab") as Tab) || first;
   return (
     <>
-      <PageHeader title="Accounting" description="Financial statements, the general ledger, expenses and your bank and cash accounts. Every sale, purchase and payment posts here automatically." />
+      <PageHeader title="Accounting" description={hospital ? "Financial statements, the general ledger and your bank and cash accounts. Every patient bill, payment, purchase and expense posts here automatically." : "Financial statements, the general ledger, expenses and your bank and cash accounts. Every sale, purchase and payment posts here automatically."} />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[
         { value: "reports", label: "Reports", hidden: !can("accounting.view", "reports.accounting", "dashboard.financial") },
         { value: "accounts", label: "Chart of accounts", hidden: !can("accounting.view") },
         { value: "journals", label: "Journals", hidden: !can("accounting.view") },
-        { value: "expenses", label: "Expenses", hidden: !can("expenses.view") },
+        { value: "expenses", label: "Expenses", hidden: hospital || !can("expenses.view") },
         { value: "banking", label: "Bank & cash", hidden: !can("banking.view") },
       ]} />
       {tab === "reports" && <Reports full={full} />}
       {tab === "accounts" && (full ? <ChartOfAccounts /> : <UpgradeNotice feature="The general ledger" />)}
       {tab === "journals" && (full ? <Journals /> : <UpgradeNotice feature="Journals" />)}
-      {tab === "expenses" && <Expenses />}
+      {tab === "expenses" && !hospital && <Expenses />}
       {tab === "banking" && <Banking />}
     </>
   );

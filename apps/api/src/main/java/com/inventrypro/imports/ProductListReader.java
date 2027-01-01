@@ -80,6 +80,11 @@ public final class ProductListReader {
         }
     }
 
+    /** A CSV file's cells as they are, with no guess at what the columns mean. */
+    public static List<List<String>> table(byte[] bytes) {
+        return csv(decode(bytes));
+    }
+
     public static Grid text(String text) {
         return grid(lines(text));
     }

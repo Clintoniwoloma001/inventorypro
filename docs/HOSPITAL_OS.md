@@ -13,11 +13,19 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 | Patients and dispensing | `hospital/` | `/hospital/patients`, `/dispensing` |
 | Receipts from suppliers and stores | `hospital/Receipt*`, `purchasing/GoodsReceived` | `/hospital/receipts` |
 | Requisitions, quotations, expenses, approval workflows | `hospital/` | `/hospital/procurement`, `/expenses`, `/approvals`, `/settings/procurement-approvals` |
+| Front desk, visits, charts, wards, medicines, theatre, services | `hospital/clinical/` | `/hospital/front-desk`, `/clinical/...`, `/pharmacy` |
+| Laboratory | `hospital/clinical/LabService` | `/hospital/lab`, `/laboratory` |
+| Appointments and public booking links | `hospital/booking/` | `/hospital/appointments`, public booking pages |
+| End-of-day stock accountability | `hospital/clinical/` | `/hospital/accountability` |
+| Patient bills, receipts, service prices, scan and charge | `hospital/money/` | `/hospital/bills`, `/dispensing/new` |
+| Patients and history from another system | `hospital/transfer/` | `/hospital/patients/import`, "Before" on a chart |
+| Barcode labels for stores and departments | `documents`, `pages/hospital/Labels.tsx` | `/hospital/inventory` |
+| Accounting (the Business OS pages) | `accounting/` | `/hospital/accounting` |
 | Daily report | `daily/` | `/hospital/daily-report`, `/app/daily-report` |
 | Audit alerts | `audit/AuditAlerts` | notifications |
 | Branding | `branding/` | `/hospital/settings`, `/admin/branding` |
 | Super Admin | `platform/HospitalAdmin*`, `platform/DemoHospital` | `/admin/hospitals`, `/admin/hospitals/new`, `/admin/hospitals/areas`, `/admin/hospitals/demo` |
-| Tables | `database/migrations/V19__hospital_os.sql` | |
+| Tables | `database/migrations/V19__hospital_os.sql`, `V20__clinical_records.sql`, `V22__patient_billing_and_records_import.sql` | |
 
 ## Rules worth knowing
 
@@ -27,6 +35,10 @@ The second product on the InventryPro platform. Business OS is at `/app`, Hospit
 - **Receipts:** goods from a supplier or a store are confirmed by somebody on the receiving side. A shortage raises an alert. Unconfirmed receipts are reminded once.
 - **Approval workflows** are versioned. Requests under way keep the version they started with. Nobody approves their own request.
 - **Email** never names patients or drugs given to them. Demo hospitals send no email.
+- **Stock leaves once.** Dispensing or recorded use moves stock; prescribing, ordering a test and giving a dose never do. `ClinicalTest` and `AcceptanceScenariosTest` prove it; keep them passing.
+- **Patient bills:** an item is charged only as part of handing it over, so stock and money agree. What was done and not billed is listed under Patient bills. An item without a price cannot be charged until somebody enters one.
+- **Records from another system** are kept as they were, never edited, and shown apart from records made here. A file can be sent again: nobody is added twice, and an entry that changed there is kept as another version. Two people with the same number but another name or birthday stay two people. The transfer file is JSON, `{"format":"hospital-os-transfer","version":1,"source","patients","records"}`; fields are in `PatientImportService.Person` and `Entry`. CSV and Excel work too, with the columns confirmed on screen.
+- **Request limits** are counted per signed-in person, with a ceiling per internet address, because a hospital's staff share one connection. Sign-in stays limited per address.
 - **Tenant separation** is enforced in the API (`TenantDb`, `@Can`). Row-level security is enabled on every table with a `tenant_id` as a second wall against other database roles; the API connects as the tables' owner, which the policies do not restrict.
 
 ## Two apps, two sign-ins
@@ -73,6 +85,8 @@ Do this in order; the web app needs the new API.
 
 ## Known limits
 
+- No payroll, staff loans, asset register, document library, task boards, blood bank, immunisation schedule or kitchen. Maternity is recorded as ordinary visits. There is no HMO tariff or claim file: a bill can name the HMO and its authorisation.
+- Files attached to records in an older system are listed by name, not copied.
 - The currency is naira.
 - An email address belongs to one organisation, so an owner of two hospitals needs two addresses.
 - Not tried on real devices: GPS on a phone, installing the app, push notifications.
