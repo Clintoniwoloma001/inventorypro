@@ -1,15 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { PackagePlus, RefreshCcw, SlidersHorizontal, Truck, Warehouse as WarehouseIcon } from "lucide-react";
+import { ClipboardList, PackagePlus, RefreshCcw, SlidersHorizontal, Truck, Warehouse as WarehouseIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { NumInput, SearchBox, Table, Tabs, Th, useDebounced, useToast } from "../../components/kit";
 import { Alert, Badge, Button, Card, Dialog, Input, PageHeader, Select, Spinner, Stat, Toggle } from "../../components/ui";
 import { api, errorMessage, get, post, put } from "../../lib/api";
 import { date, money, newKey } from "../../lib/format";
 import { useUserSession } from "../../lib/session";
 import type { DocRef } from "../../lib/types";
-import { AdjustDialog, OpeningDialog, ReorderDialog } from "./Stock";
+import { AdjustDialog, MovementList, OpeningDialog, ReorderDialog } from "./Stock";
+import { StockCounts } from "./StockCounts";
 import { useBranches } from "./Team";
 import { TransfersPanel } from "./Transfers";
 import { PdfButtons } from "../../components/PdfButtons";
@@ -25,7 +26,7 @@ interface RefillRow {
   reorderLevel: number; reorderQuantity: number; shopQuantity: number; warehouseQuantity: number; incoming: number; requested: number; suggestedQuantity: number;
 }
 
-type Tab = "stock" | "send" | "transfers";
+type Tab = "stock" | "send" | "transfers" | "counts" | "movements";
 const n = (v: unknown) => Number(v ?? 0) || 0;
 const qty = (v: unknown) => String(Number(v ?? 0));
 
@@ -53,6 +54,7 @@ export function Warehouse() {
             </select>
           ) : <span className="rounded-xl bg-white px-3 py-2 text-sm font-medium text-slate ring-1 ring-line">{current.name}</span>}
           <Button variant="secondary" onClick={() => setDialog("order")}><RefreshCcw className="size-4" />Order from supplier</Button>
+          <Link to="/app/stock/sheet"><Button variant="secondary"><ClipboardList className="size-4" />Set stock &amp; levels</Button></Link>
           <Button variant="secondary" onClick={() => setDialog("opening")}><PackagePlus className="size-4" />Opening stock</Button>
           <Button variant="secondary" onClick={() => setDialog("adjust")}><SlidersHorizontal className="size-4" />Adjust</Button>
           <PdfButtons printLabel="Stock list" source={async () => {
@@ -77,10 +79,14 @@ export function Warehouse() {
         { value: "stock", label: "Stock in the warehouse" },
         { value: "send", label: "Send to shops" },
         { value: "transfers", label: "Transfers" },
+        { value: "counts", label: "Audit (stock count)" },
+        { value: "movements", label: "All movements" },
       ]} />
       {tab === "stock" && <StockTab warehouseId={current.id} />}
       {tab === "send" && <SendTab warehouseId={current.id} onSent={() => choose("transfers")} />}
       {tab === "transfers" && <TransfersPanel owner />}
+      {tab === "counts" && <StockCounts key={current.id} warehouseId={current.id} warehouseName={current.name} />}
+      {tab === "movements" && <MovementList warehouseId={current.id} />}
 
       {dialog === "new" && <Dialog open onClose={() => setDialog(null)} title="Add a warehouse"><NewWarehouse onDone={() => setDialog(null)} /></Dialog>}
       {dialog === "opening" && <OpeningDialog warehouseId={current.id} warehouseName={current.name} onClose={() => setDialog(null)} />}

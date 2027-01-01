@@ -32,6 +32,8 @@ public class ScheduledJobs {
     private final AlertService alerts;
     private final PushService pushes;
     private final WhatsAppService whatsapp;
+    private final com.inventrypro.whatsapp.GreetingService greetings;
+    private final KeepAwake keepAwake;
     private final com.inventrypro.hospital.AttendanceService attendance;
     private final com.inventrypro.hospital.ApprovalService approvals;
     private final com.inventrypro.hospital.RefillReminder refills;
@@ -125,11 +127,26 @@ public class ScheduledJobs {
         lock.run("email-outbox", outbox::sendDue);
     }
 
+    /** Birthday wishes and seasonal greetings, once on their day. */
+    @Scheduled(initialDelayString = "PT50S", fixedDelayString = "${app.jobs.greetings-interval:PT5M}")
+    public void greetings() {
+        lock.run("whatsapp-greetings", () -> {
+            for (Long t : jdbc.queryForList(com.inventrypro.whatsapp.GreetingService.BUSINESSES, Map.of(), Long.class)) {
+                try {
+                    TenantContext.runAs(t, () -> greetings.sendDue(Clock.now()));
+                } catch (RuntimeException e) {
+                    log.error("WhatsApp greetings failed for tenant {}", t, e);
+                }
+            }
+        });
+    }
+
     /** Bulk WhatsApp messages keep going while nobody has the screen open, each spaced by the business's delay. */
     @Scheduled(initialDelayString = "PT30S", fixedDelayString = "${app.jobs.whatsapp-interval:PT5S}")
     public void whatsapp() {
         lock.run("whatsapp-bulk", () -> {
             List<Map<String, Object>> due = jdbc.queryForList(WhatsAppService.DUE_CAMPAIGNS, Map.of("now", java.time.LocalDateTime.ofInstant(Clock.now(), java.time.ZoneOffset.UTC)));
+            if (!due.isEmpty()) keepAwake.ping();
             for (Map<String, Object> c : due) {
                 long tenant = ((Number) c.get("tenant_id")).longValue(), id = ((Number) c.get("id")).longValue();
                 try {

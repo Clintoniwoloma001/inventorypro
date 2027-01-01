@@ -41,7 +41,8 @@ public class PartyService {
                                @Email @Size(max = 190) String email, @Size(max = 40) String phone, @Size(max = 255) String addressLine,
                                @Size(max = 80) String city, @Size(max = 80) String state, @Size(max = 60) String taxIdentificationNumber,
                                @DecimalMin("0") BigDecimal creditLimit, @Min(0) @Max(365) Integer paymentTermsDays,
-                               @Pattern(regexp = "ACTIVE|INACTIVE") String status, @Size(max = 1000) String notes) {}
+                               @Pattern(regexp = "ACTIVE|INACTIVE") String status, @Size(max = 1000) String notes,
+                               @Min(0) @Max(12) Integer birthMonth, @Min(0) @Max(31) Integer birthDay, Boolean greetingsOptOut) {}
 
     public record SupplierForm(@NotBlank @Size(max = 160) String name, @Size(max = 120) String contactPerson, @Email @Size(max = 190) String email,
                                @Size(max = 40) String phone, @Size(max = 255) String addressLine, @Size(max = 80) String city, @Size(max = 80) String state,
@@ -61,7 +62,7 @@ public class PartyService {
                    AND (CAST(:status AS text) IS NULL OR c.status = :status)""" + (owing ? " AND " + balance + " > 0" : "");
         PageResult r = db.page("""
                 c.id, c.code, c.name, c.category_id, cc.name AS category_name, cc.price_tier, c.contact_person, c.email, c.phone, c.address_line, c.city, c.state,
-                c.tax_identification_number, c.credit_limit, c.payment_terms_days, c.status, c.notes, c.created_at,
+                c.tax_identification_number, c.credit_limit, c.payment_terms_days, c.status, c.notes, c.created_at, c.birth_month, c.birth_day, c.greetings_opt_out,
                 """ + balance + "\n" + """
                  AS balance,
                 COALESCE((SELECT SUM(o.open_amount) FROM open_items o WHERE o.tenant_id = c.tenant_id AND o.customer_id = c.id AND o.side = 'CHARGE' AND o.due_date < :today), 0) AS overdue,
@@ -97,6 +98,16 @@ public class PartyService {
         Map<String, Object> cols = map("name", f.name().trim(), "category_id", f.categoryId(), "contact_person", f.contactPerson(), "email", blankToNull(f.email()),
                 "phone", f.phone(), "address_line", f.addressLine(), "city", f.city(), "state", f.state(), "tax_identification_number", f.taxIdentificationNumber(),
                 "status", f.status() == null ? "ACTIVE" : f.status(), "notes", f.notes());
+        // Left out means unchanged (an older screen that does not know them); 0 clears the birthday.
+        if (f.birthMonth() != null && f.birthDay() != null) {
+            boolean none = f.birthMonth() == 0 && f.birthDay() == 0;
+            if (!none && (f.birthMonth() == 0 || f.birthDay() == 0 || f.birthDay() > java.time.Month.of(f.birthMonth()).maxLength())) {
+                throw ApiException.badRequest("BIRTHDAY", "Choose both the day and the month of the birthday.");
+            }
+            cols.put("birth_month", none ? null : f.birthMonth());
+            cols.put("birth_day", none ? null : f.birthDay());
+        }
+        if (f.greetingsOptOut() != null) cols.put("greetings_opt_out", f.greetingsOptOut());
         boolean credit = Principals.isSystem() || Principals.can("customers.credit_manage");
         if (id == null) {
             cols.put("code", numbers.next(DocType.CUSTOMER));

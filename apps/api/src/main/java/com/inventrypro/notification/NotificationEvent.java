@@ -34,6 +34,7 @@ public enum NotificationEvent {
     LOSS_PREVENTION("Possible theft or cash problems (below-cost sales, price overrides, voids, reprints, short tills, goods missing on arrival, lock-outs)", "audit.view", true, true),
     DAILY_REPORT("The daily report", "audit.view", true, true),
     AUDIT_ALERT("Sensitive changes in the audit trail (roles, access, settings, corrections, reversals)", "audit.view", true, true),
+    GREETING_READY("WhatsApp greetings ready or going out (birthdays and special days)", "whatsapp.bulk", true, false),
     // Hospital OS. Those about one person's own work are sent to that person by name; the permission is one all staff hold.
     APPROVAL_NEEDED("An approval is waiting for you", "hospital.attendance.self", true, true),
     APPROVAL_UPDATE("Progress of your requisitions and expense requests", "hospital.attendance.self", true, true),
@@ -50,7 +51,7 @@ public enum NotificationEvent {
 
     /** Selling belongs to Business OS and people's work to Hospital OS; the rest is shared. */
     private static final java.util.Set<NotificationEvent> BUSINESS_ONLY = java.util.EnumSet.of(SALE_COMPLETED, ONLINE_ORDER, SALE_CANCELLED, INVOICE_ISSUED, CUSTOMER_PAYMENT, CREDIT_LIMIT, CUSTOMER_OVERDUE,
-            RETURN_REQUESTED, WAREHOUSE_LOW, TRANSFER_REQUESTED, TRANSFER_DISPATCHED, TRANSFER_RECEIVED);
+            RETURN_REQUESTED, WAREHOUSE_LOW, TRANSFER_REQUESTED, TRANSFER_DISPATCHED, TRANSFER_RECEIVED, GREETING_READY);
 
     public final String label;
     public final String permission;
