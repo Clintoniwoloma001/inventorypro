@@ -38,7 +38,7 @@ public class AttachmentService {
     public List<Row> list(String type, long entityId) {
         require(type, entityId, false);
         return db.list("""
-                SELECT d.id, d.title, d.expires_on, d.created_at, f.original_name, f.content_type, f.size_bytes, u.full_name AS created_by_name
+                SELECT d.id, d.title, d.expires_on, d.imported_from, d.created_at, f.original_name, f.content_type, f.size_bytes, u.full_name AS created_by_name
                   FROM hospital_documents d JOIN stored_files f ON f.tenant_id = d.tenant_id AND f.id = d.file_id
                   LEFT JOIN users u ON u.tenant_id = d.tenant_id AND u.id = d.created_by
                  WHERE d.tenant_id = :tenantId AND d.entity_type = :t AND d.entity_id = :e AND d.removed_at IS NULL ORDER BY d.id DESC""", map("t", type, "e", entityId));

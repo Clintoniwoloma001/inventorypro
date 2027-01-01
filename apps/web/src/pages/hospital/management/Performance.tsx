@@ -16,7 +16,7 @@ import { Bars, Columns } from "../clinical/charts";
 type Unit = "COUNT" | "MONEY" | "MINUTES" | "HOURS" | "DAYS";
 interface Point { at: string; value: number }
 interface Measure { key: string; group: string; label: string; about: string; unit: Unit; good: "UP" | "DOWN" | null; value: number | null; before: number | null; change: number | null; ignores: string[]; series: Point[] }
-interface Now { waiting: number; onWard: number; beds: number; bedsTaken: number; owed: number; owedByHmos: number; claimsOverdue: number; lowStock: number; expired: number; approvals: number; tasksLate: number; serviceDue: number; testsWaiting: number }
+interface Now { waiting: number; onWard: number; beds: number; bedsTaken: number; owed: number; owedImported: number; owedByHmos: number; claimsOverdue: number; lowStock: number; expired: number; approvals: number; tasksLate: number; serviceDue: number; testsWaiting: number }
 interface Overview { from: string; to: string; beforeFrom: string; beforeTo: string; step: "day" | "week" | "month"; cards: Measure[]; now: Now }
 interface Line { at: string; ref: number; number: string | null; patient: string | null; patientNo: string | null; doctor: string | null; department: string | null; detail: string | null; amount?: number | null }
 interface Detail extends Measure { from: string; to: string; beforeFrom: string; beforeTo: string; step: Overview["step"]; seriesBefore: Point[]; splits: { name: string; rows: { name: string | null; value: number; records: number }[] }[]; total: number; rows: Line[] }
@@ -137,7 +137,7 @@ function NowStrip({ n }: { n: Now }) {
     <>
       <Tiles>
         <Tile label="Waiting to be seen" value={n.waiting} to="/hospital/clinical/queue" /><Tile label="Beds taken" value={`${n.bedsTaken} of ${n.beds}`} note={`${share}% full, ${n.onWard} on the wards`} to="/hospital/clinical/ward" /><Tile label="Tests not finished" value={n.testsWaiting} to="/hospital/lab" />
-        <Tile label="Patients owe" value={money(n.owed)} to="/hospital/bills?status=OWING" /><Tile label="HMOs and companies owe" value={money(n.owedByHmos)} note={Number(n.claimsOverdue) > 0 ? `${n.claimsOverdue} ${Number(n.claimsOverdue) === 1 ? "claim" : "claims"} late` : undefined} warn={Number(n.claimsOverdue) > 0} to={Number(n.claimsOverdue) > 0 ? "/hospital/hmo?tab=claims" : "/hospital/bills?status=OWING"} />
+        <Tile label="Patients owe" value={money(n.owed)} note={Number(n.owedImported) > 0 ? `${money(n.owedImported)} imported from the old system` : undefined} to="/hospital/bills?status=OWING" /><Tile label="HMOs and companies owe" value={money(n.owedByHmos)} note={Number(n.claimsOverdue) > 0 ? `${n.claimsOverdue} ${Number(n.claimsOverdue) === 1 ? "claim" : "claims"} late` : undefined} warn={Number(n.claimsOverdue) > 0} to={Number(n.claimsOverdue) > 0 ? "/hospital/hmo?tab=claims" : "/hospital/bills?status=OWING"} />
       </Tiles>
       <Tiles>
         <Tile label="Items to re-order" value={n.lowStock} warn={Number(n.lowStock) > 0} to="/hospital/inventory" /><Tile label="Expired batches in stock" value={n.expired} warn={Number(n.expired) > 0} to="/hospital/inventory?tab=expiry" /><Tile label="Waiting for approval" value={n.approvals} to="/hospital/approvals" /><Tile label="Tasks past their date" value={n.tasksLate} warn={Number(n.tasksLate) > 0} to="/hospital/tasks?view=ALL" /><Tile label="Equipment due for service" value={n.serviceDue} warn={Number(n.serviceDue) > 0} to="/hospital/assets?due=1" />

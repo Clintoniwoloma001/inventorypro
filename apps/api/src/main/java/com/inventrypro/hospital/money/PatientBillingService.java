@@ -324,9 +324,9 @@ public class PatientBillingService {
     @Transactional(readOnly = true)
     public PageResult list(String q, String status, Long patientId, String payer, LocalDate from, LocalDate to, int page, int size) {
         String like = blank(q) == null ? null : "%" + q.trim() + "%";
-        return db.page("b.id, b.bill_no, b.patient_id, b.patient_no, b.patient_name, b.payer, b.payer_name, b.total, b.paid, b.total - b.paid AS balance, b.status, b.billed_on, b.due_on, b.created_by_name, b.created_at", """
+        return db.page("b.id, b.bill_no, b.patient_id, b.patient_no, b.patient_name, b.payer, b.payer_name, b.total, b.paid, b.total - b.paid AS balance, b.status, b.billed_on, b.due_on, b.created_by_name, b.imported_from, b.created_at", """
                 \nFROM patient_bills b WHERE b.tenant_id = :tenantId AND (CAST(:like AS text) IS NULL OR b.patient_name ILIKE :like OR b.patient_no ILIKE :like OR b.bill_no ILIKE :like)
-                   AND (CAST(:s AS text) IS NULL OR b.status = :s OR (:s = 'OWING' AND b.status IN ('OPEN','PART_PAID'))) AND (CAST(:p AS bigint) IS NULL OR b.patient_id = :p) AND (CAST(:payer AS text) IS NULL OR b.payer = :payer)
+                   AND (CAST(:s AS text) IS NULL OR b.status = :s OR (:s = 'OWING' AND b.status IN ('OPEN','PART_PAID')) OR (:s = 'IMPORTED' AND b.imported_from IS NOT NULL)) AND (CAST(:p AS bigint) IS NULL OR b.patient_id = :p) AND (CAST(:payer AS text) IS NULL OR b.payer = :payer)
                    AND (CAST(:from AS date) IS NULL OR b.billed_on >= :from) AND (CAST(:to AS date) IS NULL OR b.billed_on <= :to)""" + BranchScope.clause("b.branch_id"), "b.id DESC",
                 BranchScope.params(map("like", like, "s", blank(status), "p", patientId, "payer", blank(payer), "from", from, "to", to)), page, size);
     }
@@ -354,9 +354,11 @@ public class PatientBillingService {
                 "discounts", db.decimal("SELECT COALESCE(SUM(b.discount), 0) FROM patient_bills b WHERE b.tenant_id = :tenantId AND b.status <> 'CANCELLED' AND b.billed_on BETWEEN :from AND :to" + mine, p),
                 "received", db.decimal("SELECT COALESCE(SUM(b.amount), 0) FROM patient_payments b WHERE b.tenant_id = :tenantId AND b.status = 'POSTED' AND b.paid_on BETWEEN :from AND :to" + mine, p),
                 "owed", db.decimal("SELECT COALESCE(SUM(b.total - b.paid), 0) FROM patient_bills b WHERE b.tenant_id = :tenantId AND b.status IN ('OPEN','PART_PAID')" + mine, p),
+                "owedImported", db.decimal("SELECT COALESCE(SUM(b.total - b.paid), 0) FROM patient_bills b WHERE b.tenant_id = :tenantId AND b.status IN ('OPEN','PART_PAID') AND b.imported_from IS NOT NULL" + mine, p),
+                "billedImported", db.decimal("SELECT COALESCE(SUM(b.total), 0) FROM patient_bills b WHERE b.tenant_id = :tenantId AND b.status <> 'CANCELLED' AND b.imported_from IS NOT NULL AND b.billed_on BETWEEN :from AND :to" + mine, p),
                 "unbilledCount", missed.size(), "unbilledValue", missed.stream().filter(r -> r.get("price") != null).map(r -> Money.times(r.dec("price"), r.dec("quantity"))).reduce(Money.ZERO, BigDecimal::add),
                 "takings", db.list("SELECT b.received_by_name AS name, b.method, COUNT(*) AS payments, SUM(b.amount) AS amount FROM patient_payments b WHERE b.tenant_id = :tenantId AND b.status = 'POSTED' AND b.paid_on BETWEEN :from AND :to" + mine + " GROUP BY 1, 2 ORDER BY 1, 2", p),
-                "sources", db.list("SELECT CASE WHEN l.source_type = 'DISPENSED' THEN 'MEDICINES' ELSE COALESCE(s.kind, l.source_type) END AS kind, SUM(l.amount) AS amount FROM patient_bill_lines l JOIN patient_bills b ON b.tenant_id = l.tenant_id AND b.id = l.bill_id"
+                "sources", db.list("SELECT CASE WHEN l.source_type = 'DISPENSED' THEN 'MEDICINES' WHEN b.imported_from IS NOT NULL THEN 'Imported from ' || b.imported_from ELSE COALESCE(s.kind, l.source_type) END AS kind, SUM(l.amount) AS amount FROM patient_bill_lines l JOIN patient_bills b ON b.tenant_id = l.tenant_id AND b.id = l.bill_id"
                         + " LEFT JOIN service_prices s ON s.tenant_id = l.tenant_id AND s.id = l.service_id WHERE l.tenant_id = :tenantId AND b.status <> 'CANCELLED' AND b.billed_on BETWEEN :from AND :to" + mine + " GROUP BY 1 ORDER BY 2 DESC", p),
                 "owing", db.list("SELECT b.payer, COALESCE(b.payer_name, 'Patients themselves') AS name, COUNT(*) AS bills, SUM(b.total - b.paid) AS amount, MIN(b.billed_on) AS oldest FROM patient_bills b WHERE b.tenant_id = :tenantId AND b.status IN ('OPEN','PART_PAID')" + mine + " GROUP BY 1, 2 ORDER BY 4 DESC LIMIT 100", p));
     }

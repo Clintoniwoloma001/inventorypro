@@ -16,7 +16,7 @@ const named = (list: [string, string][], k: string) => list.find(([x]) => x === 
 const TONE: Record<string, "green" | "gold" | "red" | "slate"> = { PAID: "green", PART_PAID: "gold", OPEN: "red", CANCELLED: "slate" };
 const STATE: Record<string, string> = { PAID: "Paid", PART_PAID: "Part paid", OPEN: "Not paid", CANCELLED: "Cancelled" };
 
-interface Bill { id: number; billNo: string; patientId: number; patientNo: string; patientName: string; payer: string; payerName: string | null; total: number; paid: number; balance: number; status: string; billedOn: string; dueOn: string | null; createdByName: string }
+interface Bill { id: number; billNo: string; patientId: number; patientNo: string; patientName: string; payer: string; payerName: string | null; total: number; paid: number; balance: number; status: string; billedOn: string; importedFrom: string | null; dueOn: string | null; createdByName: string }
 interface FullBill extends Bill {
   subtotal: number; discount: number; discountReason: string | null; notes: string | null; authorisation: string | null; cancelledByName: string | null; cancelReason: string | null; createdAt: string;
   lines: { id: number; description: string; unitCode: string | null; quantity: number; unitPrice: number; listPrice: number; amount: number }[];
@@ -51,10 +51,10 @@ export function BillList({ patientId, onOpen }: { patientId?: number; onOpen: (i
   const to = (f: (v: string) => void) => (v: string) => { f(v); setPage(0); };
   return (
     <Card title={patientId ? "Bills" : undefined}>
-      {!patientId && <div className="mb-5 flex flex-wrap gap-2"><SearchBox value={q} onChange={to(setQ)} placeholder="Patient, ID or bill number" /><Pick label="Payment" value={status} onChange={to(setStatus)} all="Paid or not" options={[["OWING", "Money still owed"], ["PAID", "Paid"], ["CANCELLED", "Cancelled"]]} /><Pick label="Payer" value={payer} onChange={to(setPayer)} all="Any payer" options={[["PATIENT", "Patient"], ["HMO", "HMO"], ["COMPANY", "Company"]]} /></div>}
+      {!patientId && <div className="mb-5 flex flex-wrap gap-2"><SearchBox value={q} onChange={to(setQ)} placeholder="Patient, ID or bill number" /><Pick label="Payment" value={status} onChange={to(setStatus)} all="Paid or not" options={[["OWING", "Money still owed"], ["PAID", "Paid"], ["CANCELLED", "Cancelled"], ["IMPORTED", "From the old system"]]} /><Pick label="Payer" value={payer} onChange={to(setPayer)} all="Any payer" options={[["PATIENT", "Patient"], ["HMO", "HMO"], ["COMPANY", "Company"]]} /></div>}
       <Paged q={list} page={page} onPage={setPage} onOpen={(b) => onOpen(b.id)} empty={term || status || payer ? "No bills match." : "No bills yet."} cols={[
         { head: "Patient", main: true, cell: (b) => <>{b.patientName}<span className="block text-xs font-normal text-slate">{b.patientNo}{b.payerName && ` · ${b.payerName}`}</span></> },
-        { head: "Bill", cell: (b) => <>{b.billNo}<span className="block text-xs text-slate">{date(b.billedOn)}</span></> },
+        { head: "Bill", cell: (b) => <>{b.billNo}<span className="block text-xs text-slate">{date(b.billedOn)}</span>{b.importedFrom && <span className="block text-xs text-slate">Imported from {b.importedFrom}</span>}</> },
         { head: "Total", right: true, cell: (b) => money(b.total) }, { head: "Left to pay", right: true, cell: (b) => (b.status === "CANCELLED" ? "—" : money(b.balance)) },
         { head: "Status", cell: (b) => <Badge tone={TONE[b.status]}>{STATE[b.status]}</Badge> }, { head: "Made by", cell: (b) => b.createdByName },
       ]} />
@@ -81,7 +81,7 @@ function BillView({ id, onClose }: { id: number; onClose: () => void }) {
       {!b ? q.error ? <Alert tone="error">{errorMessage(q.error)}</Alert> : <Spinner /> : (
         <div className="flex flex-col gap-6">
           {b.status === "CANCELLED" && <Alert tone="warning" title={`Cancelled by ${b.cancelledByName}`}>{b.cancelReason}</Alert>}
-          <Facts items={[["Patient", <Link key="p" className="hover:underline" to={`/hospital/patients/${b.patientId}`}>{b.patientName} ({b.patientNo})</Link>], ["Date", stamp(b.createdAt)], ["Made by", b.createdByName], ["Payer", b.payerName ?? "Patient"], ["Authorisation", b.authorisation], ["Pay by", b.dueOn && date(b.dueOn)], ["Notes", b.notes]]} />
+          <Facts items={[["Patient", <Link key="p" className="hover:underline" to={`/hospital/patients/${b.patientId}`}>{b.patientName} ({b.patientNo})</Link>], ["Date", b.importedFrom ? date(b.billedOn) : stamp(b.createdAt)], ["Made by", b.createdByName], ["Payer", b.payerName ?? "Patient"], ["Authorisation", b.authorisation], ["Pay by", b.dueOn && date(b.dueOn)], ["Notes", b.notes]]} />
           <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-line text-left text-xs text-slate"><th className="py-2 font-semibold">Item</th><th className="py-2 text-right font-semibold">Quantity</th><th className="py-2 text-right font-semibold">Price</th><th className="py-2 text-right font-semibold">Amount</th></tr></thead>
             <tbody>{b.lines.map((l) => <tr key={l.id} className="border-b border-line"><td className="py-2.5 pr-3 font-medium text-navy">{l.description}{Number(l.listPrice) !== Number(l.unitPrice) && <span className="block text-xs font-normal text-slate">Usual price {money(l.listPrice)}</span>}</td><td className="num py-2.5 text-right">{Number(l.quantity)} {l.unitCode}</td><td className="num py-2.5 text-right">{money(l.unitPrice)}</td><td className="num py-2.5 text-right">{money(l.amount)}</td></tr>)}</tbody></table></div>
           <dl className="num ml-auto grid w-full max-w-xs grid-cols-2 gap-y-1.5 text-sm [&>dd]:text-right">
@@ -138,7 +138,7 @@ function Waiting() {
   );
 }
 
-interface Summary { billed: number; discounts: number; received: number; owed: number; unbilledCount: number; unbilledValue: number; takings: { name: string; method: string; payments: number; amount: number }[]; sources: { kind: string; amount: number }[]; owing: { payer: string; name: string; bills: number; amount: number; oldest: string }[] }
+interface Summary { billed: number; discounts: number; received: number; owed: number; owedImported: number; billedImported: number; unbilledCount: number; unbilledValue: number; takings: { name: string; method: string; payments: number; amount: number }[]; sources: { kind: string; amount: number }[]; owing: { payer: string; name: string; bills: number; amount: number; oldest: string }[] }
 
 function MoneyIn() {
   const { today } = useHospitalTime();
@@ -150,7 +150,7 @@ function MoneyIn() {
     <div className="flex flex-col gap-6">
       <DateRange from={range[0]} to={range[1]} max={today} onChange={(a, b) => setRange([a, b])} />
       {!s ? q.error ? <Alert tone="error">{errorMessage(q.error)}</Alert> : <Spinner /> : <>
-        <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">{([["Billed", s.billed, Number(s.discounts) > 0 ? `after ${money(s.discounts)} in discounts` : ""], ["Received", s.received, ""], ["Owed to the hospital", s.owed, "on every bill, up to today"], ["Not billed yet", s.unbilledValue, `${s.unbilledCount} item${s.unbilledCount === 1 ? "" : "s"} in this period`]] as [string, number, string][]).map(([l, v, n]) => <div key={l} className="rounded-2xl bg-white p-5 ring-1 ring-line"><dt className="text-sm text-slate">{l}</dt><dd className="num mt-1 text-xl font-bold text-navy">{money(v)}</dd>{n && <dd className="text-xs text-slate">{n}</dd>}</div>)}</dl>
+        <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">{([["Billed", s.billed, [Number(s.discounts) > 0 && `after ${money(s.discounts)} in discounts`, Number(s.billedImported) > 0 && `${money(s.billedImported)} imported from the old system`].filter(Boolean).join(", ")], ["Received", s.received, ""], ["Owed to the hospital", s.owed, Number(s.owedImported) > 0 ? `${money(s.owedImported)} of it imported from the old system` : "on every bill, up to today"], ["Not billed yet", s.unbilledValue, `${s.unbilledCount} item${s.unbilledCount === 1 ? "" : "s"} in this period`]] as [string, number, string][]).map(([l, v, n]) => <div key={l} className="rounded-2xl bg-white p-5 ring-1 ring-line"><dt className="text-sm text-slate">{l}</dt><dd className="num mt-1 text-xl font-bold text-navy">{money(v)}</dd>{n && <dd className="text-xs text-slate">{n}</dd>}</div>)}</dl>
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Card title="Money received, by person" description="For counting the cash at the end of a shift."><List rows={s.takings} empty="No payments in this period." keyOf={(t) => t.name + t.method} cols={[{ head: "Received by", main: true, cell: (t) => t.name }, { head: "Method", cell: (t) => named(METHODS, t.method) }, { head: "Payments", right: true, cell: (t) => t.payments }, { head: "Amount", right: true, cell: (t) => money(t.amount) }]} /></Card>
           <Card title="Where the income came from">{s.sources.length ? <ul className="flex flex-col gap-3 text-sm">{s.sources.map((x) => <li key={x.kind}><div className="mb-1 flex justify-between gap-3"><span>{x.kind === "MEDICINES" ? "Medicines and items" : named(KINDS, x.kind)}</span><b className="num text-navy">{money(x.amount)}</b></div><div className="h-2 rounded-r bg-emerald" style={{ width: `${Math.max(1, (Number(x.amount) / top) * 100)}%` }} /></li>)}</ul> : <p className="text-sm text-slate">Nothing was billed in this period.</p>}</Card>

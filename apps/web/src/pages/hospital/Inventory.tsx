@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { Barcode, Plus, Trash2 } from "lucide-react";
+import { Barcode, Plus, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ExpiryDate, SearchBox, ShelfExpiry, Tabs, useCan, useDebounced } from "../../components/kit";
@@ -31,6 +31,7 @@ export function HospitalInventory() {
         {manage && <Pick label="Stock work" value="" onChange={(v) => setWork(v as Work)} all="Stock work…" options={[["opening", "Enter opening stock"], ["count", "Record a count"], ["adjust", "Write off or correct"], ["transfer", "Move between stores"]]} />}
         {can("hospital.stock.issue") && <Link to="/hospital/dispensing/department"><Button variant="secondary">Issue to a department</Button></Link>}
         <Button variant="secondary" onClick={() => setLabels("all")}><Barcode className="size-4" aria-hidden />Barcode labels</Button>
+        {can("products.manage") && <Link to="/hospital/inventory/import"><Button variant="secondary"><Upload className="size-4" aria-hidden />Import a list</Button></Link>}
         {can("products.manage") && <Button onClick={() => setItem("new")}><Plus className="size-4" aria-hidden />Add item</Button>}
       </>} />
       <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={[{ value: "stock", label: "Items" }, { value: "expiry", label: "Batches and expiry" }, { value: "stores", label: "Stores", hidden: !manage && !can("clinical.settings") }, { value: "categories", label: "Categories", hidden: !can("products.manage") }]} />
@@ -57,7 +58,7 @@ function Items({ o, start, onOpen, onLabel }: { o?: StockOptions; start: string;
       <div className="mb-5 flex flex-wrap gap-2"><SearchBox value={q} onChange={to(setQ)} placeholder="Name, code or barcode" />{(o?.stores.length ?? 0) > 1 && <Pick label="Store" value={store} onChange={to(setStore)} all="All stores" options={o!.stores.map((s) => [s.id, s.name])} />}
         <Pick label="Kind of supply" value={type} onChange={to(setType)} all="All supplies" options={SUPPLY_TYPES} /><Pick label="Level" value={filter} onChange={to(setFilter)} all="Any level" options={[["low", "Running low"], ["out", "Out of stock"], ["in", "In stock"]]} /></div>
       <Paged q={list} page={page} onPage={setPage} onOpen={onOpen} empty={term || filter || type ? "No items match." : "No items yet."} cols={[
-        { head: "Item", main: true, cell: (i) => <>{i.name}<span className="block text-xs font-normal text-slate">{i.sku}</span></> }, { head: "Category", cell: (i) => i.categoryName ?? "—" },
+        { head: "Item", main: true, cell: (i) => <>{i.name}<span className="block text-xs font-normal text-slate">{i.sku}{i.importedFrom && ` · imported from ${i.importedFrom}`}</span></> }, { head: "Category", cell: (i) => i.categoryName ?? "—" },
         { head: "In stock", right: true, cell: (i) => { const n = Number(i.quantity); return <span className={clsx("font-semibold", n <= 0 ? "text-danger" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "text-[#9a6b00]" : "text-navy")}>{n} {i.unitCode}<span className="block text-xs font-normal">{n <= 0 ? "Out of stock" : Number(i.reorderLevel) > 0 && n <= Number(i.reorderLevel) ? "Running low" : ""}</span></span>; } },
         { head: "Reorder at", right: true, cell: (i) => (i.reorderLevel ? Number(i.reorderLevel) : "—") }, { head: "Expiry", cell: (i) => <div className="md:min-w-40"><ShelfExpiry item={i} unit={i.unitCode} blank="—" /></div> }, { head: "Value", right: true, hidden: !cost, cell: (i) => money(i.value) },
         { head: "Price", right: true, cell: (i) => (Number(i.sellingPrice) > 0 ? money(i.sellingPrice) : "Not set") }, { head: "", right: true, cell: (i) => <Button size="sm" variant="ghost" aria-label={`Print a barcode label for ${i.name}`} onClick={(e) => { e.stopPropagation(); onLabel(i); }}><Barcode className="size-4" aria-hidden />Label</Button> },
